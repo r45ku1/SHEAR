@@ -223,6 +223,31 @@ void main() {
     w.c.dispose();
   }, skip: skip);
 
+  test('beforeHandIn sees the proved send before the node does; if it throws, nothing is handed in', () async {
+    final w = open();
+    await w.c.round();
+    final all = w.c.spendable;
+    final seen = <int>[];
+    expect(
+      await refusal(w.c.send(to: to, amount: amount, fee: fee, book: book, prove: prove, beforeHandIn: (made) async {
+        seen.add(w.node.handed.length);
+        throw QrError('qr_vpn_not_now');
+      })),
+      'qr_vpn_not_now',
+    );
+    expect(seen, [0]);
+    expect(w.node.handed, isEmpty);
+    expect(w.c.spendable, all, reason: 'its coin is free again');
+    QrBuiltSpend? before;
+    final made = await w.c.send(to: to, amount: amount, fee: fee, book: book, prove: prove, beforeHandIn: (m) async {
+      before = m;
+      expect(w.node.handed, isEmpty);
+    });
+    expect(before, same(made));
+    expect(w.node.handed, hasLength(1));
+    w.c.dispose();
+  }, skip: skip);
+
   test('a send waits for a read in flight: the node is never asked two things at once', () async {
     final w = open();
     await w.c.round();

@@ -2309,29 +2309,39 @@ class ShearWalletAppState extends State<ShearWalletApp>
   // with a place to name one.
   QrOpenWallet? _qr;
 
-  /// The Privacy VPN vortice's billing plan (C-1241), read once from the wallet file.
-  QrVpnPlan? _vpnPlan;
+  /// The Privacy VPN vortice's billing (C-1241): one biller for this wallet, made once from the
+  /// plan in the wallet file, so no second tab or rebuild can pay a second time.
+  QrVpnBiller? _vpnBiller;
 
-  QrVpnPlan _privacyVpnPlan() => _vpnPlan ??= session.privacyVpnPlan == null
-      ? QrVpnPlan.fresh(math.Random.secure(), DateTime.now())
-      : QrVpnPlan.fromJson(session.privacyVpnPlan);
+  QrVpnBiller _privacyVpnBiller() => _vpnBiller ??= QrVpnBiller(
+        plan: session.privacyVpnPlan == null ? QrVpnPlan.fresh(math.Random.secure(), DateTime.now()) : QrVpnPlan.fromJson(session.privacyVpnPlan),
+        save: (plan) async {
+          session.privacyVpnPlan = plan.toJson();
+          await session.persist();
+        },
+        pay: _payPrivacyVpn,
+        spendable: () => _qr?.controller.spendable,
+        levy: kQrSendLevy,
+      );
 
-  /// One top-up to the Privacy VPN node: a send from Spendable with the default levy. The
-  /// payee's note opening goes back, for the node to find the payment on chain.
-  Future<QrVpnOpening> _payPrivacyVpn(String payCode, BigInt amount) async {
+  /// One top-up to the Privacy VPN node: a send from Spendable with the default levy. The payee
+  /// note's opening goes to [beforeHandIn] once the send is proved and before it is handed in.
+  Future<void> _payPrivacyVpn(String payCode, BigInt amount, Future<void> Function(QrVpnOpening opening) beforeHandIn) async {
     final w = _qr;
     if (w == null) throw QrError('qr_send_not_at_tip');
-    final made = await w.controller.send(
+    String hex(Object? bytes) => (bytes! as List).map((b) => (b as int).toRadixString(16).padLeft(2, '0')).join();
+    await w.controller.send(
       to: qrDecodePayCode(payCode),
       amount: amount,
       fee: kQrSendLevy,
       book: w.network.book,
       prove: widget.qrProve ?? qrProve,
+      beforeHandIn: (made) {
+        // The first output pays the receiver (qr_spend.dart).
+        final out = (made.circuit['outputs']! as List).first as Map;
+        return beforeHandIn(QrVpnOpening(value: amount, rho: hex((made.circuit['rhos']! as List).first), r: hex(out['r'])));
+      },
     );
-    String hex(Object? bytes) => (bytes! as List).map((b) => (b as int).toRadixString(16).padLeft(2, '0')).join();
-    // The first output pays the receiver (qr_spend.dart).
-    final out = (made.circuit['outputs']! as List).first as Map;
-    return QrVpnOpening(value: amount, rho: hex((made.circuit['rhos']! as List).first), r: hex(out['r']));
   }
   bool _qrJoining = false;
   String? _qrJoinNote;
@@ -7711,15 +7721,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
             session.privacyVpnCode = code;
             await session.persist();
           },
-          plan: _privacyVpnPlan(),
-          savePlan: (plan) async {
-            _vpnPlan = plan;
-            session.privacyVpnPlan = plan.toJson();
-            await session.persist();
-          },
-          spendable: () => _qr?.controller.spendable,
-          levy: kQrSendLevy,
-          pay: _payPrivacyVpn,
+          biller: _privacyVpnBiller(),
         ),
       );
       kids.add(

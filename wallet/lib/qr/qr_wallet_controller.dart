@@ -582,7 +582,9 @@ class QrWalletController extends ChangeNotifier {
 
   /// Send `amount` to `to` with levy `fee` on the network `book`: built from the wallet's own
   /// notes (qr_spend.dart), proved by `prove` (the prover's input file in, the proof out), and
-  /// handed to the node the wallet follows. The built send is the answer. Refused with a
+  /// handed to the node the wallet follows. [beforeHandIn], when given, is called with the
+  /// proved send just before it is handed in; if it throws, nothing is handed in, the notes are
+  /// free again and its error comes back. The built send is the answer. Refused with a
   /// QrError: qr_send_not_at_tip, the builder's and the prover's own reasons,
   /// qr_send_no_node (the node takes no sends), qr_send_refused:<the node's reason>.
   Future<QrBuiltSpend> send({
@@ -594,6 +596,7 @@ class QrWalletController extends ChangeNotifier {
     Uint8List? memo,
     QrSpendRandom? random,
     Duration answerTimeout = const Duration(seconds: 60),
+    Future<void> Function(QrBuiltSpend made)? beforeHandIn,
   }) async {
     if (phase != QrWalletPhase.atTip || _picked == null) throw QrError('qr_send_not_at_tip');
     final ledger = sync.ledger;
@@ -628,6 +631,8 @@ class QrWalletController extends ChangeNotifier {
     notifyListeners();
     try {
       final proof = await prove(made.circuit);
+      // The caller's last word before the node sees it (the Privacy VPN keeps the payment first).
+      if (beforeHandIn != null) await beforeHandIn(made);
       final said = await _handIn(made.wireItem(proof), answerTimeout);
       if (!said.ok) throw QrError('qr_send_refused:${said.reason}');
       _taken(record);
