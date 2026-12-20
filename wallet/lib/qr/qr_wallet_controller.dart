@@ -15,6 +15,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import '../shear_units.dart';
+import 'qr_block.dart' show qrItemDigest;
 import 'qr_claim_build.dart';
 import 'qr_hold.dart';
 import 'qr_keys.dart' show qrClaimSlots, qrSheAsset;
@@ -58,6 +59,96 @@ String qrLinkWord(QrWalletPhase? phase) {
 /// How many blocks the notes of a send handed in are kept from other sends when no block has
 /// spent them: past the anchors a waiting send can still name.
 const int qrSendHoldBlocks = 40;
+
+/// Where a transaction of [QrHandedTx] stands: built and held (proved, then handed in) with no
+/// node's answer yet, or taken by the node and waiting for a block.
+enum QrHandedState { building, waiting }
+
+/// One transaction of this wallet on its way: a send, a lock transaction, or a Reserve action (a
+/// vote, a stake claim, a withdrawal). Kept from the moment the wallet holds what it spends (the
+/// moment Spendable leaves it out, C-1223 P8) as [QrHandedState.building]; from the node's yes as
+/// [QrHandedState.waiting], until a block the wallet reads holds it. Built from what the builder
+/// already computed. It is the wallet's own memory of what it sent, never the chain's: part of no
+/// figure (C-519). The Continuum pending-change line (qr_pending_change.dart) shows the change of
+/// all of them; a Shearview History row "waiting for block" is built from the waiting ones
+/// (C-1269). In memory only, like the holds: a wallet closed before the block forgets it.
+class QrHandedTx {
+  QrHandedTx({
+    required this.kind,
+    required this.amount,
+    required this.fee,
+    required this.change,
+    required this.mint,
+    required List<Uint8List> notes,
+    required this.digest,
+    required List<int> spent,
+    required this.lock,
+    required this.at,
+    required this.state,
+    required this.handedAt,
+  })  : notes = List.unmodifiable(notes),
+        spent = List.unmodifiable(spent);
+
+  /// 'send', 'lock', or the Reserve action's mode: 'vote', 'claim' (a stake claim), 'withdraw'.
+  final String kind;
+
+  /// What leaves the wallet: to the payee (a send) or into the locks (a lock transaction). Zero
+  /// for a Reserve action.
+  final BigInt amount;
+
+  /// The levy the transaction names.
+  final BigInt fee;
+
+  /// What comes back to the wallet from the notes it spends, in units: a send's or a lock
+  /// transaction's change, a vote's coin less its levy. Zero when nothing comes back, and for a
+  /// stake claim or a withdrawal, which spend no note.
+  final BigInt change;
+
+  /// What the chain mints into the wallet's note: a withdrawal's unit, a stake claim's locked
+  /// return; zero otherwise.
+  final BigInt mint;
+
+  /// The commitments of the notes of this wallet the transaction makes (the change, or a Reserve
+  /// action's note), as the block will hold them: the block read holds one of them when the
+  /// transaction has landed.
+  final List<Uint8List> notes;
+
+  /// The digest that names the transaction (qr_block.dart qrItemDigest): the id the block's item,
+  /// and its landing (QrLanding.digest), will have. Known from the build: the proof is no part of it.
+  final Uint8List digest;
+
+  /// The places in the note tree of the notes it spends (none for a stake claim or a withdrawal).
+  final List<int> spent;
+
+  /// The place in the lock tree of the lock leaf it spends (a Reserve action), or null.
+  final int? lock;
+
+  /// The wallet's height when it was built: the height its notes (and lock) are held from, and so
+  /// the height its hold of qrSendHoldBlocks counts from.
+  final int at;
+
+  final QrHandedState state;
+
+  /// The wallet's height when the node took it. While it is being sent, the height it was built at
+  /// ([at]): [QrWalletController.waitingTxs] lists only those a node took.
+  final int handedAt;
+
+  /// The same transaction, taken by the node at `height`.
+  QrHandedTx _taken(int height) => QrHandedTx(
+        kind: kind,
+        amount: amount,
+        fee: fee,
+        change: change,
+        mint: mint,
+        notes: notes,
+        digest: digest,
+        spent: spent,
+        lock: lock,
+        at: at,
+        state: QrHandedState.waiting,
+        handedAt: height,
+      );
+}
 
 /// The second vote of a lock of 5.17 SHE follows its first by a wait of 1 to this many blocks
 /// (two anchor steps), drawn, and counted from when the lock can act again. Never none: a
@@ -182,6 +273,66 @@ class QrWalletController extends ChangeNotifier {
     };
   }
 
+  /// The transactions on their way, oldest first: being sent (held, no node's answer yet) and
+  /// waiting for a block (taken by a node). Part of no figure; in memory only. See [QrHandedTx].
+  List<QrHandedTx> get handedTxs {
+    _dropLandedWaiting();
+    return List.unmodifiable(_handed);
+  }
+
+  /// The transactions a node took that no block read holds yet, oldest first: the Shearview
+  /// History rows "waiting for block" (C-1269).
+  List<QrHandedTx> get waitingTxs => List.unmodifiable(handedTxs.where((t) => t.state == QrHandedState.waiting));
+
+  /// The change of the transactions on their way ([handedTxs]), in units: what comes back from the
+  /// notes they spend. Never in Spendable, Pending or any other figure (C-519): the line under
+  /// them only (qr_pending_change.dart).
+  BigInt get pendingChange => handedTxs.fold(BigInt.zero, (sum, t) => sum + t.change);
+
+  /// How many of [handedTxs] bring change back.
+  int get pendingChangeCount => handedTxs.where((t) => t.change > BigInt.zero).length;
+
+  /// How many records were let go because a block spent what they spend and holds none of their
+  /// notes (another transaction of the same coin, from another device of this seed). It should
+  /// stay 0; it is said, not hidden.
+  int waitingLost = 0;
+
+  final List<QrHandedTx> _handed = [];
+
+  // Let the records go that the chain has answered, in the read that answered them, so the line
+  // and the figure never both show the change, and never neither. Landed: the block read holds a
+  // note it makes (its change is then in Pending, the chain's figure). Spent by another: a block
+  // spent a note or the lock it spends and holds none of its notes (counted in [waitingLost]). The
+  // hold ended: the same qrSendHoldBlocks from the same height as the hold of its notes
+  // ([_heldNow]) and of its lock, so its notes are free again in the same block.
+  void _dropLandedWaiting() {
+    if (_handed.isEmpty) return;
+    final ledger = sync.ledger;
+    final made = {for (final n in ledger.notes) qrHexOf(n.cm)};
+    final spent = {
+      for (final n in ledger.notes)
+        if (n.spentAt != null) n.position,
+    };
+    final live = _handed.any((t) => t.lock != null) ? {for (final l in ledger.locks.live) l.position} : const <int>{};
+    _handed.removeWhere((t) {
+      if (t.notes.any((cm) => made.contains(qrHexOf(cm)))) return true;
+      if (t.spent.any(spent.contains) || (t.lock != null && !live.contains(t.lock))) {
+        waitingLost += 1;
+        return true;
+      }
+      return ledger.height - t.at > qrSendHoldBlocks;
+    });
+  }
+
+  // The node took it: from being sent to waiting for a block, and the screen is told. A record the
+  // chain has answered already (see [_dropLandedWaiting]) is not made again.
+  void _taken(QrHandedTx record) {
+    final i = _handed.indexOf(record);
+    if (i < 0) return;
+    _handed[i] = record._taken(sync.ledger.height);
+    notifyListeners();
+  }
+
   /// SHE with nine confirmations waiting for an anchor, and SHE short of nine; null when not known.
   BigInt? get anchoring => phase == QrWalletPhase.atTip ? sync.ledger.anchoring : null;
   BigInt? get pending => phase == QrWalletPhase.atTip ? sync.ledger.pending : null;
@@ -225,6 +376,7 @@ class QrWalletController extends ChangeNotifier {
   /// One round: follow the best placed node to its tip, or the next best when it fails.
   Future<void> round() async {
     await _follow();
+    _dropLandedWaiting();
     // The votes the wallet was asked for and can cast now (vote). After the read, with the link
     // free: a hand-in waits for a read in flight.
     if (phase == QrWalletPhase.atTip) await _castQueued();
@@ -349,21 +501,40 @@ class QrWalletController extends ChangeNotifier {
     };
     _onTheWay.removeWhere((position, at) => spent.contains(position) || ledger.height - at > qrSendHoldBlocks);
     final made = qrBuildSpend(ledger: ledger, to: to, amount: amount, fee: fee, book: book, exclude: _onTheWay.keys.toSet(), memo: memo, random: random);
+    // The send on its way, from the build: its second output is the change, sealed to this wallet.
+    final record = QrHandedTx(
+      kind: 'send',
+      amount: made.amount,
+      fee: made.fee,
+      change: made.change,
+      mint: BigInt.zero,
+      notes: [made.cms[1]],
+      digest: qrItemDigest(made.wireItem(Uint8List(0)), book),
+      spent: [for (final n in made.spent) n.position],
+      lock: null,
+      at: ledger.height,
+      state: QrHandedState.building,
+      handedAt: ledger.height,
+    );
     // Held from here, so a second send asked for while this one is proved takes other notes,
-    // and out of Spendable from here: the screen is told at once (C-1223 P8).
+    // and out of Spendable from here: the screen is told at once (C-1223 P8), and its change is
+    // the pending-change line from the same moment.
     for (final n in made.spent) {
       _onTheWay[n.position] = ledger.height;
     }
+    _handed.add(record);
     notifyListeners();
     try {
       final proof = await prove(made.circuit);
       final said = await _handIn(made.wireItem(proof), answerTimeout);
       if (!said.ok) throw QrError('qr_send_refused:${said.reason}');
+      _taken(record);
       return made;
     } catch (_) {
       for (final n in made.spent) {
         _onTheWay.remove(n.position);
       }
+      _handed.remove(record);
       notifyListeners();
       rethrow;
     }
@@ -516,19 +687,36 @@ class QrWalletController extends ChangeNotifier {
     final ledger = sync.ledger;
     _dropLandedHolds();
     final made = qrBuildLock(ledger: ledger, locks: locks, unit: unit, fee: fee, book: book, exclude: _onTheWay.keys.toSet(), random: random);
+    final record = QrHandedTx(
+      kind: 'lock',
+      amount: qrLockUnits[made.unit] * BigInt.from(made.locks),
+      fee: made.fee,
+      change: made.change,
+      mint: BigInt.zero,
+      notes: [Uint8List.fromList((made.circuit['change_cm'] as List).cast<int>())],
+      digest: qrItemDigest(made.wireItem(Uint8List(0)), book),
+      spent: [for (final n in made.spent) n.position],
+      lock: null,
+      at: ledger.height,
+      state: QrHandedState.building,
+      handedAt: ledger.height,
+    );
     for (final n in made.spent) {
       _onTheWay[n.position] = ledger.height;
     }
+    _handed.add(record);
     notifyListeners();
     try {
       final proof = await prove(made.circuit);
       final said = await _handIn(made.wireItem(proof), answerTimeout);
       if (!said.ok) throw QrError('qr_lock_refused:${said.reason}');
+      _taken(record);
       return made;
     } catch (_) {
       for (final n in made.spent) {
         _onTheWay.remove(n.position);
       }
+      _handed.remove(record);
       notifyListeners();
       rethrow;
     }
@@ -579,17 +767,36 @@ class QrWalletController extends ChangeNotifier {
       input = usable.first.position;
     }
     final made = qrBuildReserve(ledger: ledger, mode: mode, lock: lock, fee: fee, book: book, input: input, choice: choice, second: second, random: random);
+    final record = QrHandedTx(
+      kind: mode,
+      amount: BigInt.zero,
+      fee: made.fee,
+      // The note's value is the coin in and the mint, less the levy: what is not minted came
+      // from the coin, and is its change.
+      change: made.input == null ? BigInt.zero : made.value - made.mint,
+      mint: made.mint,
+      notes: [Uint8List.fromList((made.circuit['cm'] as List).cast<int>())],
+      digest: qrItemDigest(made.wireItem(Uint8List(0)), book),
+      spent: [if (made.input case final coin?) coin.position],
+      lock: lock,
+      at: ledger.height,
+      state: QrHandedState.building,
+      handedAt: ledger.height,
+    );
     _locksOnTheWay[lock] = ledger.height;
     if (input != null) _onTheWay[input] = ledger.height;
+    _handed.add(record);
     notifyListeners();
     try {
       final proof = await prove(made.circuit);
       final said = await _handIn(made.wireItem(proof), answerTimeout);
       if (!said.ok) throw QrError('qr_reserve_refused:${said.reason}');
+      _taken(record);
       return made;
     } catch (_) {
       _locksOnTheWay.remove(lock);
       if (input != null) _onTheWay.remove(input);
+      _handed.remove(record);
       notifyListeners();
       rethrow;
     }
@@ -830,6 +1037,7 @@ class QrWalletController extends ChangeNotifier {
   void dispose() {
     stop();
     _votes.clear();
+    _handed.clear();
     _picked?.source.close('closed');
     _picked = null;
     super.dispose();
