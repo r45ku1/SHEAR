@@ -626,6 +626,11 @@ class ShearSession {
   /// alphabet), sealed in this file; empty until paired. It only lets this wallet ask that app,
   /// on the loopback address, to show or switch its tunnel.
   String privacyVpnCode = '';
+
+  /// The Privacy VPN vortice's billing plan (C-1241): the anonymous credit secret, the rate
+  /// agreed to, the monthly cap and spend, and a receipt not yet counted. Sealed in this file;
+  /// null until the vortice first opens. Read by qr_privacy_vpn_billing.dart.
+  Map<String, dynamic>? privacyVpnPlan;
   int? rememberedBirthHeight;
   bool rememberedHasMined = false;
   int? rememberedRestoreScanStart;
@@ -1290,6 +1295,7 @@ class ShearSession {
         if (qrNodes.isNotEmpty) 'qrNodes': qrNodes,
         if (launchpadCreator.isNotEmpty) 'launchpadCreator': launchpadCreator,
         if (privacyVpnCode.isNotEmpty) 'privacyVpnCode': privacyVpnCode,
+        if (privacyVpnPlan != null) 'privacyVpnPlan': privacyVpnPlan,
       };
 
   /// Explicit reset: drop a v3 shewall and mint a new identity on this book.
@@ -1305,6 +1311,7 @@ class ShearSession {
     qrState = null;
     launchpadCreator = '';
     privacyVpnCode = '';
+    privacyVpnPlan = null;
     rememberedNotes = const [];
     rememberedLockDebitRows = const [];
     rememberedMerges = const [];
@@ -1362,6 +1369,8 @@ class ShearSession {
     launchpadCreator = RegExp(r'^[0-9a-f]{96}$').hasMatch(lc) ? lc : '';
     final pv = j['privacyVpnCode']?.toString() ?? '';
     privacyVpnCode = RegExp(r'^[A-HJ-NP-Z2-9]{24}$').hasMatch(pv) ? pv : '';
+    final pp = j['privacyVpnPlan'];
+    privacyVpnPlan = pp is Map ? Map<String, dynamic>.from(pp) : null;
     publicNodeConsent = j['publicNodeConsent'] == true;
     publicNodeChoiceMade = j['publicNodeChoiceMade'] == true;
     remoteWarningAck = j['remoteWarningAck'] == true;

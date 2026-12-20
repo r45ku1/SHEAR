@@ -18,6 +18,7 @@ export const PRIVACY_VPN_PROGRAM = 'shear-privacy-vpn-v1';
 export const PRIVACY_VPN_FILES = Object.freeze([
   'wallet/lib/qr/qr_privacy_vpn.dart',
   'wallet/lib/qr/qr_privacy_vpn_panel.dart',
+  'wallet/lib/qr/qr_privacy_vpn_billing.dart',
 ]);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

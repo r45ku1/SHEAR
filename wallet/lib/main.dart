@@ -46,6 +46,7 @@ import 'qr/qr_launchpad.dart';
 import 'qr/qr_launchpad_code.dart';
 import 'qr/qr_launchpad_panel.dart';
 import 'qr/qr_privacy_vpn.dart' show kQrPrivacyVpnProgram;
+import 'qr/qr_privacy_vpn_billing.dart';
 import 'qr/qr_privacy_vpn_panel.dart';
 import 'qr/qr_vortices.dart';
 import 'qr/qr_send_panel.dart';
@@ -2307,6 +2308,31 @@ class ShearWalletAppState extends State<ShearWalletApp>
   // state sealed in the wallet file, and shows the new shell. Until a node answers it says so,
   // with a place to name one.
   QrOpenWallet? _qr;
+
+  /// The Privacy VPN vortice's billing plan (C-1241), read once from the wallet file.
+  QrVpnPlan? _vpnPlan;
+
+  QrVpnPlan _privacyVpnPlan() => _vpnPlan ??= session.privacyVpnPlan == null
+      ? QrVpnPlan.fresh(math.Random.secure(), DateTime.now())
+      : QrVpnPlan.fromJson(session.privacyVpnPlan);
+
+  /// One top-up to the Privacy VPN node: a send from Spendable with the default levy. The
+  /// payee's note opening goes back, for the node to find the payment on chain.
+  Future<QrVpnOpening> _payPrivacyVpn(String payCode, BigInt amount) async {
+    final w = _qr;
+    if (w == null) throw QrError('qr_send_not_at_tip');
+    final made = await w.controller.send(
+      to: qrDecodePayCode(payCode),
+      amount: amount,
+      fee: kQrSendLevy,
+      book: w.network.book,
+      prove: widget.qrProve ?? qrProve,
+    );
+    String hex(Object? bytes) => (bytes! as List).map((b) => (b as int).toRadixString(16).padLeft(2, '0')).join();
+    // The first output pays the receiver (qr_spend.dart).
+    final out = (made.circuit['outputs']! as List).first as Map;
+    return QrVpnOpening(value: amount, rho: hex((made.circuit['rhos']! as List).first), r: hex(out['r']));
+  }
   bool _qrJoining = false;
   String? _qrJoinNote;
   final TextEditingController _qrNodeCtrl = TextEditingController();
@@ -7685,6 +7711,15 @@ class ShearWalletAppState extends State<ShearWalletApp>
             session.privacyVpnCode = code;
             await session.persist();
           },
+          plan: _privacyVpnPlan(),
+          savePlan: (plan) async {
+            _vpnPlan = plan;
+            session.privacyVpnPlan = plan.toJson();
+            await session.persist();
+          },
+          spendable: () => _qr?.controller.spendable,
+          levy: kQrSendLevy,
+          pay: _payPrivacyVpn,
         ),
       );
       kids.add(

@@ -120,7 +120,7 @@ class MemoryLink extends QrPrivacyVpnLink {
 void main() {
   group('code and key', () {
     test('the shipped hash is the hash of the vortice files as they are', () {
-      expect(kQrPrivacyVpnFiles, ['wallet/lib/qr/qr_privacy_vpn.dart', 'wallet/lib/qr/qr_privacy_vpn_panel.dart']);
+      expect(kQrPrivacyVpnFiles, ['wallet/lib/qr/qr_privacy_vpn.dart', 'wallet/lib/qr/qr_privacy_vpn_panel.dart', 'wallet/lib/qr/qr_privacy_vpn_billing.dart']);
       expect(qrHexOf(qrVorticeCodeHash(kQrPrivacyVpnProgram, _files())), kQrPrivacyVpnCodeHash);
     });
 

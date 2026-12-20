@@ -8,9 +8,13 @@
 //
 // Control API: GET /v1/status, POST /v1/connect {"country":"FI","killSwitch":bool},
 // POST /v1/disconnect {} with Authorization: Bearer <pairing code>; GET /v1/hello needs no code.
+// Billing (C-1241, qr_privacy_vpn_billing.dart): the status carries the node's bill; POST
+// /v1/credit hands the app this wallet's bearer credit, POST /v1/receipt a payment's opening.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'qr_privacy_vpn_billing.dart';
 
 /// The vortice's program id.
 const String kQrPrivacyVpnProgram = 'shear-privacy-vpn-v1';
@@ -41,6 +45,7 @@ class QrVpnStatus {
     this.error,
     this.dns = 'off',
     this.ipv6 = 'off',
+    this.bill,
   });
 
   /// off, connecting, on, lost, error; and on this side also: noApp (nothing answers on the
@@ -52,6 +57,9 @@ class QrVpnStatus {
   final String? error;
   final String dns;
   final String ipv6;
+
+  /// The node's bill while the app knows it; null for a node that does not bill.
+  final QrVpnBill? bill;
 
   bool get wanted => state == 'on' || state == 'connecting' || state == 'lost';
 
@@ -67,6 +75,7 @@ class QrVpnStatus {
       error: j['error'] is String ? j['error'] as String : null,
       dns: j['dns'] == 'tunnel only' ? 'tunnel only' : 'off',
       ipv6: j['ipv6'] == 'blocked' ? 'blocked' : 'off',
+      bill: QrVpnBill.fromJson(j['billing']),
     );
   }
 }
@@ -134,6 +143,21 @@ class QrPrivacyVpnLink {
   Future<QrVpnStatus> connect(String code, {required bool killSwitch}) async =>
       _of(await _call('POST', '/v1/connect', code, {'country': 'FI', 'killSwitch': killSwitch}));
   Future<QrVpnStatus> disconnect(String code) async => _of(await _call('POST', '/v1/disconnect', code, {}));
+
+  /// Hands the app this wallet's bearer credit (the app keeps it in memory only) and the rate
+  /// the user agreed to. The app needs the pairing code; nothing else of the wallet goes.
+  Future<bool> credit(String code, String secret, BigInt? consentedRate) async {
+    final r = await _call('POST', '/v1/credit', code, {'credit': secret, if (consentedRate != null) 'consentedRate': consentedRate.toInt()});
+    return r.code == 200;
+  }
+
+  /// Hands the app a payment's opening; the answer is the node's: {state, bytesLeft, reason}.
+  Future<Map<String, Object?>?> receipt(String code, Map<String, Object?> body) async {
+    final r = await _call('POST', '/v1/receipt', code, body);
+    final b = r.body;
+    if (r.code != 200 || b is! Map || b['state'] is! String) return null;
+    return Map<String, Object?>.from(b);
+  }
 }
 
 /// An HTTP/1.1 answer: its status code and JSON body (-1 when it is not one).
