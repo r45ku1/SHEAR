@@ -244,9 +244,14 @@ void main() {
     expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
     final inWrite = Completer<void>();
     final go = Completer<void>();
+    final file = File(path);
     debugSessionPersistWriteHook = () async {
+      // Mid-write, under the lock: the file torn for a while, as a replace seen half way is.
+      final whole = file.readAsBytesSync();
+      file.writeAsStringSync('{"kind":');
       if (!inWrite.isCompleted) inWrite.complete();
       await go.future;
+      file.writeAsBytesSync(whole, flush: true);
     };
     addTearDown(() => debugSessionPersistWriteHook = null);
     final saving = a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '50'});
@@ -274,10 +279,12 @@ void main() {
     expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
     await a.setPassword('test-pass-2'); // a new salt and key, in the paying window
     final d0 = ShearLock.debugDerivations;
+    final o0 = ShearSession.debugPlanOnDiskOpens; // the open (and any derivation) runs off this isolate
     for (var i = 0; i < 3; i++) {
       expect(await b.privacyVpnPlanOnDisk(), isNull, reason: 'b cannot open it with its kept key');
     }
     expect(ShearLock.debugDerivations, d0, reason: 'no key is derived on a poll');
+    expect(ShearSession.debugPlanOnDiskOpens, o0, reason: 'nothing is opened that the kept key does not open');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('a plan whose write lands after the plan was let go is said not saved', () async {

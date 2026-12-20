@@ -1252,6 +1252,7 @@ class ShearSession {
         _diskPlanMark = mark; // not tried again until the file changes
         return _diskPlanSeen = null; // never a derivation here
       }
+      debugPlanOnDiskOpens++;
       final plan = await Isolate.run(() async {
         final opened = await openSessionEnvelope(env, password, key: key);
         final raw = opened['plain'];
@@ -1265,6 +1266,11 @@ class ShearSession {
       return null;
     }
   }
+
+  /// Tests only: how many times [privacyVpnPlanOnDisk] opened the file's seal (off this
+  /// isolate, where a derivation could not be counted).
+  @visibleForTesting
+  static int debugPlanOnDiskOpens = 0;
 
   SessionFileMark? _diskPlanMark;
   Map<String, dynamic>? _diskPlanSeen;
