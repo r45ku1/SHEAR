@@ -117,7 +117,8 @@ QrBuiltClaim qrBuildClaim({
   final rng = Random.secure();
   final r = qrNeed32(random?.blind ?? Uint8List.fromList(List<int>.generate(32, (_) => rng.nextInt(256))), 'r');
   final ct = qrSealNote(xPublic: ownKeys.xPublic, hqcPublic: ownKeys.hqcPublic, value: value, asset: qrSheAsset, d: own.d, r: r, rand: random?.seal);
-  // Every claimable share is under the newest anchor (the ledger counts no other).
+  // Every claimable share is in the claim tree as the last block read left it (the ledger counts
+  // no other), and that tree's root is the claim's anchor: one the next block takes.
   final under = ledger.claimAnchorPaths([for (final s in picked) s.position]);
   if (under == null) throw QrError('qr_claim_no_anchor');
   final anchor = under.root;

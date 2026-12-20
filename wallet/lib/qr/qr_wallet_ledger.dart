@@ -14,8 +14,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' as crypto;
-
 import 'qr_block.dart';
 import 'qr_claim_rule.dart';
 import 'qr_keys.dart';
@@ -543,14 +541,15 @@ class QrWalletLedger {
     return s == null ? null : qrHexBytes(s, 32);
   }
 
-  /// The claim tree as the newest anchor the next block may use has it: its size, its root, and
-  /// the path of each of `positions` in it. This is what a claim proves its shares under. The
-  /// tree is made again from the credits the wallet read from the chain, each leaf in its place.
-  /// Null when no anchor is allowed yet or the wallet did not keep its size.
+  /// The claim tree as the last block read left it: its size, its root, and the path of each of
+  /// `positions` in it. This is what a claim proves its shares under: a claim's anchor may be the
+  /// claim-tree root any of the last 73 blocks left, from the block before it on (ledger.js
+  /// freshHeights), so the tip's own root is one the next block takes. The tree is made again
+  /// from the credits the wallet read from the chain, each leaf in its place, and must come to
+  /// the ledger's own claim tree. Null before the first block is read.
   ({int size, Uint8List root, Map<int, List<Uint8List>> paths})? claimAnchorPaths(Iterable<int> positions) {
-    final h = qrNewestAnchor(height + 1);
-    final size = h == null ? null : _claimSizes[h];
-    if (size == null) return null;
+    if (height < 1) return null;
+    final size = claimTree.size;
     if (_credits.length < size) throw QrError('qr_claim_tree');
     final want = positions.toSet();
     if (want.any((p) => p < 0 || p >= size)) throw QrError('qr_tree_index');
@@ -560,14 +559,17 @@ class QrWalletLedger {
       if (c.position != i) throw QrError('qr_claim_tree');
       at.append(qrClaimLeaf(c.commitment, c.amount), mark: want.contains(i));
     }
-    return (size: size, root: at.root(), paths: {for (final p in want) p: at.path(p)});
+    final root = at.root();
+    if (!_same(root, claimTree.root())) throw QrError('qr_claim_tree');
+    return (size: size, root: root, paths: {for (final p in want) p: at.path(p)});
   }
 
-  /// Credits this wallet holds the share secret for, once the same anchor a send uses holds them,
-  /// and that a later block has not already collected.
+  /// Credits this wallet holds the share secret for, in the claim tree as the last block read
+  /// left it (a claim's anchor may be any of the last 73 blocks, ledger.js: a share credited in
+  /// a block is claimed in the next), and that a later block has not already collected. Read by
+  /// the UI: one pass over the credits, no tree work.
   BigInt get claimable {
-    final h = qrNewestAnchor(height + 1);
-    final held = h == null ? 0 : (_claimSizes[h] ?? 0);
+    final held = claimTree.size;
     var sum = BigInt.zero;
     for (final c in _credits) {
       final nf = _shareByCommitment[_hex(c.commitment)];
@@ -577,10 +579,11 @@ class QrWalletLedger {
     return sum;
   }
 
-  /// The shares [claimable] counts, one by one, in the order the chain credited them.
+  /// The shares [claimable] counts, one by one, in the order the chain credited them: those in
+  /// the claim tree as the last block read left it (a claim's anchor may be any of the last 73
+  /// blocks, ledger.js).
   List<QrClaimableShare> get claimableShares {
-    final h = qrNewestAnchor(height + 1);
-    final held = h == null ? 0 : (_claimSizes[h] ?? 0);
+    final held = claimTree.size;
     final out = <QrClaimableShare>[];
     for (var i = 0; i < _credits.length; i++) {
       final c = _credits[i];
@@ -591,17 +594,8 @@ class QrWalletLedger {
     return out;
   }
 
-  /// The wallet's own wait for a claim whose oldest share is [oldest] (qr_claim_rule.dart): made
-  /// from the spend secret, so it is the same after a restore and nobody else can work it out.
-  /// It is never sent and no chain rule reads it.
-  int claimDelayBlocks(QrClaimableShare oldest) {
-    final mac = crypto.Hmac(crypto.sha256, keys.sk).convert([...utf8.encode('shear-claim-spacing'), ...oldest.commitment]).bytes;
-    final n = (mac[0] << 24) | (mac[1] << 16) | (mac[2] << 8) | mac[3];
-    return n % qrClaimSpreadBlocks;
-  }
-
   /// The shares to claim now by the wallet's claim rule, oldest first, or null when it waits.
-  List<QrClaimableShare>? claimDue() => qrClaimDue(held: claimableShares, height: height, delay: claimDelayBlocks);
+  List<QrClaimableShare>? claimDue() => qrClaimDue(held: claimableShares, height: height);
 
   /// This ledger's state now. `light`: the form to go back to from a later block of this same
   /// chain ([QrLedgerSnapshot]); it copies none of the lists that grow with the chain.

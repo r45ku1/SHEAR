@@ -34,6 +34,7 @@ import 'qr/qr_private_codes.dart';
 import 'qr/qr_prover.dart';
 import 'qr/qr_auto_claim.dart';
 import 'qr/qr_claim_panel.dart';
+import 'qr/qr_claim_rule.dart';
 import 'qr/qr_miner_stats.dart';
 import 'qr/qr_share_pickup_box.dart';
 import 'qr/qr_share_pickup_flux.dart';
@@ -164,6 +165,17 @@ const kDepositRowHeight = 22.0;
 /// N5: the on-screen label of the miner stats tab (MinerStatsTab). Code,
 /// tests and routes name it miner stats.
 const kMinerStatsTabLabel = 'Flux';
+
+/// Flux: when the wallet claims mined shares by itself, and that Claim works at any time (Owner
+/// ruling on claim timing). Built from the claim rule's own numbers (qr_claim_rule.dart), so the
+/// words cannot drift from the rule.
+final String kQrClaimRemark = () {
+  final hours = qrClaimAgeCapBlocks * 24 ~/ qrBlocksADay;
+  final blocks = '$qrClaimAgeCapBlocks'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+  return 'A full set of $qrClaimSlots shares is claimed automatically at once, and a smaller set '
+      'once its oldest share is $hours hours old (about $blocks blocks). You can tap Claim at any time.';
+}();
+
 /// Owner ruling 21 Nov: the same six tabs in this order on every platform.
 /// Resistance is not a tab: Shearview's Advanced / raw view shows it.
 const kTabs = [
@@ -3600,6 +3612,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
         const SheText(kQrClaimNotKnown, key: Key('qr-flux-claim-status')),
       ] else
         QrClaimPanel(controller: w.controller, book: w.network.book, prove: widget.qrProve ?? qrProve),
+      const SizedBox(height: 4),
+      SheText(kQrClaimRemark, key: const Key('flux-claim-remark'), style: TextStyle(color: shearMutedOf(context), fontSize: 12)),
       _minedSwitch('qr-flux-mined'),
       if (session.fluxMined && session.fluxPoolAck) const SheText(kQrMinedOnLine, key: Key('qr-flux-mined-on')),
       const SizedBox(height: 8),
@@ -7897,11 +7911,21 @@ class ShearWalletAppState extends State<ShearWalletApp>
         child: const SheText('Change password'),
       ),
       const SizedBox(height: 8),
-      const SheText(
-        'Password seals shewall.bin (AES-256-GCM). Export that file and the '
-        'same password restores this shear1, dests, and this wallet\'s '
-        'transactions on another device.',
-      ),
+      // On the new chain the backup carries the seed (the wallet and its pay code come from it)
+      // and the Flux state with the new chain's wallet state (ShearSession.fluxBackup).
+      if (widget.newChain)
+        const SheText(
+          'Password seals shewall.bin (AES-256-GCM). Export that file and the '
+          'same password restores this wallet, its pay code, and its Flux state '
+          'on another device.',
+          key: Key('closure-export-copy'),
+        )
+      else
+        const SheText(
+          'Password seals shewall.bin (AES-256-GCM). Export that file and the '
+          'same password restores this shear1, dests, and this wallet\'s '
+          'transactions on another device.',
+        ),
       const SizedBox(height: 8),
       FilledButton(
         key: const Key('export-shewall'),

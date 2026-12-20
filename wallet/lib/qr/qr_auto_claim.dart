@@ -1,13 +1,18 @@
 // Mined credit claimed by the wallet itself (Owner ruling C-1205). A user who has said that the
-// wallet mined does not have to press Claim: while the wallet is open and at the tip, whatever
-// the chain shows as Claimable is claimed, up to 26 shares a claim (qr_claim_build.dart), until
-// none is left. The claim is the same one the Claim control makes: built from the wallet's own
-// credited shares, proved on the device, handed to the node the wallet follows. Spendable moves
-// only when the chain confirms the claim (C-519); nothing is painted here.
+// wallet mined does not have to press Claim: while the wallet is open and at the tip, it claims
+// by the wallet's claim rule (qr_claim_rule.dart): a full set of 26 shares at once, and a smaller
+// set once its oldest share has waited the age cap (1,120 blocks, 28 hours). Shares of a claim
+// already on its way are not counted, so with more than 26 the next full set is claimed as soon
+// as the last one is handed in, until fewer than 26 are left. The claim is the same one the
+// Claim control makes: built from the wallet's own credited shares (its oldest not on their way,
+// up to 26: the set the rule names), proved on the device, handed to the node the wallet
+// follows. The Claim control claims whatever is Claimable at any time. Spendable moves only when
+// the chain confirms the claim (C-519); nothing is painted here.
 //
 // Off unless the user has said yes: a wallet that never mined builds no claim by itself.
 import 'dart:async';
 
+import 'qr_claim_rule.dart';
 import 'qr_wallet_controller.dart';
 
 /// The question on the first screen, in Flux and in Closure.
@@ -26,7 +31,7 @@ const String kQrMinedOnLine = 'Mined shares are picked up and claimed by this wa
 /// one again.
 const int kQrAutoClaimRetryBlocks = 10;
 
-/// Claims what is Claimable whenever the open wallet shows some, while it is switched on.
+/// Claims the set the claim rule has due whenever the open wallet has one, while it is switched on.
 class QrAutoClaim {
   QrAutoClaim({required this.controller, required this.claim, required this.levy, this.retryBlocks = kQrAutoClaimRetryBlocks}) {
     controller.addListener(look);
@@ -37,7 +42,7 @@ class QrAutoClaim {
   /// One claim of the wallet's oldest unclaimed shares (QrWalletController.claim).
   final Future<void> Function() claim;
 
-  /// The levy one claim pays. Claimable that does not exceed it is not worth a claim.
+  /// The levy one claim pays. A due set that does not exceed it is not worth a claim.
   final BigInt levy;
   final int retryBlocks;
 
@@ -59,14 +64,33 @@ class QrAutoClaim {
     if (on) scheduleMicrotask(look);
   }
 
-  /// Claim now if there is something to claim. Called at every change of the wallet.
+  /// The set the claim rule has due now, oldest first, among the shares not on their way: the
+  /// set the next claim takes ([QrWalletController.claimNext]); null when the rule waits or the
+  /// wallet is not at the tip. One pass over the credits: called at a change of the wallet, not
+  /// at every frame.
+  List<QrClaimableShare>? get due {
+    final next = controller.claimNext;
+    if (next.isEmpty) return null;
+    final ledger = controller.sync.ledger;
+    final wanted = next.toSet();
+    // claimNext is the oldest shares not on their way, up to a full set: the rule over these is
+    // the rule over all of them (a full set is the oldest 26; fewer are all that are left).
+    final held = [for (final s in ledger.claimableShares) if (wanted.contains(s.position)) s];
+    return qrClaimDue(held: held, height: ledger.height);
+  }
+
+  /// Claim now if the claim rule has a set due. Called at every change of the wallet.
   void look() {
     if (!_on || _busy || _closed) return;
     // Null while the wallet is not at the tip: nothing is claimed on a figure that is not known.
     final left = controller.claimableLeft;
     if (left == null || left <= levy) return;
+    final batch = due;
+    if (batch == null) return;
+    // A set worth no more than the levy would mint nothing: it waits for more shares.
+    if (batch.fold(BigInt.zero, (sum, s) => sum + s.amount) <= levy) return;
     final height = controller.sync.ledger.height;
-    final next = controller.claimNext.toSet();
+    final next = {for (final s in batch) s.position};
     final failedAt = _failedAt;
     // The claim that failed would be made again while every share of it is still among the
     // next ones: a share that came in since does not make it another claim.

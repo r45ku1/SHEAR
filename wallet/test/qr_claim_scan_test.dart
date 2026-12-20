@@ -1,6 +1,8 @@
 // A claim moves Claimable into Spendable only when a block's scan-only body
 // carries the claim note and a later anchor holds that note. The proof is not
-// in the body a wallet scans. Nothing here sets the figure.
+// in the body a wallet scans. Nothing here sets the figure. A credited share is
+// Claimable from the block that credits it: a claim may name the claim tree as
+// the block before it left it (crypto/qr/ledger.js freshHeights).
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -120,10 +122,10 @@ void main() {
       } else {
         _add(ledger, <Object?>[], <Map<String, Object>>[], <Uint8List>[]);
       }
-      if (height < 16) {
-        expect(ledger.claimable, BigInt.zero, reason: 'credit at $height is not anchored');
-      } else if (height == 16) {
-        expect(ledger.claimable, BigInt.from(amount), reason: 'the anchor holds the credit');
+      if (height < 8) {
+        expect(ledger.claimable, BigInt.zero, reason: 'nothing is credited at $height');
+      } else if (height < 17) {
+        expect(ledger.claimable, BigInt.from(amount), reason: 'the credit of block 8 is Claimable at $height, with no anchor to wait for');
       } else {
         expect(ledger.claimable, BigInt.zero, reason: 'the claim block collected the share at $height');
       }

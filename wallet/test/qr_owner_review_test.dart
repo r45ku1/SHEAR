@@ -235,6 +235,66 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  // Owner ruling (claim timing): Flux says in plain words when the wallet claims by itself, and
+  // that Claim works at any time. The numbers come from the rule (qr_claim_rule.dart).
+  testWidgets('Flux says a full set of 26 shares is claimed at once, a smaller set at 28 hours, and Claim works at any time', (tester) async {
+    await _pumpApp(tester, startUnlocked: true);
+    expect(await _pumpUntil(tester, () => tester.any(find.byType(NavigationBar))), isTrue);
+    await tester.tap(_dest(2));
+    await _pumpUntil(tester, () => false, rounds: 6);
+    expect(find.text('Flux  Φ'), findsOneWidget);
+    final remark = find.byKey(const Key('flux-claim-remark'), skipOffstage: false);
+    expect(remark, findsOneWidget);
+    final said = tester.widget<Text>(remark).data!;
+    for (final w in ['26', '28 hours', '1,120 blocks', 'Claim', 'automatically', 'any time']) {
+      expect(said, contains(w), reason: said);
+    }
+    for (final w in ['QUILL', 'DEX', 'earn', 'yield', 'interest', '2026', '2027']) {
+      expect(said, isNot(contains(w)), reason: said);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Owner ruling (backup copy): on the new chain the line under Export names what the backup
+  // restores there (the wallet, its pay code, its Flux state), not the old chain's shear1 and dests.
+  testWidgets('Closure on the new chain says the backup restores this wallet, its pay code and its Flux state; no shear1, no dests', (tester) async {
+    await _pumpApp(tester, startUnlocked: true, size: const Size(412, 915));
+    expect(await _pumpUntil(tester, () => tester.any(find.byType(NavigationBar))), isTrue);
+    await tester.tap(_dest(5));
+    await _pumpUntil(tester, () => false, rounds: 6);
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    final copy = find.textContaining('Password seals shewall.bin', skipOffstage: false);
+    for (var i = 0; i < 60 && !tester.any(copy); i++) {
+      final at = tester.state<ScrollableState>(list).position;
+      if (at.pixels >= at.maxScrollExtent) break;
+      await tester.drag(list, const Offset(0, -400));
+      await _pumpUntil(tester, () => false, rounds: 2);
+    }
+    expect(copy, findsOneWidget, reason: 'the line under Export');
+    final said = tester.widget<Text>(copy).data!;
+    expect(said, isNot(contains('shear1')), reason: said);
+    expect(said, isNot(contains('dests')), reason: said);
+    expect(said, contains('pay code'), reason: said);
+    expect(said, contains('Flux'), reason: said);
+    expect(find.byKey(const Key('closure-export-copy'), skipOffstage: false), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // The old chain keeps its line under Export word for word (this file pumps only the new chain).
+  test('the old chain keeps its Export line: this shear1, dests, and this wallet\'s transactions', () {
+    final src = File('lib/main.dart').readAsStringSync();
+    const old = "          'Password seals shewall.bin (AES-256-GCM). Export that file and the '\n"
+        "          'same password restores this shear1, dests, and this wallet\\'s '\n"
+        "          'transactions on another device.',\n";
+    expect(src.split(old).length - 1, 1, reason: 'the old-chain sentence is in lib/main.dart once');
+    final at = src.indexOf(old);
+    final gate = src.lastIndexOf('if (widget.newChain)', at);
+    expect(gate, greaterThan(0));
+    final between = src.substring(gate, at);
+    expect(between, contains("key: Key('closure-export-copy')"), reason: 'the new-chain line comes first');
+    expect(between, contains('      else\n        const SheText(\n'), reason: 'the old sentence is the else of the new-chain gate');
+  });
+
   testWidgets('a part of the screen that fails to build shows the fault line, not a page of code', (tester) async {
     final builder = ErrorWidget.builder;
     final onError = FlutterError.onError;
