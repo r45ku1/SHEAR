@@ -42,6 +42,7 @@
 // payout, and potRho, sizePenalty, releaseParts, stepHashBonus, periodReturnRho), so it finds a
 // chain, a store or a node that drifted from those rules; a fault in a rule both share it cannot
 // find, and the fixed vectors beside its tests (qr_supply_audit_node) are for that.
+import { createHash } from 'node:crypto';
 import { QLedger } from './ledger.js';
 import { QPayout, potRho, sizePenalty, releaseParts } from './payout.js';
 import { ShareDag, decodeCoinbase, tierWork, SHARE_VALID_BLOCKS } from './share_dag.js';
@@ -53,6 +54,7 @@ import { QLOCK_KIND } from './lock.js';
 import { QRESERVE_KIND } from './reserve_tx.js';
 import { QBATCH_KIND } from './batch.js';
 import { noVerdict } from './verdict.js';
+import { encodeState, decodeState } from './state_codec.js';
 
 export const SUPPLY_STATUSES = Object.freeze(['verified', 'unproven', 'mismatch', 'pending', 'unverifiable']);
 // Why an audit is pending, each a fixed code (nothing a store or a peer said is passed on): the
@@ -131,24 +133,33 @@ export function replaySupply({ network, fetch, height }) {
 // stops with. A block that cannot be had leaves the replay where it was, to be stepped again;
 // one that breaks a rule ends it, and every later step gives that result again. result(): the
 // result to the height reached; pending(reason): the same, as pending for that reason.
-export function supplyReplay(network) {
+// dump(): the replay's whole state as one value (Owner card C-1285 item 2; see writeDump), and
+// supplyReplay(network, { from: dump }) a replay that starts from it, of the same network, and
+// from then on goes as the replay that made it: after a reorg the replay goes on from a dump at
+// or below the fork, not from genesis. A dump of another network or version, or one that is not
+// exactly what a replay dumps (cut short, with bytes after it, a byte changed, a field left out,
+// added or out of form) is refused, each by its code (SUPPLY_DUMP_REFUSALS).
+export function supplyReplay(network, { from = null } = {}) {
   if (!network) throw new Error('qr_supply');
-  const { ledger, payout, alloc } = chainParts(network);
+  // A dump is read before anything is built from the network: one of another network is refused
+  // as such, whatever that network is.
+  const d = from === null ? null : readDump(network, from);
+  const { ledger, dag, payout, alloc } = chainParts(network);
   const { proofFromWire = (p) => p } = network;
   const epochBlocks = ledger.reserve.epochBlocks;
   const periodBlocks = epochBlocks / RESERVE_PERIODS;
   const sum = { pot: 0n, hashBonus: 0n, levy: 0n, paid: 0n };
   // Penalty parts still to come, by the height that pays them.
-  const due = new Map();
+  let due = new Map();
   let bonusRate = payout.hashBonusRho;
   let bonusEpoch = ledger.nextEpoch();
   // The Reserve: the locks made, by the period their terms start (global index) and unit, until
   // that period has ended; each epoch's ended periods, the locks that held each in full by unit;
   // the claims naming each, by unit; the sum of the periods' room (the locked return accrued);
   // and the SHE in locks.
-  const startsAfter = new Map();
-  const heldBy = new Map();
-  const claimedBy = new Map();
+  let startsAfter = new Map();
+  let heldBy = new Map();
+  let claimedBy = new Map();
   const units = () => RESERVE_LOCK_UNITS.map(() => 0n);
   const rows = (map, epoch) => map.get(epoch) ?? map.set(epoch, []).get(epoch);
   let accrued = 0n;
@@ -156,8 +167,8 @@ export function supplyReplay(network) {
   // The shares counted, by the height that counted them: a share names a block at most
   // SHARE_VALID_BLOCKS back as its parent, so none older can be committed again. And the share
   // of the block before, which the next block commits.
-  const counted = new Map();
-  const countedIds = new Set();
+  let counted = new Map();
+  let countedIds = new Set();
   let before1 = null;
   const carried = () => [...due.values()].reduce((a, b) => a + b, 0n);
   const fields = () => {
@@ -173,7 +184,7 @@ export function supplyReplay(network) {
     };
   };
   // The runs of heights whose proofs were checked again, and whose were not.
-  const proofs = { checked: [], unchecked: [] };
+  let proofs = { checked: [], unchecked: [] };
   const mark = (h, checked) => {
     const runs = checked ? proofs.checked : proofs.unchecked;
     const last = runs[runs.length - 1];
@@ -349,6 +360,68 @@ export function supplyReplay(network) {
     done = h;
     return null;
   };
+
+  // The replay's own state, as plain values in one order: each map by its key and the ids each
+  // height counted by id, so that two replays in one state give the same bytes whatever order
+  // they took it in (nothing here reads these maps in their order). Not in it: countedIds (the
+  // ids of `counted`, put together again on restore), `was` (each step sets it before it reads
+  // it), and what the network gives (alloc, epochBlocks, periodBlocks, proofFromWire: the head
+  // names the network, and a replay is restored only with that one).
+  const byKey = (map, value = (v) => v) => new Map([...map].sort((x, y) => x[0] - y[0]).map(([k, v]) => [k, value(v)]));
+  const own = () => ({
+    height: done,
+    tip,
+    sum: { pot: sum.pot, hashBonus: sum.hashBonus, levy: sum.levy, paid: sum.paid },
+    due: byKey(due),
+    bonusRate,
+    bonusEpoch,
+    startsAfter: byKey(startsAfter),
+    heldBy: byKey(heldBy),
+    claimedBy: byKey(claimedBy),
+    accrued,
+    lockedShe,
+    counted: byKey(counted, (ids) => [...ids].sort()),
+    before1,
+    proofs: { checked: proofs.checked, unchecked: proofs.unchecked },
+  });
+  // A replay a broken rule ended is not dumped: it is never gone on with (replayHolds).
+  const dump = () => {
+    if (broken) throw new Error('qr_supply_dump_broken');
+    return writeDump(network, { ledger: ledger.dump(), dag: dag.dump(), payout: payout.dump(), replay: own() });
+  };
+  if (d !== null) {
+    // Each section holds exactly the fields the same section of a fresh replay has.
+    const fresh = { ledger: ledger.dump(), dag: dag.dump(), payout: payout.dump(), replay: own() };
+    for (const name of DUMP_SECTIONS) {
+      if (!isRecord(d[name], Object.keys(fresh[name]).filter((k) => fresh[name][k] !== undefined))) throw new Error('qr_supply_dump_form');
+    }
+    try {
+      ledger.load(d.ledger);
+      dag.load(d.dag);
+      payout.load(d.payout);
+    } catch {
+      throw new Error('qr_supply_dump_form');
+    }
+    const r = d.replay;
+    if (!ownForm(r, ledger.height, dag.tip.id)) throw new Error('qr_supply_dump_form');
+    done = r.height;
+    tip = r.tip;
+    Object.assign(sum, r.sum);
+    due = r.due;
+    bonusRate = r.bonusRate;
+    bonusEpoch = r.bonusEpoch;
+    startsAfter = r.startsAfter;
+    heldBy = r.heldBy;
+    claimedBy = r.claimedBy;
+    accrued = r.accrued;
+    lockedShe = r.lockedShe;
+    counted = new Map([...r.counted].map(([k, ids]) => [k, new Set(ids)]));
+    countedIds = new Set([...counted.values()].flatMap((ids) => [...ids]));
+    before1 = r.before1;
+    proofs = r.proofs;
+    // The one form of this state: a dump that is not the bytes this replay dumps is refused.
+    if (!dump().equals(from)) throw new Error('qr_supply_dump_form');
+  }
   return {
     get height() {
       return done;
@@ -372,9 +445,139 @@ export function supplyReplay(network) {
       return broken !== null;
     },
     step,
+    dump,
     result: () => broken ?? result(proofs.unchecked.length === 0 ? 'verified' : 'unproven', done),
     pending: (reason) => broken ?? result('pending', done, { reason }),
   };
+}
+
+// A replay's dump (Owner card C-1285 item 2): one value, a head line and four sections. The head
+// is JSON in one form (these keys in this order, no space): the form's name (magic), its version,
+// the network's name, book (hex) and genesis id (hex), and for each section, in this order, its
+// name, its length in bytes and its SHA-256 (hex). Then the sections, each a value as
+// state_codec.js writes it: the ledger, the share DAG and the payout as each dumps itself (the
+// node's own dumpState, with their maps and sets in the order they hold them, which is part of
+// their state), and the replay's own state (supplyReplay's own()). Nothing in it is defaulted:
+// every field of every section is there, of its form, and the dump is exactly the bytes the
+// restored replay dumps again. Its size is the node state's (the ledger's spent nullifiers and
+// block sizes grow with the chain) and the replay's own, which is bounded but for the Reserve
+// rows (one row of units for each period ended) and the runs of proofs checked and not.
+export const SUPPLY_DUMP_MAGIC = 'shear-supply-replay';
+export const SUPPLY_DUMP_VERSION = 1;
+// Why a dump is refused, each a fixed code: not a dump in its one form (also a field left out,
+// added or out of form), of another form, of another version, of another network, cut short or
+// with bytes after it, a section whose bytes are not those its head names; and a replay a broken
+// rule ended, which is not dumped.
+export const SUPPLY_DUMP_REFUSALS = Object.freeze(['form', 'magic', 'version', 'network', 'length', 'digest', 'broken'].map((c) => `qr_supply_dump_${c}`));
+const DUMP_SECTIONS = Object.freeze(['ledger', 'dag', 'payout', 'replay']);
+const DUMP_HEAD_KEYS = Object.freeze(['magic', 'version', 'network', 'book', 'genesis', 'sections']);
+const OWN_KEYS = Object.freeze(['height', 'tip', 'sum', 'due', 'bonusRate', 'bonusEpoch', 'startsAfter', 'heldBy', 'claimedBy', 'accrued', 'lockedShe', 'counted', 'before1', 'proofs']);
+const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+const refuse = (why) => new Error(`qr_supply_dump_${why}`);
+
+function dumpHead(network) {
+  if (typeof network.name !== 'string' || network.name.length === 0 || !Buffer.isBuffer(network.book)) throw refuse('network');
+  return { magic: SUPPLY_DUMP_MAGIC, version: SUPPLY_DUMP_VERSION, network: network.name, book: hex(network.book), genesis: hex(network.genesis.id) };
+}
+
+function writeDump(network, values) {
+  const bodies = DUMP_SECTIONS.map((name) => encodeState(values[name]));
+  const head = { ...dumpHead(network), sections: DUMP_SECTIONS.map((name, i) => [name, bodies[i].length, sha256(bodies[i])]) };
+  return Buffer.concat([Buffer.from(`${JSON.stringify(head)}\n`, 'utf8'), ...bodies]);
+}
+
+// A plain record with exactly these keys.
+const isRecord = (v, keys) => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
+  && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+
+// The sections of a dump of this network, decoded; else refused by its code.
+function readDump(network, bytes) {
+  if (!Buffer.isBuffer(bytes)) throw refuse('form');
+  const cut = bytes.indexOf(0x0a);
+  if (cut < 0) throw refuse('form');
+  let head;
+  try {
+    head = JSON.parse(bytes.subarray(0, cut).toString('utf8'));
+  } catch {
+    throw refuse('form');
+  }
+  if (head === null || typeof head !== 'object' || Array.isArray(head)) throw refuse('form');
+  if (head.magic !== SUPPLY_DUMP_MAGIC) throw refuse('magic');
+  if (head.version !== SUPPLY_DUMP_VERSION) throw refuse('version');
+  const want = dumpHead(network);
+  if (head.network !== want.network || head.book !== want.book || head.genesis !== want.genesis) throw refuse('network');
+  const { sections } = head;
+  const ok = isRecord(head, DUMP_HEAD_KEYS) && Array.isArray(sections) && sections.length === DUMP_SECTIONS.length
+    && sections.every((s, i) => Array.isArray(s) && s.length === 3 && s[0] === DUMP_SECTIONS[i] && Number.isSafeInteger(s[1]) && s[1] >= 0 && typeof s[2] === 'string' && /^[0-9a-f]{64}$/.test(s[2]));
+  if (!ok || !Buffer.from(JSON.stringify({ ...want, sections }), 'utf8').equals(bytes.subarray(0, cut))) throw refuse('form');
+  if (bytes.length - cut - 1 !== sections.reduce((n, s) => n + s[1], 0)) throw refuse('length');
+  const values = {};
+  let at = cut + 1;
+  for (const [name, length, digest] of sections) {
+    const body = bytes.subarray(at, at + length);
+    at += length;
+    if (sha256(body) !== digest) throw refuse('digest');
+    let value;
+    try {
+      value = decodeState(body);
+    } catch {
+      throw refuse('form');
+    }
+    values[name] = value;
+  }
+  return values;
+}
+
+const isCount = (v) => typeof v === 'bigint' && v >= 0n;
+const isIndex = (v) => Number.isSafeInteger(v) && v >= 0;
+const isUnits = (v) => Array.isArray(v) && v.length === RESERVE_LOCK_UNITS.length && v.every(isCount);
+const isPeriods = (v) => Array.isArray(v) && v.length <= RESERVE_PERIODS && v.every(isUnits);
+// A map in ascending order of its keys, each key and value of its form.
+const mapOf = (map, key, value) => map instanceof Map && [...map].every(([k, v], i, all) => key(k) && value(v) && (i === 0 || all[i - 1][0] < k));
+
+// The runs of heights whose proofs were checked and whose were not: each run [from, to] within
+// 1 to `height`, the runs of one list apart (a run next to the one before it is that run), and
+// the two lists together each height from 1 to `height` once.
+function runsCover({ checked, unchecked }, height) {
+  const runs = [];
+  for (const list of [checked, unchecked]) {
+    if (!Array.isArray(list)) return false;
+    for (let i = 0; i < list.length; i++) {
+      const run = list[i];
+      if (!Array.isArray(run) || run.length !== 2 || !Number.isSafeInteger(run[0]) || !Number.isSafeInteger(run[1]) || run[0] < 1 || run[1] < run[0]) return false;
+      if (i > 0 && run[0] <= list[i - 1][1] + 1) return false;
+      runs.push(run);
+    }
+  }
+  runs.sort((x, y) => x[0] - y[0]);
+  let next = 1;
+  for (const [a, b] of runs) {
+    if (a !== next) return false;
+    next = b + 1;
+  }
+  return next === height + 1;
+}
+
+// The replay's own state as a dump holds it, every field of its form, at the height and tip of
+// the ledger and the DAG it was dumped with.
+function ownForm(r, height, tipId) {
+  if (!isRecord(r, OWN_KEYS) || r.height !== height || !isIndex(r.height)) return false;
+  if (!Buffer.isBuffer(r.tip) || !r.tip.equals(tipId)) return false;
+  if (!isRecord(r.sum, ['pot', 'hashBonus', 'levy', 'paid']) || !Object.values(r.sum).every(isCount)) return false;
+  if (!mapOf(r.due, (k) => Number.isSafeInteger(k) && k > height, (v) => typeof v === 'bigint' && v > 0n)) return false;
+  if (!isCount(r.bonusRate) || !isIndex(r.bonusEpoch) || !isCount(r.accrued) || !isCount(r.lockedShe)) return false;
+  if (!mapOf(r.startsAfter, isIndex, isUnits) || !mapOf(r.heldBy, isIndex, isPeriods) || !mapOf(r.claimedBy, isIndex, isPeriods)) return false;
+  // The ids each of the last SHARE_VALID_BLOCKS + 1 heights counted, in order of id, none twice.
+  const idText = new RegExp(`^[0-9a-f]{${2 * r.tip.length}}$`);
+  const heights = [];
+  for (let k = Math.max(1, height - SHARE_VALID_BLOCKS); k <= height; k++) heights.push(k);
+  if (!mapOf(r.counted, isIndex, (ids) => Array.isArray(ids) && ids.every((x, i) => typeof x === 'string' && idText.test(x) && (i === 0 || ids[i - 1] < x)))) return false;
+  if (r.counted.size !== heights.length || ![...r.counted.keys()].every((k, i) => k === heights[i])) return false;
+  const ids = [...r.counted.values()].flat();
+  if (new Set(ids).size !== ids.length) return false;
+  // The share the next block commits: none before the first block, else the tip's own header.
+  if (height === 0 ? r.before1 !== null : !(isRecord(r.before1, ['id', 'work']) && Buffer.isBuffer(r.before1.id) && r.before1.id.equals(r.tip) && typeof r.before1.work === 'bigint' && r.before1.work > 0n)) return false;
+  return isRecord(r.proofs, ['checked', 'unchecked']) && runsCover(r.proofs, height);
 }
 
 // The first period of an epoch (by index in it) where the claims naming it or an earlier period
