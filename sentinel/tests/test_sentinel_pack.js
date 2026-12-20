@@ -101,7 +101,7 @@ test('collect refuses a walk that reaches the developer kit or an npm module, an
     const root = tree(name, files);
     assert.throws(() => collect(root), (e) => e instanceof CollectRefused && e.problems.some((p) => why.test(p)), name);
   }
-  const cli = spawnSync(process.execPath, [join(PACK, 'collect.mjs'), join(workDir(), 'kit')], { encoding: 'utf8' });
+  const cli = spawnSync(process.execPath, [join(PACK, 'collect.mjs'), join(workDir(), 'kit')], { encoding: 'utf8', timeout: 120_000 });
   assert.equal(cli.status, 1, cli.stderr);
   assert.match(cli.stderr, /dev_kit/);
 });
@@ -137,7 +137,7 @@ test('the launchers start the bundled runtime after the PIN check, and set nothi
 
   const syntax = [['sh', 'shear-sentinel'], ['sh', 'shear-k'], ['bash', 'build_linux.sh'], ['bash', 'build_windows.sh'], ['bash', 'runtime_pin.sh']];
   for (const [shell, file] of syntax) {
-    const r = spawnSync(shell, ['-n', join(PACK, file)], { encoding: 'utf8' });
+    const r = spawnSync(shell, ['-n', join(PACK, file)], { encoding: 'utf8', timeout: 30_000 });
     assert.equal(r.status, 0, `${shell} -n ${file}: ${r.stderr}`);
   }
 });
@@ -273,21 +273,21 @@ function packFiles(platform) {
     LICENSE: 'MIT', 'THIRD_PARTY_NOTICES.txt': 'notices', 'DEPENDENCIES.md': 'deps', 'README.txt': 'readme',
   };
   return platform === 'linux'
-    ? { ...common, 'runtime/node': '#!/bin/sh\n', 'sentinel/bin/shear-qr-binius-spend': 'x', 'shear-sentinel': '#!/bin/sh\n', 'shear-k': '#!/bin/sh\n', 'shear-sentinel.service': '[Unit]\n', 'sysusers.d/shear-sentinel.conf': 'u shear\n' }
-    : { ...common, 'runtime/node.exe': 'MZ', 'sentinel/bin/shear-qr-binius-spend.exe': 'MZ', 'shear-sentinel.cmd': '@echo off\r\n', 'shear-k.cmd': '@echo off\r\n' };
+    ? { ...common, 'runtime/node': '#!/bin/sh\n', 'sentinel/bin/shear-qr-binius-spend': 'x', 'shear-sentinel': '#!/bin/sh\n', 'shear-k': '#!/bin/sh\n', 'shear-sentinel.service': '[Unit]\n', 'sysusers.d/shear-sentinel.conf': 'u shear\n', 'example.sh': '#!/bin/sh\n', 'example-miner.sh': '#!/bin/sh\n' }
+    : { ...common, 'runtime/node.exe': 'MZ', 'sentinel/bin/shear-qr-binius-spend.exe': 'MZ', 'shear-sentinel.cmd': '@echo off\r\n', 'shear-k.cmd': '@echo off\r\n', 'example.bat': '@echo off\r\n', 'example-miner.bat': '@echo off\r\n' };
 }
 
 function writePack(name, platform, extra = {}) {
   const top = `shear-sentinel-${VERSION}-${platform === 'linux' ? 'linux' : 'win'}-x64`;
   const entries = Object.entries({ ...packFiles(platform), ...extra }).sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([rel, data]) => ({ name: `${top}/${rel}`, data, mode: /^(runtime\/node|shear-sentinel|shear-k|sentinel\/bin\/shear-qr)/.test(rel) ? 0o755 : 0o644 }));
+    .map(([rel, data]) => ({ name: `${top}/${rel}`, data, mode: /^(runtime\/node|shear-sentinel|shear-k|sentinel\/bin\/shear-qr|example(-miner)?\.sh$)/.test(rel) ? 0o755 : 0o644 }));
   const file = join(workDir(), `${name}${platform === 'linux' ? '.tar.gz' : '.zip'}`);
   writeFileSync(file, platform === 'linux' ? tarGz(entries) : zip(entries));
   return file;
 }
 
 function packCheck(file, ...flags) {
-  const r = spawnSync(PY, [join(PACK, 'pack_check.py'), file, '--work', join(workDir(), 'check'), ...flags], { encoding: 'utf8' });
+  const r = spawnSync(PY, [join(PACK, 'pack_check.py'), file, '--work', join(workDir(), 'check'), ...flags], { encoding: 'utf8', timeout: 300_000 });
   assert.equal(r.error, undefined, `${PY} runs`);
   return r;
 }
@@ -325,6 +325,20 @@ test('pack_check refuses tip.json, node_modules, the developer kit and a file ou
   const r = packCheck(file, '--contents-only');
   assert.equal(r.status, 1);
   assert.match(r.stdout, /FAIL complete: missing: crypto\/native\/qr\/hqc\/shearhqc\.node/);
+  // The example launchers are part of a pack: one without them is not complete.
+  for (const [platform, names] of [['linux', ['example.sh', 'example-miner.sh']], ['windows', ['example.bat', 'example-miner.bat']]]) {
+    for (const name of names) {
+      const without = packFiles(platform);
+      delete without[name];
+      const dir = `shear-sentinel-${VERSION}-${platform === 'linux' ? 'linux' : 'win'}-x64`;
+      const list = Object.entries(without).map(([rel, data]) => ({ name: `${dir}/${rel}`, data }));
+      const out = join(workDir(), `no-${name}${platform === 'linux' ? '.tar.gz' : '.zip'}`);
+      writeFileSync(out, platform === 'linux' ? tarGz(list) : zip(list));
+      const got = packCheck(out, '--contents-only');
+      assert.equal(got.status, 1, `${platform} without ${name}: ${got.stdout}`);
+      assert.match(got.stdout, new RegExp(`FAIL complete: missing: ${name.replace(/\./g, '\\.')}`), `${platform} without ${name}`);
+    }
+  }
   const renamed = join(workDir(), 'wrong-version.tar.gz');
   writeFileSync(renamed, tarGz(Object.entries(packFiles('linux')).map(([rel, data]) => ({ name: `shear-sentinel-1.0.0-linux-x64/${rel}`, data }))));
   assert.match(packCheck(renamed, '--contents-only').stdout, /FAIL layout: top folder shear-sentinel-1\.0\.0-linux-x64/);

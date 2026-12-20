@@ -40,6 +40,8 @@ SHEAR_SENTINEL=127.0.0.1:30303 SHEAR_QR_VERIFIER=shear-qr-binius-spend SHEAR_VER
 
 The listening line names `shear-mainnet-q1`. A worker name logs in the same way as on the developer book.
 
+`pool/example.sh` and `pool/example.bat` make this start with the settings written out. Put the Sentinel node's peer address in `SENTINEL` and the verifier's folder in `VERIFY_DIR`; until then they start nothing and say what to edit.
+
 Start that Sentinel node with `--own-peer 127.0.0.1`. The pool dials its node and has no peer port of its own, so the node knows it only by the address it comes from. With that setting the node keeps one place for a peer from this machine that no other address can fill, and reads what it sends at once, so a crowd of other peers never shuts the pool out of its own node. The setting trusts every program on the machine as that peer: run the pool and its Sentinel on a machine you alone use. The node does not yet prove to the pool which node it is; on loopback the pool reaches the node it was pointed at, and pinning the node's link key is later work.
 
 ## Run the public testnet book

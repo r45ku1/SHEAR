@@ -192,6 +192,8 @@ while IFS=$'\t' read -r kind path; do
 done < "${LIST}"
 install -m 0644 sentinel/pack/shear-sentinel.cmd "${STAGE}/shear-sentinel.cmd"
 install -m 0644 sentinel/pack/shear-k.cmd "${STAGE}/shear-k.cmd"
+install -m 0644 sentinel/pack/example.bat "${STAGE}/example.bat"
+install -m 0644 sheark-miner/pack/quill/example.bat "${STAGE}/example-miner.bat"
 install -m 0644 LICENSE "${STAGE}/LICENSE"
 install -m 0644 "${WORK}/THIRD_PARTY_NOTICES.txt" "${STAGE}/THIRD_PARTY_NOTICES.txt"
 install -m 0644 sentinel/pack/DEPENDENCIES.md "${STAGE}/DEPENDENCIES.md"

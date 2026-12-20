@@ -150,6 +150,8 @@ while IFS=$'\t' read -r kind path; do
 done < "${LIST}"
 install -m 0755 sentinel/pack/shear-sentinel "${STAGE}/shear-sentinel"
 install -m 0755 sentinel/pack/shear-k "${STAGE}/shear-k"
+install -m 0755 sentinel/pack/example.sh "${STAGE}/example.sh"
+install -m 0755 sheark-miner/pack/quill/example.sh "${STAGE}/example-miner.sh"
 install -m 0644 sentinel/pack/shear-sentinel.service "${STAGE}/shear-sentinel.service"
 install -D -m 0644 sentinel/pack/sysusers.d/shear-sentinel.conf "${STAGE}/sysusers.d/shear-sentinel.conf"
 install -m 0644 LICENSE "${STAGE}/LICENSE"

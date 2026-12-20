@@ -1,22 +1,21 @@
 ShearK-Miner: the miner of Shear's Quantum-Immune Ledger Locks.
-Public Testnet: Shear v13.
 
 This folder holds everything the miner runs: its own Node.js runtime (runtime/), the program,
 and the ShearHash and HQC modules. It downloads nothing when it starts, and it needs no
 Node.js on the machine.
 
-Start mining on the public testnet pool
+Start mining on a pool
   1. Open your wallet's Flux tab. It shows your claim tag (it starts with shc1 and is 87
      characters long) and your worker tag (Generate worker tag).
   2. Open example.sh (Linux) or example.bat (Windows) in a text editor. Put the claim tag in
-     CLAIM_KEY and the worker tag in WORKER.
+     CLAIM_KEY, the worker tag in WORKER and the pool's host in POOL.
   3. Run it:   ./example.sh        (Windows: double-click example.bat)
 
   What you mine is claimed by that wallet, and by nobody else. Your wallet finds your miner
   at the pool by the worker tag: a random name that holds no key.
 
-  The example connects to pool.shear.digital on port 443, with TLS, the pool's certificate
-  checked.
+  The example mines on mainnet, and connects to the pool on port 443, with TLS, the pool's
+  certificate checked. Until all three are put in, it starts nothing and says what to edit.
 
 All options
   Linux:    ./shear-k --help

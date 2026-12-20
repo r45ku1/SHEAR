@@ -1,5 +1,5 @@
 #!/bin/sh
-# ShearK-Miner: start mining on the Shear public testnet pool.
+# ShearK-Miner: start mining on a Shear pool, on mainnet (shear-mainnet-q1).
 #
 #   1. Open your wallet's Flux tab. It shows your claim tag and your worker tag.
 #   2. Put the claim tag between the quotes after CLAIM_KEY. It starts with shc1 and is
@@ -7,7 +7,9 @@
 #   3. Put the worker tag between the quotes after WORKER (in Flux: Generate worker tag).
 #      Your wallet finds your miner at the pool by it. It is a random name and holds no key;
 #      the pool is told that name and nothing else of you.
-#   4. Save this file and run it:   ./example.sh
+#   4. Put the pool's host between the quotes after POOL, in place of paste-the-pool-host-here.
+#      Keep :443: on port 443 the miner connects with TLS, the pool's certificate checked.
+#   5. Save this file and run it.
 #
 # PICKUP_KEY is optional. It is your wallet's pickup key (it starts with shp1). With it, each
 # share's secret is also left at the pool, sealed so that only your wallet opens it, and your
@@ -23,22 +25,29 @@
 CLAIM_KEY="shc1-paste-your-claim-tag-here"
 WORKER="paste-your-worker-tag-here"
 PICKUP_KEY=""
-POOL="pool.shear.digital:443"
+POOL="paste-the-pool-host-here:443"
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
+me=$(basename -- "$0")
 case "$CLAIM_KEY" in
   shc1-paste*)
-    echo "Open example.sh in a text editor and put your wallet's claim tag (shc1...) in CLAIM_KEY." >&2
+    echo "Open $me in a text editor and put your wallet's claim tag (shc1...) in CLAIM_KEY." >&2
     exit 2
     ;;
 esac
 case "$WORKER" in
   paste-your*)
-    echo "Open example.sh in a text editor and put your wallet's worker tag in WORKER." >&2
+    echo "Open $me in a text editor and put your wallet's worker tag in WORKER." >&2
+    exit 2
+    ;;
+esac
+case "$POOL" in
+  paste-the-pool*)
+    echo "Open $me in a text editor and put the pool's host in POOL (host:443)." >&2
     exit 2
     ;;
 esac
 if [ -n "$PICKUP_KEY" ]; then
-  exec "$here/shear-k" --network testnet --pool "$POOL" --claim-key "$CLAIM_KEY" --worker "$WORKER" --pickup-key "$PICKUP_KEY"
+  exec "$here/shear-k" --pool "$POOL" --claim-key "$CLAIM_KEY" --worker "$WORKER" --pickup-key "$PICKUP_KEY"
 fi
-exec "$here/shear-k" --network testnet --pool "$POOL" --claim-key "$CLAIM_KEY" --worker "$WORKER"
+exec "$here/shear-k" --pool "$POOL" --claim-key "$CLAIM_KEY" --worker "$WORKER"

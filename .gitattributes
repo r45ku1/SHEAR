@@ -7,3 +7,7 @@ crypto/native/vendor/monero-oxide-77788c3/** -text linguist-vendored
 # Stored with CRLF in the index; kept byte for byte.
 wallet/test/merge_start_slice_test.dart -text
 wallet/test/w18_one_source_test.dart -text
+# Windows example launchers the packs carry byte for byte: stored with CRLF in the index.
+pool/example.bat -text
+sentinel/pack/example.bat -text
+sheark-miner/pack/quill/example.bat -text

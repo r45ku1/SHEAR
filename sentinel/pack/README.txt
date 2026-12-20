@@ -8,6 +8,9 @@ Start
   Linux:    ./shear-sentinel
   Windows:  shear-sentinel.cmd (or a double-click on it)
 
+  example.sh (Windows: example.bat) starts the node with its mainnet ports written out. Open
+  it in a text editor, put your data folder in DATADIR, then run it.
+
   With no option the node joins mainnet (shear-mainnet-q1): it needs no setup. It keeps the chain in
   your own data folder, dials the public seeds, and says what it is doing in its window: a
   "node up:" line, then its height and its peers once a minute. Stop it with Ctrl+C.
@@ -43,6 +46,10 @@ Mining with ShearK-Miner
 
   That mines on mainnet; add --network testnet for the public testnet, or --network regtest for
   a developer chain.
+
+  example-miner.sh (Windows: example-miner.bat) mines on mainnet on a pool. Open it in a text
+  editor and put in your claim tag, your worker tag and the pool's host; until then it starts
+  nothing and says what to edit.
 
   --node host:port mines on a node on another machine of yours (start that node with
   --miner-listen). --worker names this machine; it is never an address. The miner keeps the

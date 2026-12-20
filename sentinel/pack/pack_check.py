@@ -8,7 +8,8 @@ shear-sentinel-<version>-win-x64.zip. It is unpacked into a new empty folder und
 
 Contents (every pack): one top folder named after the version in its sentinel/package.json;
 only regular files; exactly the pack's allowed set (the runtime and its PIN, the two launchers,
-the two native modules, the verifier, the seeds, the notices, and the .js files the two programs
+the two example launchers (the node's and the miner's), the two native modules, the verifier,
+the seeds, the notices, and the .js files the two programs
 import, walked from sentinel/bin/shear-sentinel.js and sheark-miner/quill/main.js inside the
 pack, as collect.mjs walks them);
 nothing from the never list (a data folder, a chain file, tip.json, node_modules, the developer
@@ -72,12 +73,16 @@ FIXED = {
         "shear-k",
         "shear-sentinel.service",
         "sysusers.d/shear-sentinel.conf",
+        "example.sh",
+        "example-miner.sh",
     )),
     "windows": frozenset(COMMON + (
         "runtime/node.exe",
         "sentinel/bin/shear-qr-binius-spend.exe",
         "shear-sentinel.cmd",
         "shear-k.cmd",
+        "example.bat",
+        "example-miner.bat",
     )),
 }
 CHAIN_FILES = {"tip.json", "chain.bin", "chain.jsonl", "latest.bin"}
