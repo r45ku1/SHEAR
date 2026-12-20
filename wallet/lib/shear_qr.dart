@@ -36,11 +36,11 @@ String? receiveQrFailCopy(String raw) {
 }
 
 /// PNG of a receive QR. Windows Scan QR decodes this via [decodeReceiveQrImage]
-/// (no mobile_scanner on Windows).
-Uint8List encodeReceiveQrPng(String payload, {int module = 4}) {
+/// (no mobile_scanner on Windows). [qr] draws that QR code instead of one made from [payload]
+/// (a part of an animated receive QR, lib/receive_qr_frames.dart).
+Uint8List encodeReceiveQrPng(String payload, {int module = 4, QrCode? qr}) {
   final data = payload.trim();
-  final qr = QrCode.fromData(data: data, errorCorrectLevel: QrErrorCorrectLevel.M);
-  final modules = QrImage(qr);
+  final modules = QrImage(qr ?? QrCode.fromData(data: data, errorCorrectLevel: QrErrorCorrectLevel.M));
   final n = modules.moduleCount;
   final quiet = 4;
   final side = (n + quiet * 2) * module;
@@ -68,6 +68,13 @@ Uint8List encodeReceiveQrPng(String payload, {int module = 4}) {
 /// Decode a camera photo / picked PNG/JPEG of a Continuum receive QR.
 /// This is the Windows/Linux path — mobile_scanner has no Windows plugin.
 String? decodeReceiveQrImage(Uint8List bytes) {
+  final text = decodeQrImageText(bytes);
+  return text == null ? null : parseReceiveQr(text);
+}
+
+/// The text of the QR code in a picture, whatever it holds, or null (the picked-image path of
+/// Scan; a part of an animated receive QR is read by lib/receive_qr_frames.dart).
+String? decodeQrImageText(Uint8List bytes) {
   if (bytes.isEmpty) return null;
   try {
     final decoded = img.decodeImage(bytes);
@@ -88,7 +95,7 @@ String? decodeReceiveQrImage(Uint8List bytes) {
     // no detector, so it reads every symbol the wallet encodes.
     final pure = DecodeHints()..put(DecodeHintType.pureBarcode);
     try {
-      return parseReceiveQr(reader.decode(BinaryBitmap(HybridBinarizer(source)), hints: pure).text);
+      return reader.decode(BinaryBitmap(HybridBinarizer(source)), hints: pure).text;
     } catch (_) {
       // Not a pure symbol (a photo, a padded screenshot): the detector path.
     }
@@ -98,7 +105,7 @@ String? decodeReceiveQrImage(Uint8List bytes) {
       BinaryBitmap(GlobalHistogramBinarizer(source)),
     ]) {
       try {
-        return parseReceiveQr(reader.decode(bitmap, hints: hard).text);
+        return reader.decode(bitmap, hints: hard).text;
       } catch (_) {
         // the next binarizer
       }

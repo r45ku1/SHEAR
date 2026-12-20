@@ -4,12 +4,12 @@
 // on the same functions.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import 'qr/qr_keys.dart';
 import 'qr/qr_pay_code.dart';
 import 'qr/qr_private_codes.dart';
 import 'qr/qr_suite.dart';
+import 'receive_qr_animated.dart';
 
 const String kPrivateCodesAbout =
     'A private code is a second she1 that cannot be matched to your main she1 or to another '
@@ -187,17 +187,8 @@ class _QrPrivateCodesSectionState extends State<QrPrivateCodesSection> {
           Text('Private code ${shown.slot}', style: bold),
           Text('Fingerprint ${shown.fingerprint}. Check it with the person you give the code to.'),
           const SizedBox(height: 4),
-          Center(
-            child: Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(8),
-              child: QrImageView.withQr(
-                key: const Key('closure-private-code-qr'),
-                qr: qrPayCodeQr(shown.text),
-                size: 320,
-              ),
-            ),
-          ),
+          // C-1273: the code as a loop of small QR codes a phone camera reads off a screen.
+          Center(child: ReceiveQrAnimated(key: const Key('closure-private-code-qr'), code: shown.text)),
           SizedBox(
             height: 96,
             child: SingleChildScrollView(child: SelectableText(shown.text, key: const Key('closure-private-code-text'))),

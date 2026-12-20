@@ -19,7 +19,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import 'shear_theme.dart';
 import 'qr/qr_claim_tag_text.dart';
@@ -31,6 +30,7 @@ import 'qr/qr_private_codes.dart';
 import 'qr/qr_suite.dart';
 import 'qr/qr_wallet_controller.dart';
 import 'qr_private_codes_section.dart';
+import 'receive_qr_animated.dart';
 import 'she_figure.dart';
 import 'shear_coin_loader.dart';
 import 'shear_licenses.dart';
@@ -243,13 +243,8 @@ class _QrShellState extends State<QrShell> {
         Text('Receive', style: t.titleMedium),
         const Text('Give this pay code to whoever pays you. Each payment to it is a new private note.'),
         const SizedBox(height: 8),
-        Center(
-          child: SizedBox(
-            width: 260,
-            height: 260,
-            child: QrImageView.withQr(qr: qrPayCodeQr(code), backgroundColor: Colors.white, key: const Key('qr-pay-code-qr')),
-          ),
-        ),
+        // C-1273: the pay code as a loop of small QR codes a phone camera reads off a screen.
+        Center(child: ReceiveQrAnimated(key: const Key('qr-pay-code-qr'), code: code)),
         _copyRow(context, 'qr-pay-code', 'Pay code ${qrPayCodeFingerprint(code)}', code),
       ],
     );
