@@ -148,3 +148,27 @@ describe('no home-directory path naming a real account (Raskul 3 Nov: internal p
     assert.deepEqual(found, [], `home paths naming an account (use <laptop-repo>, $HOME or a placeholder):\n${found.join('\n')}`);
   });
 });
+
+describe('no machine of ours is named (C-1250 P3-2: a public tree names no laptop, no work box and no box path)', () => {
+  // The words are built at run time so this file holds none of them itself.
+  const windowsName = new RegExp(`${['DESK', 'TOP'].join('')}-[A-Z0-9]{5,}`);
+  const workBox = new RegExp(`\\b${['Co', 'S'].join('')} (box|host)\\b`);
+  const boxPath = new RegExp(`(^|[\\s"'\`(=])/${['work', 'space'].join('')}/`);
+  const namedLines = (text) => text.split(/\r?\n/).flatMap((l, i) => (windowsName.test(l) || workBox.test(l) || boxPath.test(l) ? [i + 1] : []));
+
+  it('the reader flags a Windows machine name, the work box and a box path', () => {
+    const pc = `${['DESK', 'TOP'].join('')}-AB12CD3`;
+    for (const bad of [`real runs only on ${pc};`, `not on the ${['Co', 'S'].join('')} box or a laptop`, `cd /${['work', 'space'].join('')}/repo`]) assert.deepEqual(namedLines(bad), [1], bad);
+    for (const ok of ['the host named in SHEAR_E2E_WINDOWS_HOST', 'a coordination host', 'the desktop wallet', 'packages/workspace/index.js']) assert.deepEqual(namedLines(ok), [], ok);
+  });
+
+  it('no tracked file names one', () => {
+    const found = [];
+    for (const f of trackedScannedFiles()) {
+      let text;
+      try { text = fs.readFileSync(path.join(root, f), 'utf8'); } catch { continue; }
+      for (const ln of namedLines(text)) found.push(`${f}:${ln}`);
+    }
+    assert.deepEqual(found, [], `a machine of ours is named (name the host by a setting, or say what kind of host it is):\n${found.join('\n')}`);
+  });
+});

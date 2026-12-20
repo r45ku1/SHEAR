@@ -225,7 +225,7 @@ Pin, only on an owner card:
 
 Red first. The stripped body without a block proof must fail for the existing reason, not for a new skip. Do not loosen `verifyFlowAdmitFs1` or `verifyRange` to make a pruned block pass. Do not add a bypass flag.
 
-Light hosts only. One run at a time under the light lock. No heavy slot unless step 6 has already shown the prover does not fit, and an owner card names the slot. Do not schedule any of these runs on the CoS box or on DESKTOP-ODTSQ56. Do not write a host temporary directory. Do not start the bundled miner, a pool, or an end-to-end net test. The end-to-end files in the do-not-edit list stay untouched.
+Light hosts only. One run at a time under the light lock. No heavy slot unless step 6 has already shown the prover does not fit, and an owner card names the slot. Do not schedule any of these runs on a coordination host or on a laptop. Do not write a host temporary directory. Do not start the bundled miner, a pool, or an end-to-end net test. The end-to-end files in the do-not-edit list stay untouched.
 
 The tests cover: old blocks still verify; a mismatched public input fails the compare; an over-size proof fails the cap; a tag already in the parent view still fails `admit_link_tag` even when a block proof is present; `supplyStep` still sees the coinbase amounts; a proof does not have a prover-identity field. They do not cover a live pin, a book hash, or a wallet screen.
 

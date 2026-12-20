@@ -384,7 +384,7 @@ Do not edit in that change. They stay out of scope. A separate owner card is req
 
 ### Red-first tests, light host only
 
-No heavy slot. No mining-capable slot. No test on the CoS box. No test on the laptop. No live nonce search. Use fixture headers and the hash helper the tree already uses in unit tests. If a light host has no hash backend, keep the assertion on the template id and the body bytes, which do not need ShearHash. Do not move the suite to a larger slot.
+No heavy slot. No mining-capable slot. No test on a coordination host. No test on a laptop. No live nonce search. Use fixture headers and the hash helper the tree already uses in unit tests. If a light host has no hash backend, keep the assertion on the template id and the body bytes, which do not need ShearHash. Do not move the suite to a larger slot.
 
 1. Same parent `nextShareSeats`, child `hashSpill` empty, same public transactions, two calls. Same body, same order, same template id, and with the same finder's part the same header. The live blue set is not an argument. The parent's `shareBatch` and the parent's `hashSpill` are not arguments.
 2. Swap arrival order of two equal-fee transactions. The `txBodyKey` order is unchanged. A mutant that sorts by mempool index, or by the sender-chosen `tx.id`, fails.

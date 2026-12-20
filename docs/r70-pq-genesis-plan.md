@@ -477,7 +477,7 @@ Wiring step, only after the owner GO for that byte. Named so the later job does 
 
 Red first. The existing file is the test. Do not loosen an assertion to keep the multiset green. The reorder test is the red: today's code sorts, the frontier must not.
 
-Light host only. One file at a time. No heavy slot. Do not schedule the run on the CoS box or on DESKTOP-ODTSQ56. Do not write a host temporary directory. Do not start a suite, an end-to-end run, a miner, or a prover loop. If the light lock is busy, wait for that host's lock or use another light host. Do not take a heavy slot instead.
+Light host only. One file at a time. No heavy slot. Do not schedule the run on a coordination host or on a laptop. Do not write a host temporary directory. Do not start a suite, an end-to-end run, a miner, or a prover loop. If the light lock is busy, wait for that host's lock or use another light host. Do not take a heavy slot instead.
 
 The pure-step tests cover: empty frontier is stable; appending a leaf changes the root; a different order is a different root; the same leaves in the same order match; version 1 and version 2 blinds differ; a short owner key is refused; the commitment does not contain the raw key; `compactTx`, `digestTx`, `encodeHeader`, and `consensusFingerprint` still ignore the sidecar; a note value and a mint counter are unchanged.
 

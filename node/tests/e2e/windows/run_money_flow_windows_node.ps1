@@ -18,7 +18,7 @@
 #                                  folder is deleted (datadirs are never copied)
 #
 # Limits enforced here, in code:
-#   - real runs only on DESKTOP-ODTSQ56;
+#   - real runs only on the one host named in SHEAR_E2E_WINDOWS_HOST (no host is named here);
 #   - free memory >= MinFreeMB at start and for the whole run: a watchdog checks
 #     every 2 s; below the floor it prints "ABORT memory <free MB>" and stops every
 #     recorded PID (the node --test tree, then every PID in the pid file);
@@ -85,7 +85,9 @@ function Invoke-Native([scriptblock]$Call) {
   try { & $Call } finally { $ErrorActionPreference = $saved }
 }
 
-$script:AllowedHost = 'DESKTOP-ODTSQ56'
+# The one Windows host the node leg may run on: named by whoever runs it, never in this file.
+# With none named no host is allowed, and only a dry run with its override goes on.
+$script:AllowedHost = [string]$env:SHEAR_E2E_WINDOWS_HOST
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $script:TestRel = 'node/tests/real_path/money_flow_regtest.js'
 $script:TestCmd = "node --test --test-concurrency=1 --test-reporter=spec $script:TestRel"
@@ -126,9 +128,9 @@ function Test-MemoryGuard {
 function Test-HostGuard {
   param([string]$Name, [bool]$IsDryRun, [bool]$AllowOther)
   if ($AllowOther -and -not $IsDryRun) { return '-AllowOtherHostForDryRun is for -DryRun only' }
-  if ($Name -eq $script:AllowedHost) { return '' }
+  if ($script:AllowedHost -ne '' -and $Name -eq $script:AllowedHost) { return '' }
   if ($IsDryRun -and $AllowOther) { return '' }
-  return "this host is not $($script:AllowedHost): the Windows node leg runs only there"
+  return 'this host is not the one named in SHEAR_E2E_WINDOWS_HOST: the Windows node leg runs only there'
 }
 
 function Get-GuardEnv {
@@ -464,7 +466,12 @@ function Invoke-GuardSelfTest {
 
   & $check 'host guard refuses another host name' ((Test-HostGuard 'OTHER-HOST' $false $false) -ne '')
   & $check 'host guard refuses -AllowOtherHostForDryRun on a real run' ((Test-HostGuard 'OTHER-HOST' $false $true) -ne '')
-  & $check 'host guard accepts DESKTOP-ODTSQ56 (control)' ((Test-HostGuard $script:AllowedHost $false $false) -eq '')
+  $named = $script:AllowedHost
+  $script:AllowedHost = 'ALLOWED-HOST'
+  & $check 'host guard accepts the named host (control)' ((Test-HostGuard 'ALLOWED-HOST' $false $false) -eq '')
+  $script:AllowedHost = ''
+  & $check 'host guard refuses every host when none is named' ((Test-HostGuard '' $false $false) -ne '')
+  $script:AllowedHost = $named
 
   & $check 'env guard refuses SHEAR_SEEDS set' (@(Test-EnvGuard @{ SHEAR_SEEDS = 'seed.example:9000' }).Count -gt 0)
   & $check 'env guard refuses SHEAR_RPC_BIND=0.0.0.0' (@(Test-EnvGuard @{ SHEAR_RPC_BIND = '0.0.0.0' }).Count -gt 0)
@@ -534,7 +541,7 @@ function Invoke-DryRun {
   Say '--- dry run'
   $h = Test-HostGuard $env:COMPUTERNAME $true ([bool]$AllowOtherHostForDryRun)
   if ($h) { Say "REFUSED host: $h"; return 2 }
-  if ($env:COMPUTERNAME -eq $script:AllowedHost) { Say 'host guard: ok (DESKTOP-ODTSQ56)' } else { Say 'host guard: overridden for the dry run (-AllowOtherHostForDryRun)' }
+  if ($env:COMPUTERNAME -eq $script:AllowedHost) { Say 'host guard: ok (the named host)' } else { Say 'host guard: overridden for the dry run (-AllowOtherHostForDryRun)' }
 
   $free = Get-FreeMB
   $m = Test-MemoryGuard $free $MinFreeMB
