@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shear_wallet/main.dart';
+import 'package:shear_wallet/qr/qr_networks.dart';
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
 import 'package:shear_wallet/qr_shell.dart';
+import 'package:shear_wallet/rest_frame_address.dart';
 import 'package:shear_wallet/shear_identity.dart';
 import 'package:shear_wallet/shear_ledger.dart';
 import 'package:shear_wallet/shear_session.dart';
@@ -19,6 +21,32 @@ const _pw = 'test-pass-1';
 class _Tip0 implements QrWalletSource {
   @override
   Future<QrWalletStatus> hello() async => QrWalletStatus(0, 64, BigInt.zero);
+
+  @override
+  Future<List<Uint8List>> headers(int from) async => [];
+
+  @override
+  Future<List<QrWalletBlock>> scan(int from) async => [];
+
+  @override
+  void close([String reason = 'done']) {}
+}
+
+/// Whether [_GenesisTip] is a node of the chain this build joins yet.
+class _Switch {
+  bool onChain = false;
+}
+
+/// A node at the genesis of the chain this build joins once [_Switch.onChain] is set: a wallet
+/// that follows it is at the tip, at height 0. Until then it says another chain start, and the
+/// wallet does not follow it.
+class _GenesisTip implements QrWalletSource {
+  _GenesisTip(this.on);
+  final _Switch on;
+
+  @override
+  Future<QrWalletStatus> hello() async =>
+      QrWalletStatus(0, 64, on.onChain ? qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero).genesis.timeMs : BigInt.zero);
 
   @override
   Future<List<Uint8List>> headers(int from) async => [];
@@ -46,7 +74,14 @@ Future<ShearSession> _session(WidgetTester tester, {required bool withPassword})
   return session;
 }
 
-Future<void> _pumpApp(WidgetTester tester, {required bool startUnlocked, bool withPassword = true, Size size = const Size(1200, 2800)}) async {
+Future<void> _pumpApp(
+  WidgetTester tester, {
+  required bool startUnlocked,
+  bool withPassword = true,
+  Size size = const Size(1200, 2800),
+  bool hostAndroid = true,
+  QrWalletSource Function()? source,
+}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final session = await _session(tester, withPassword: withPassword);
@@ -55,9 +90,9 @@ Future<void> _pumpApp(WidgetTester tester, {required bool startUnlocked, bool wi
     ledger: ShearLedger()..bindIdentity(session.identity!),
     startUnlocked: startUnlocked,
     skipPoolSync: true,
-    hostAndroid: true,
+    hostAndroid: hostAndroid,
     newChain: true,
-    qrConnect: (_) async => _Tip0(),
+    qrConnect: (_) async => source?.call() ?? _Tip0(),
     qrHash: (_) => Uint8List(32),
     qrNowMs: () => BigInt.from(1),
   ));
@@ -268,6 +303,108 @@ void main() {
       }
     }
     expect(shells, greaterThanOrEqualTo(2));
+  });
+
+  // P2-3: on the new chain the sync line in Closure and the height in the top bar are the open
+  // wallet's own, not the old chain's ledger (which never syncs there): syncing until the
+  // wallet's follow reaches the node's tip, then the height it read there.
+  for (final android in const [true, false]) {
+    testWidgets('Closure sync line and top bar height follow the new-chain wallet: syncing off the tip, its own height at the tip (P2-3, ${android ? 'phone' : 'desktop'})', (tester) async {
+      final on = _Switch();
+      await _pumpApp(tester, startUnlocked: true, hostAndroid: android, source: () => _GenesisTip(on));
+      expect(await _pumpUntil(tester, () => tester.any(find.byType(NavigationBar))), isTrue);
+      String? text(String key) => tester.widget<Text>(find.byKey(Key(key), skipOffstage: false)).data;
+      await tester.tap(_dest(5));
+      await _pumpUntil(tester, () => false, rounds: 30);
+      // No node of this chain answers: the wallet is not at the tip, and nothing says a height.
+      expect(text('wallet-connected'), isNot('CONNECTED'));
+      expect(text('closure-sync-status'), 'Sync  syncing (not live yet)');
+      expect(find.byKey(const Key('wallet-block-height'), skipOffstage: false), findsNothing, reason: 'no height off the tip');
+      // A node of this chain answers: the next round of the follow reaches its tip.
+      on.onChain = true;
+      expect(await _pumpUntil(tester, () => text('wallet-connected') == 'CONNECTED'), isTrue, reason: 'the wallet reached the tip');
+      await _pumpUntil(tester, () => false, rounds: 2);
+      final bar = android ? 'height 0' : 'block height: height 0';
+      expect(find.byKey(const Key('wallet-block-height')), findsOneWidget, reason: 'the bar shows a height at the tip');
+      expect(text('wallet-block-height'), bar, reason: 'the bar shows the height the wallet read');
+      expect(text('closure-sync-status'), 'Sync  $bar', reason: 'Closure says the same live height');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  // P2-3, P3-3: Closure on the new chain holds none of the old chain's rows: no Send path block
+  // (its paths, node field and Apply) and no shear1, she1 or ssa1 mailbox copy.
+  testWidgets('Closure on the new chain has no old-chain Send path block and no shear1, she1 or ssa1 mailbox copy (P2-3, P3-3)', (tester) async {
+    await _pumpApp(tester, startUnlocked: true, size: const Size(412, 915));
+    expect(await _pumpUntil(tester, () => tester.any(find.byType(NavigationBar))), isTrue);
+    await tester.tap(_dest(5));
+    await _pumpUntil(tester, () => false, rounds: 6);
+    expect(find.byKey(const Key('closure-link-status')), findsOneWidget);
+    expect(find.byKey(const Key('closure-sync-status')), findsOneWidget);
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    const keys = [
+      'closure-send-path',
+      'closure-send-path-bare',
+      'closure-send-path-local',
+      'closure-send-path-full',
+      'connect-own-node',
+      'closure-apply',
+      'closure-she1',
+      'closure-she1-fingerprint',
+    ];
+    // The mailbox block's own copy. (The backup line under Export names shear1 too; it is not
+    // part of this block.)
+    const words = ['Send path', 'rest-frame', 'shear1 (rest-frame', 'ssa1 mailboxes', 'she1 (public receive ID)', 'Connect Bare'];
+    final seen = <String>{};
+    // The list builds rows as they scroll in: walk it to its end.
+    for (var i = 0; i < 60; i++) {
+      for (final k in keys) {
+        if (tester.any(find.byKey(Key(k), skipOffstage: false))) seen.add(k);
+      }
+      for (final w in words) {
+        if (tester.any(find.textContaining(w, skipOffstage: false))) seen.add(w);
+      }
+      if (tester.any(find.byType(RestFrameAddress, skipOffstage: false))) seen.add('RestFrameAddress');
+      final at = tester.state<ScrollableState>(list).position;
+      if (at.pixels >= at.maxScrollExtent) break;
+      await tester.drag(list, const Offset(0, -500));
+      await _pumpUntil(tester, () => false, rounds: 2);
+    }
+    expect(tester.state<ScrollableState>(list).position.pixels, greaterThan(0), reason: 'the walk went down the list');
+    expect(seen, isEmpty, reason: 'old-chain rows on new-chain Closure');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // The old chain keeps both blocks as they were (this file pumps only the new chain; the old
+  // chain's Closure is pumped in tab_redraw_1120_test and flow_public_consent_test).
+  test('the old chain keeps its Send path block and its shear1, she1 and ssa1 mailbox copy on Closure, each behind the new-chain gate (P2-3, P3-3)', () {
+    final src = File('lib/main.dart').readAsStringSync();
+    final start = src.indexOf('Widget _closure(BuildContext context, ShearIdentity ident)');
+    expect(start, greaterThan(0));
+    final end = src.indexOf("const SheText('Settings', style", start);
+    expect(end, greaterThan(start));
+    final closure = src.substring(start, end);
+    expect(
+      closure,
+      contains("      if (!widget.newChain) ...[\n"
+          "        const SizedBox(height: 8),\n"
+          "        const SheText(\n"
+          "          'This is your rest-frame shear1. It never goes on the book. '"),
+      reason: 'the mailbox copy is gated to the old chain',
+    );
+    expect(
+      closure,
+      contains("      if (!widget.newChain) ...[\n"
+          "        const SizedBox(height: 16),\n"
+          "        SheText(\n"
+          "          'Send path',\n"
+          "          key: const Key('closure-send-path'),"),
+      reason: 'the Send path block is gated to the old chain',
+    );
+    for (final k in ['closure-she1', 'closure-she1-fingerprint', 'closure-send-path-bare', 'closure-send-path-local', 'closure-send-path-full', 'connect-own-node', 'closure-apply']) {
+      expect(closure, contains("Key('$k')"), reason: 'the old chain still builds $k');
+    }
+    expect(closure, contains('RestFrameAddress(address: ident.address)'));
   });
 
   // A phone screen: the Closure list builds its rows as they scroll into view.

@@ -3065,7 +3065,19 @@ class ShearWalletAppState extends State<ShearWalletApp>
         noteGenesis: ledger.chainGenesis,
       );
 
+  /// The new chain's live height (P2-3): the one the open wallet read at the node's tip, and
+  /// null off the tip. The old chain's ledger never syncs on the new chain.
+  int? get _qrLiveHeight {
+    final c = _qr?.controller;
+    return c != null && c.phase == QrWalletPhase.atTip ? c.sync.ledger.height : null;
+  }
+
   String _barHeightText() {
+    if (widget.newChain) {
+      final read = _qrLiveHeight;
+      if (_hostAndroid) return read == null ? 'height —' : 'height $read';
+      return read == null ? 'block height: not read' : 'block height: height $read';
+    }
     if (!_usesFlyclientTip) {
       if (_hostAndroid) {
         final sealed = ledger.sealedHeight;
@@ -3097,9 +3109,10 @@ class ShearWalletAppState extends State<ShearWalletApp>
     return _tipHud.label;
   }
 
-  bool get _heightAmber => _usesFlyclientTip
-      ? (_flyDisagree || _flyFailed || !_flyOk)
-      : _tipHud.amber;
+  // A new-chain height is shown only at the tip, so it is never amber.
+  bool get _heightAmber =>
+      !widget.newChain &&
+      (_usesFlyclientTip ? (_flyDisagree || _flyFailed || !_flyOk) : _tipHud.amber);
 
   /// Header sample beside the note scan. It never reads a dest balance.
   Future<void> _runFlyclientSample() async {
@@ -7616,6 +7629,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
   /// client saw answered. A saved height, or one after a failed sample, never is.
   bool get _heightLive {
     if (!_chromeReady) return false;
+    if (widget.newChain) return _qrLiveHeight != null;
     if (_usesFlyclientTip) return _flyOk && _flyTip > 0 && !_flyFailed;
     return !_spendSyncing && (ledger.pool?.nodeLive ?? false);
   }
@@ -7639,25 +7653,37 @@ class ShearWalletAppState extends State<ShearWalletApp>
       const SheText('Link and sync', style: TextStyle(fontWeight: FontWeight.w700)),
       SheText('Link  ${_linkWord()}', key: const Key('closure-link-status')),
       SheText(_closureSyncText(), key: const Key('closure-sync-status')),
-      const SizedBox(height: 8),
-      const SheText(
-        'This is your rest-frame shear1. It never goes on the book. '
-        'Confirmed SHE settles here. Chain dests are ssa1 mailboxes derived '
-        'from this identity; they do not need to be kept after prune.',
-      ),
-      const SizedBox(height: 8),
-      const SheText('shear1 (rest-frame — do not share)'),
-      RestFrameAddress(address: ident.address),
-      const SizedBox(height: 8),
-      const SheText('she1 (public receive ID)'),
-      SelectableText(ident.paymentCode, key: const Key('closure-she1')),
-      const SheText(
-        'Fingerprint only — not payable. Use Continuum Show QR / full she1 to receive.',
-        key: Key('closure-she1-fingerprint'),
-      ),
+      // The old chain's rest-frame shear1, she1 and ssa1 mailbox rows. The new chain's pay
+      // code is in Continuum (P3-3).
+      if (!widget.newChain) ...[
+        const SizedBox(height: 8),
+        const SheText(
+          'This is your rest-frame shear1. It never goes on the book. '
+          'Confirmed SHE settles here. Chain dests are ssa1 mailboxes derived '
+          'from this identity; they do not need to be kept after prune.',
+        ),
+        const SizedBox(height: 8),
+        const SheText('shear1 (rest-frame — do not share)'),
+        RestFrameAddress(address: ident.address),
+        const SizedBox(height: 8),
+        const SheText('she1 (public receive ID)'),
+        SelectableText(ident.paymentCode, key: const Key('closure-she1')),
+        const SheText(
+          'Fingerprint only — not payable. Use Continuum Show QR / full she1 to receive.',
+          key: Key('closure-she1-fingerprint'),
+        ),
+      ],
       if (widget.newChain) ...[
         const SizedBox(height: 12),
         ..._qrNodeRows(context),
+        // What a node that is not on this device sees: said once on Closure. On the old chain the
+        // Connect Bare path below says it; the new chain has no send paths (P2-3).
+        const SizedBox(height: 8),
+        SheText(
+          kRemoteNodeWarning,
+          key: const Key('closure-remote-node-warning'),
+          style: TextStyle(color: shearMutedOf(context), fontSize: 12),
+        ),
       ] else ...[
         const SizedBox(height: 16),
         QrPrivateCodesSection(
@@ -7667,110 +7693,114 @@ class ShearWalletAppState extends State<ShearWalletApp>
           onChanged: (codes) => onQrPrivateCodesChanged?.call(codes),
         ),
       ],
-      const SizedBox(height: 16),
-      SheText(
-        'Send path',
-        key: const Key('closure-send-path'),
-        style: const TextStyle(fontWeight: FontWeight.w700),
-      ),
-      SheText(
-        _hostAndroid
-            ? 'This phone reads height and confirms coins. It does not start a node.'
-            : 'Three paths. Choose one, then Apply. The top bar shows the path that is on.',
-      ),
-      RadioListTile<ClosureSendMode>(
-        key: const Key('closure-send-path-bare'),
-        contentPadding: EdgeInsets.zero,
-        value: ClosureSendMode.connectBare,
-        groupValue: sidecar.pending,
-        title: const SheText('Connect Bare'),
-        subtitle: const SheText(kConnectBareCopy),
-        onChanged: (v) => _selectSendMode(v!),
-      ),
-      if (sidecar.pending == ClosureSendMode.connectBare) ...[
-        if (!widget.newChain) const SheText(kPublicNodeEverySendCopy, key: Key('connect-bare-ip-copy')),
+      // The old chain's send paths, node field and Apply. The new chain follows its nodes by
+      // itself, so none of them is shown there (P2-3).
+      if (!widget.newChain) ...[
         const SizedBox(height: 16),
-        TextField(
-          key: const Key('connect-own-node'),
-          controller: _ownNodeCtrl,
-          decoration: InputDecoration(
-            labelText: 'Own node',
-            helperText:
-                'Optional. host:port or https://host:port. A bare public host uses https. '
-                'http is only for this machine, a private IP, or a .local name. '
-                'Own node means a node you run, not a public Shear host. '
-                'Empty uses the public node when Public node is on in Settings.',
-            errorText: _ownNodeError,
-          ),
-          onSubmitted: (_) => _saveOwnNode(),
+        SheText(
+          'Send path',
+          key: const Key('closure-send-path'),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const Key('connect-own-node-save'),
-            onPressed: _saveOwnNode,
-            child: const SheText('Save node'),
+        SheText(
+          _hostAndroid
+              ? 'This phone reads height and confirms coins. It does not start a node.'
+              : 'Three paths. Choose one, then Apply. The top bar shows the path that is on.',
+        ),
+        RadioListTile<ClosureSendMode>(
+          key: const Key('closure-send-path-bare'),
+          contentPadding: EdgeInsets.zero,
+          value: ClosureSendMode.connectBare,
+          groupValue: sidecar.pending,
+          title: const SheText('Connect Bare'),
+          subtitle: const SheText(kConnectBareCopy),
+          onChanged: (v) => _selectSendMode(v!),
+        ),
+        if (sidecar.pending == ClosureSendMode.connectBare) ...[
+          if (!widget.newChain) const SheText(kPublicNodeEverySendCopy, key: Key('connect-bare-ip-copy')),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('connect-own-node'),
+            controller: _ownNodeCtrl,
+            decoration: InputDecoration(
+              labelText: 'Own node',
+              helperText:
+                  'Optional. host:port or https://host:port. A bare public host uses https. '
+                  'http is only for this machine, a private IP, or a .local name. '
+                  'Own node means a node you run, not a public Shear host. '
+                  'Empty uses the public node when Public node is on in Settings.',
+              errorText: _ownNodeError,
+            ),
+            onSubmitted: (_) => _saveOwnNode(),
           ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('connect-own-node-save'),
+              onPressed: _saveOwnNode,
+              child: const SheText('Save node'),
+            ),
+          ),
+        ],
+        if (!_hostAndroid)
+          RadioListTile<ClosureSendMode>(
+            key: const Key('closure-send-path-local'),
+            contentPadding: EdgeInsets.zero,
+            value: ClosureSendMode.localNode,
+            groupValue: sidecar.pending,
+            title: const SheText('p2P Node'),
+            subtitle: const SheText(kLocalNodeModeCopy),
+            onChanged: (v) => _selectSendMode(v!),
+          ),
+        if (!_hostAndroid)
+          RadioListTile<ClosureSendMode>(
+            key: const Key('closure-send-path-full'),
+            contentPadding: EdgeInsets.zero,
+            value: ClosureSendMode.localNodeFull,
+            groupValue: sidecar.pending,
+            title: const SheText('Full Node'),
+            subtitle: const SheText(kLocalNodeFullModeCopy),
+            onChanged: (v) => _selectSendMode(v!),
+          ),
+        FilledButton(
+          key: const Key('closure-apply'),
+          onPressed: () {
+            unawaited(() async {
+              sidecar.adoptBookPin(
+                genesis: _flyGenesis ?? ledger.chainGenesis,
+                magic: ledger.bookMagic,
+                trustedTip: _flyOk && _flyTip > 0 ? _flyTip : ledger.sealedHeight,
+              );
+              final msg = await sidecar.apply();
+              ledger.onClosureApply(bookChanged: sidecar.rescanFromGenesis);
+              _keepStoredNodeChoice();
+              _syncPublicReadsToMode();
+              if (_usesPublicNodeNow() && !session.remoteWarningAck) {
+                final go = await _confirmPublicIp(context);
+                if (!mounted || !go) {
+                  ledger.pool?.publicConsent = false;
+                  _reserveUnprivateOk = false;
+                  return;
+                }
+                session.remoteWarningAck = true;
+                _syncPublicReadsToMode();
+              }
+              if (!_v12Quiet) {
+                Zone.root.run(() {
+                  unawaited(_followBalancesAfterApply(ident));
+                });
+              }
+              if (!mounted) return;
+              setState(() {});
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: SheText(msg.isEmpty ? 'Send path applied' : msg)),
+              );
+              if (!_v12Quiet) unawaited(session.persist());
+            }());
+          },
+          child: const SheText('Apply'),
         ),
       ],
-      if (!_hostAndroid)
-        RadioListTile<ClosureSendMode>(
-          key: const Key('closure-send-path-local'),
-          contentPadding: EdgeInsets.zero,
-          value: ClosureSendMode.localNode,
-          groupValue: sidecar.pending,
-          title: const SheText('p2P Node'),
-          subtitle: const SheText(kLocalNodeModeCopy),
-          onChanged: (v) => _selectSendMode(v!),
-        ),
-      if (!_hostAndroid)
-        RadioListTile<ClosureSendMode>(
-          key: const Key('closure-send-path-full'),
-          contentPadding: EdgeInsets.zero,
-          value: ClosureSendMode.localNodeFull,
-          groupValue: sidecar.pending,
-          title: const SheText('Full Node'),
-          subtitle: const SheText(kLocalNodeFullModeCopy),
-          onChanged: (v) => _selectSendMode(v!),
-        ),
-      FilledButton(
-        key: const Key('closure-apply'),
-        onPressed: () {
-          unawaited(() async {
-            sidecar.adoptBookPin(
-              genesis: _flyGenesis ?? ledger.chainGenesis,
-              magic: ledger.bookMagic,
-              trustedTip: _flyOk && _flyTip > 0 ? _flyTip : ledger.sealedHeight,
-            );
-            final msg = await sidecar.apply();
-            ledger.onClosureApply(bookChanged: sidecar.rescanFromGenesis);
-            _keepStoredNodeChoice();
-            _syncPublicReadsToMode();
-            if (_usesPublicNodeNow() && !session.remoteWarningAck) {
-              final go = await _confirmPublicIp(context);
-              if (!mounted || !go) {
-                ledger.pool?.publicConsent = false;
-                _reserveUnprivateOk = false;
-                return;
-              }
-              session.remoteWarningAck = true;
-              _syncPublicReadsToMode();
-            }
-            if (!_v12Quiet) {
-              Zone.root.run(() {
-                unawaited(_followBalancesAfterApply(ident));
-              });
-            }
-            if (!mounted) return;
-            setState(() {});
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: SheText(msg.isEmpty ? 'Send path applied' : msg)),
-            );
-            if (!_v12Quiet) unawaited(session.persist());
-          }());
-        },
-        child: const SheText('Apply'),
-      ),
       const SizedBox(height: 16),
       const SheText('Settings', style: TextStyle(fontWeight: FontWeight.w700)),
       // The old chain's public-node switch and remote-node line. On the new chain the wallet
