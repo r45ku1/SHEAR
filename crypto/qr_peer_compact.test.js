@@ -31,7 +31,9 @@ const short = (x, block) => shortBlock(block, x.node.proofWire, x.node.height + 
 
 test('a block whose transactions the peers hold crosses each link in short form; a node asks only for what it lacks', async () => {
   const clock = newClock();
-  const [a, b, c] = [await peerNode(clock, { random: relays }), await peerNode(clock, { random: relays }), await peerNode(clock, { random: relays })];
+  // (c does not ask a new peer for what it holds in the open, C-1264: this is the node that
+  // lacks a transaction of the block.)
+  const [a, b, c] = [await peerNode(clock, { random: relays }), await peerNode(clock, { random: relays }), await peerNode(clock, { random: relays, limits: { askHeld: 0 } })];
   await join(a, b);
   const coins = a.fund(2);
   await settled(() => same(a, b), 'one chain');
@@ -94,7 +96,10 @@ test('a block whose transactions the peers hold crosses each link in short form;
 
 test('a transaction a node holds only in its stem is not used to put a block together', async () => {
   const clock = newClock();
-  const [m, x] = [await peerNode(clock, { random: relays }), await peerNode(clock, { random: relays })];
+  // (Neither asks a new peer for what it holds in the open, C-1264: x is to hold the spend in
+  // its stem alone when the block comes.)
+  const quiet = { random: relays, limits: { askHeld: 0 } };
+  const [m, x] = [await peerNode(clock, quiet), await peerNode(clock, quiet)];
   await join(m, x);
   const [coin] = m.fund(1);
   await settled(() => same(m, x), 'one chain');

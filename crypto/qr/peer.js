@@ -20,6 +20,9 @@
 //   getNamed    the transactions a block the asker took from this peer names for the next one
 //               (R163), by their places in its list, that the asker does not hold (C-1003)
 //   named       of those, each the answerer holds in the open, in place order
+//   getHeld     asked once of a peer the asker is level with, when their link is new: what the
+//               peer holds in the open, but for what the asker names as held already (C-1264)
+//   held        those, best rate first, no more than a fresh block counts
 //
 // A transaction, and a node's own share, is first passed along a line of single peers (the
 // stem), and only then told to every peer, so that the first node to tell it widely is not
@@ -37,7 +40,7 @@ import { REORG_MAX_DEPTH } from './node.js';
 import { replacementFault } from './mempool.js';
 import { MAX_FRESH_BLOCK_BYTES, DELIVERY_CT_BYTES, QR_REGTEST_BOOK, REPLACE_MAX } from './params.js';
 
-export const PEER_MSG = Object.freeze({ hello: 1, tip: 2, getHeaders: 3, headers: 4, getBlocks: 5, block: 6, tx: 7, share: 8, compact: 9, getParts: 10, parts: 11, gone: 12, chunk: 13, ping: 14, pong: 15, cancel: 16, getNamed: 17, named: 18 });
+export const PEER_MSG = Object.freeze({ hello: 1, tip: 2, getHeaders: 3, headers: 4, getBlocks: 5, block: 6, tx: 7, share: 8, compact: 9, getParts: 10, parts: 11, gone: 12, chunk: 13, ping: 14, pong: 15, cancel: 16, getNamed: 17, named: 18, getHeld: 19, held: 20 });
 const T = PEER_MSG;
 
 // How long a `parts` answer may be: for so many shares, so many transactions and so many seats
@@ -66,6 +69,12 @@ const NAMED_WRAP = wireSize({ t: T.named, id: Buffer.alloc(48), ['txs']: [] });
 export function peerNamedMost(n) {
   return NAMED_WRAP + n * ITEM_WRAP + MAX_FRESH_BLOCK_BYTES;
 }
+// How long a `held` answer may be: as many transactions as a list may name, and all of them
+// together no more bytes than a fresh block may count (#heldOf).
+const HELD_WRAP = wireSize({ t: T.held, ['txs']: [] });
+export function peerHeldMost() {
+  return HELD_WRAP + MAX_NEXT_ITEMS * ITEM_WRAP + MAX_FRESH_BLOCK_BYTES;
+}
 // How long a block may be as a peer sends it, from its head alone (QNode.sizes): the same,
 // with what is around a block (its coinbase and template, and the roots a body keeps in
 // place of what it has dropped).
@@ -92,7 +101,10 @@ export function peerBlockMost(shares, txs, bytes, next = 0, seats = 0) {
 const MESSAGE_MOST = peerBlockMost(MAX_BLOCK_SHARES, Math.floor(MAX_FRESH_BLOCK_BYTES / DELIVERY_CT_BYTES), MAX_FRESH_BLOCK_BYTES, MAX_NEXT_ITEMS, MAX_BLOCK_SHARES);
 
 export const PEER = Object.freeze({
-  version: 2,
+  version: 3,
+  // Does this node ask a peer it dialled for what the peer holds in the open (#askHeld; 1 or 0)? A
+  // node always answers one that asks.
+  askHeld: 1,
   maxPeers: 32,
   // Of those places, this many are kept for the peers this node dials: peers that come take
   // the rest, one address group (an IPv4 /24, an IPv6 /64) at most so many of them, and one
@@ -506,6 +518,8 @@ const SHAPES = {
   [T.parts]: shaped({ t: uint(255), id: bytes(48), shares: list(MAX_BLOCK_SHARES, share), seats: list(MAX_BLOCK_SHARES, share), txs: list(MANY, item) }),
   [T.getNamed]: shaped({ t: uint(255), id: bytes(48), places: places(MAX_NEXT_ITEMS) }),
   [T.named]: shaped({ t: uint(255), id: bytes(48), txs: list(MAX_NEXT_ITEMS, item) }),
+  [T.getHeld]: shaped({ t: uint(255), have: list(MAX_NEXT_ITEMS, bytes(48)) }),
+  [T.held]: shaped({ t: uint(255), txs: list(MAX_NEXT_ITEMS, item) }),
   [T.gone]: shaped({ t: uint(255), what: uint(255) }),
   [T.chunk]: shaped({ t: uint(255), total: uint(2 ** 32), at: uint(2 ** 32), bytes: anyBytes }),
   [T.ping]: shaped({ t: uint(255) }),
@@ -552,6 +566,8 @@ export const peerSay = Object.freeze({
   parts: (id, shares, items, seats = []) => ({ t: T.parts, id, shares, seats, ['txs']: items }),
   getNamed: (id, places) => ({ t: T.getNamed, id, places }),
   named: (id, items) => ({ t: T.named, id, ['txs']: items }),
+  getHeld: (have) => ({ t: T.getHeld, have }),
+  held: (items) => ({ t: T.held, ['txs']: items }),
 });
 // The id of a transaction or share between peers: the hash of all its bytes as sent, proof and
 // ciphertexts included. A short-form block names its transactions by it, so a node that holds
@@ -1307,7 +1323,7 @@ export class QPeers {
     if (msg.t === T.pong) peer.pingOut = false;
     // An answer this node asked for is bounded by the asking, and is not counted. Headers
     // are counted in bytes all the same: how many there are is the peer's to say.
-    const answers = { [T.headers]: ['headers'], [T.block]: ['block'], [T.parts]: ['parts'], [T.named]: ['named'], [T.chunk]: ['block', 'parts', 'named'] };
+    const answers = { [T.headers]: ['headers'], [T.block]: ['block'], [T.parts]: ['parts'], [T.named]: ['named'], [T.held]: ['held'], [T.chunk]: ['block', 'parts', 'named', 'held'] };
     const answer = Boolean(peer.asked) && Boolean(answers[msg.t]?.includes(peer.asked.kind));
     if (answer) t.msgs += 1;
     if (!answer || msg.t === T.headers) t.bytes -= frame.length;
@@ -1333,6 +1349,8 @@ export class QPeers {
         case T.parts: return this.#onParts(peer, msg);
         case T.getNamed: return this.#onGetNamed(peer, msg);
         case T.named: return this.#onNamed(peer, msg);
+        case T.getHeld: return this.#onGetHeld(peer, msg);
+        case T.held: return this.#onHeld(peer, msg);
         // (Asked whether it is there, a node says so at once. The answer itself is
         // nothing more than word of the peer: #alive.)
         case T.ping: return void this.#send(peer, { t: T.pong });
@@ -1357,7 +1375,7 @@ export class QPeers {
   // which is no more than any answer may have. The whole is then read as the one message it is.
   #onChunk(peer, msg) {
     const { asked } = peer;
-    if (!asked || (asked.kind !== 'block' && asked.kind !== 'parts' && asked.kind !== 'named')) return this.#fault(peer, 'unasked_chunk');
+    if (!asked || (asked.kind !== 'block' && asked.kind !== 'parts' && asked.kind !== 'named' && asked.kind !== 'held')) return this.#fault(peer, 'unasked_chunk');
     const { chunkBytes, maxMessage, requestMs } = this.limits;
     if (!peer.chunks) {
       // Parts, and named transactions, are no longer than the node allowed for when it asked
@@ -1408,7 +1426,7 @@ export class QPeers {
     } catch {
       return this.#fault(peer, 'chunk');
     }
-    if (!peerMessageShaped(whole) || (whole.t !== T.block && whole.t !== T.parts && whole.t !== T.named)) return this.#fault(peer, 'chunk');
+    if (!peerMessageShaped(whole) || (whole.t !== T.block && whole.t !== T.parts && whole.t !== T.named && whole.t !== T.held)) return this.#fault(peer, 'chunk');
     return this.#handle(peer, whole, c.total);
   }
 
@@ -1498,9 +1516,11 @@ export class QPeers {
     return this.#consider();
   }
 
-  // Tell every peer where this node's chain now ends.
+  // Tell every peer where this node's chain now ends. (A peer the node is now level with, and
+  // has not asked yet, is asked for what it holds in the open: #askHeld.)
   #announce() {
     for (const p of this.peers) if (p.hello) this.#send(p, { t: T.tip, tip: this.node.tip.id, height: this.node.height, work: this.node.work }, true);
+    for (const p of [...this.peers]) this.#askHeld(p);
   }
 
   // ---- sync --------------------------------------------------------------------------------
@@ -1522,6 +1542,9 @@ export class QPeers {
   // Nothing is remembered against a peer or an address for it.
   #consider() {
     if (this.closed || this.node.halted) return undefined;
+    // (A peer that was being asked something when the node came level with it, and is free
+    // now, is asked for what it holds in the open: once on a link, #askHeld.)
+    for (const p of [...this.peers]) this.#askHeld(p);
     if (this.sync) return this.sync.phase === 'headers' ? this.#race() : this.#pump();
     this.sync = {
       phase: 'headers', heads: new Map(), open: true, whole: false,
@@ -1976,7 +1999,7 @@ export class QPeers {
   // The peer no longer has what was asked (its chain moved): no fault, the asking ends. In
   // a sync the peer is asked no more, and another is asked for what it had not.
   #onGone(peer) {
-    if (!peer.asked || (peer.asked.kind !== 'block' && peer.asked.kind !== 'parts' && peer.asked.kind !== 'named')) return this.#fault(peer, 'unasked_gone');
+    if (!peer.asked || (peer.asked.kind !== 'block' && peer.asked.kind !== 'parts' && peer.asked.kind !== 'named' && peer.asked.kind !== 'held')) return this.#fault(peer, 'unasked_gone');
     this.#answered(peer);
     peer.pending = null;
     if (!this.#unask(peer)) return this.#consider();
@@ -2541,6 +2564,90 @@ export class QPeers {
       }
     } catch {
       return this.#fault(peer, 'named');
+    }
+    for (const x of got) {
+      if (peer.gone) break;
+      this.#openRead(peer, x, true, true);
+    }
+    return this.#consider();
+  }
+
+  // ---- what a peer holds in the open, asked for when a link is new (C-1264) ------------------
+  //
+  // A transaction is told to the peers there are when it comes into the open, and a block's
+  // sender gives what the block names (above). Neither reaches a node that connects, or comes
+  // back, after the telling and before a block names the transaction; and a node that makes
+  // blocks names only what it holds. So a node asks a peer it dialled, once on each link and
+  // when it is level with it (the same tip), for what the peer holds in the open, and names
+  // the digests of what it holds itself, the best of them by rate, as many as a list may name.
+  // The answer is what the peer holds besides, best rate first, no more than a list may name
+  // and no more bytes than a fresh block may count; more than that waits for the lists of the
+  // blocks. A peer that is asked asks back once on that link, so what the one that dialled
+  // holds goes the other way too. What comes is taken as a transaction told in the open is.
+  // Bounds: one asking each way on a link (a second is a fault, held_twice); an answer is
+  // made and sent in its turn as `named` is; the asker bounds what it reads by its asking.
+  // Never anything on a stem, either way: the digests named and the answer are both of the
+  // mempool alone (the stem keeps no digests), as for the named list.
+  #askHeld(peer) {
+    if (this.closed || !this.limits.askHeld || peer.gone || !peer.hello || peer.heldAsked || peer.asked || peer.pending) return undefined;
+    if (!peer.outbound && !peer.heldOwed) return undefined;
+    if (!peer.tip.id.equals(this.node.tip.id)) return undefined;
+    const most = peerHeldMost();
+    if (this.joinRoom.place(peer.join, Math.min(most, this.limits.chunkBytes), this.#greeted()) === null) return undefined;
+    const have = this.node.mempool.byRate().slice(0, MAX_NEXT_ITEMS).map((e) => e.id);
+    peer.heldAsked = true;
+    this.#send(peer, peerSay.getHeld(have.map((d) => Buffer.from(d, 'hex'))));
+    this.#expect(peer, 'held', { have: new Set(have), most });
+    return undefined;
+  }
+
+  // Answered when its turn comes, as parts are (#onGetParts). Once on a link.
+  #onGetHeld(peer, msg) {
+    if (peer.heldServed) return this.#fault(peer, 'held_twice');
+    peer.heldServed = true;
+    peer.heldOwed = true;
+    this.heldAsks = (this.heldAsks ?? 0) + 1;
+    const key = `held:${this.heldAsks}`;
+    const wires = [Object.assign(() => this.#heldOf(msg), { most: () => peerHeldMost(), key })];
+    const served = this.#serve(peer, wires[Symbol.iterator](), T.getHeld);
+    this.#askHeld(peer);
+    return served;
+  }
+
+  // What this node's mempool holds in the open (never anything on its stem) besides what the
+  // asker names, best rate first, as it goes on the wire.
+  #heldOf(msg) {
+    const skip = new Set(msg.have.map(hex));
+    const items = [];
+    let bytes = 0;
+    for (const e of this.node.mempool.byRate()) {
+      if (items.length === MAX_NEXT_ITEMS) break;
+      if (skip.has(e.id) || bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) continue;
+      items.push(bare(blockBody([e.tx], this.node.proofWire).items[0]));
+      bytes += e.bytes;
+    }
+    const answer = bare(peerSay.held(items));
+    return wireSize(answer) > this.limits.maxMessage ? false : wireEncode(answer);
+  }
+
+  // The answer: each transaction whole, none of them one the asking named as held, none
+  // twice. Then each is taken as one told in the open is.
+  #onHeld(peer, msg) {
+    const asked = peer.asked?.kind === 'held' ? peer.asked : null;
+    if (!asked) return this.#fault(peer, 'unasked_held');
+    this.#answered(peer);
+    const got = [];
+    const seen = new Set();
+    try {
+      for (const wire of msg.txs) {
+        const [value] = blockTxs({ items: [wire] }, this.node.proofFromWire);
+        const digest = hex(itemDigest(value, this.node.ledger.book));
+        if (asked.have.has(digest) || seen.has(digest)) throw new Error('held');
+        seen.add(digest);
+        got.push({ kind: 'tx', wire, value, id: wireId(wire) });
+      }
+    } catch {
+      return this.#fault(peer, 'held');
     }
     for (const x of got) {
       if (peer.gone) break;

@@ -240,6 +240,10 @@ function rogueEnd(target, socket, role, r) {
       }
       r.frames.push(Buffer.from(f));
       r.got.push(decoded);
+      // Asked for what it holds in the open (getHeld), a rogue answers as an honest peer that
+      // holds nothing does, so the node is free to ask it the next thing; `answerHeld: false`
+      // leaves the answer to the test.
+      if (decoded.t === T.getHeld && r.answerHeld) link.send(peerFrame({ t: T.held, ['txs']: [] }));
     },
     onClose: (reason) => { r.closed = reason; },
   });
@@ -266,8 +270,8 @@ export function knock(target, from = '127.0.0.1') {
 // in tests), so that what it sends at once is read; or after 100 ms where it has not by
 // then (a node whose clock the test holds, a debt that is the test's own matter, a
 // greeting the node does not take).
-export async function rogue(target, { hello = {}, greet = true, listen = false, via = '127.0.0.1', from } = {}) {
-  const r = { got: [], frames: [], framesKept: 0, bytesKept: 0, closed: null, port: roguePort++ };
+export async function rogue(target, { hello = {}, greet = true, listen = false, via = '127.0.0.1', from, answerHeld = true } = {}) {
+  const r = { got: [], frames: [], framesKept: 0, bytesKept: 0, closed: null, port: roguePort++, answerHeld };
   // The faults the node had laid on anyone before this rogue said a word (thrownOut).
   r.faultsFrom = { target, count: target.faults().length };
   r.asked = (t) => r.got.filter((m) => m.t === t);

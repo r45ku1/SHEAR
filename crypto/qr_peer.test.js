@@ -470,18 +470,18 @@ test('a greeting names nothing that lasts: a new mark for every connection, and 
   assert.deepEqual([n.faults(), wide.faults()], [[], []]);
 });
 
-test('a peer that greets with another protocol version is dropped at its hello: version 1 had other wire forms, and no older form is kept', async () => {
+test('a peer that greets with another protocol version is dropped at its hello: versions 1 and 2 had other wire forms, and no older form is kept', async () => {
   const clock = newClock();
   const n = await node(clock);
-  for (const v of [1, 3]) {
+  for (const v of [1, 2, 4]) {
     const r = await rogue(n, { greet: false });
     r.hello({ v });
     await settled(() => r.closed !== null || n.peers.list().some((p) => p.key === r.key), 'dropped or taken');
     assert.deepEqual([r.closed !== null, n.events.filter((e) => e.type === 'closed' && e.key === r.key).map((e) => e.reason)], [true, ['version']], `v ${v}`);
   }
-  // This version: 2, since the named list (getNamed and named), seat ids in a short form and
-  // seats in getParts changed the wire forms (C-1003, C-1005).
-  assert.equal(PEER.version, 2);
+  // This version: 3, since a peer is asked for what it holds in the open (getHeld and held,
+  // C-1264). Version 2 came with the named list, seat ids in a short form and seats in getParts.
+  assert.equal(PEER.version, 3);
   const ok = await rogue(n);
   assert.deepEqual([ok.closed, n.peers.list().some((p) => p.key === ok.key)], [null, true]);
   assert.deepEqual(n.faults(), []);

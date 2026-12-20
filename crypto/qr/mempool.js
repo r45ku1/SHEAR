@@ -133,6 +133,11 @@ export class QMempool {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   }
 
+  // What is held, most levy per byte first (the order a block takes it in).
+  byRate() {
+    return [...this.entries].sort(QMempool.#order);
+  }
+
   #drop(entry) {
     this.entries.splice(this.entries.indexOf(entry), 1);
     entry.keys.forEach((k) => this.keys.delete(k));
