@@ -364,11 +364,11 @@ export const VAULT_PROOF_FORM_LAW = 'bytes';
 export const POOL_WITHDRAW_LAW = 'refused';
 /** Chain magics are reserve_books.js. This module re-exports them. */
 /**
- * Mainnet genesis: 21 Dec 2026 at 14:00 UK time (GMT), after the v12 cut and
- * its stressnet floor (Raskul, 25 Oct 2026). The public countdown is this
- * instant. Reaching it does not emit: mainnetMayEmit also needs both env keys.
+ * Mainnet genesis (Owner ruling D1, 20 Dec 2026): the genesis time pinned in
+ * crypto/qr/params.js, where the mainnet chain opens. This is that one time and
+ * no other date.
  */
-export const GENESIS_MAINNET = '2026-12-21T14:00:00+00:00';
+export const GENESIS_MAINNET = '2026-12-21T00:00:00Z';
 export const GENESIS_MAINNET_MS = Date.parse(GENESIS_MAINNET);
 export const HASH_FN = 'ShearHash-v3';
 export const RX_SALT = 'ShearHash-v3/rx';
@@ -694,19 +694,6 @@ export function consensusFingerprint(magic) {
 /** Mainnet book: same privacy-class law, NETWORK=shear-v1 + frozen genesis. */
 export function mainnetFingerprint() {
   return `${consensusFingerprint(MAGIC_MAINNET)}:GENESIS=${GENESIS_MAINNET}`;
-}
-
-/** Second key. SHEAR_MAINNET_EMIT=1 alone is not enough. */
-export const MAINNET_EMIT_CONFIRM = 'I_UNDERSTAND_SHEAR_MAINNET';
-
-export function mainnetEmitConfirmed() {
-  return String(process.env.SHEAR_MAINNET_EMIT_CONFIRM || '').trim() === MAINNET_EMIT_CONFIRM;
-}
-
-export function mainnetMayEmit(nowMs = Date.now()) {
-  if (String(process.env.SHEAR_MAINNET_EMIT || '').trim() !== '1') return false;
-  if (!mainnetEmitConfirmed()) return false;
-  return Number(nowMs) >= GENESIS_MAINNET_MS;
 }
 
 export function consensusLaw(magic) {
