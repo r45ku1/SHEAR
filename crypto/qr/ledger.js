@@ -30,6 +30,18 @@ export function anchorHeights(H) {
   return out;
 }
 
+// The claim rule (Owner rulings C-1254, C-1256): what a miner earned is not kept waiting to be
+// claimed. A claim in the block at height H may name the claim-tree root that any of the last
+// ANCHOR_MAX_DEPTH blocks left: height H - 1, one confirmation, to H - ANCHOR_MAX_DEPTH. Only
+// the claim tree has this rule. The note a claim makes is spent as any note is, on the note
+// tree under the anchor rule above, which stays a rule of the chain.
+export function freshHeights(H) {
+  if (!Number.isSafeInteger(H) || H < 1) throw new Error('qr_height');
+  const out = [];
+  for (let h = H - 1; h >= 0 && H - h <= ANCHOR_MAX_DEPTH; h--) out.push(h);
+  return out;
+}
+
 // What stands in for a verifier's answer where a body has dropped its proofs (QLedger.check).
 const PRUNED = Object.freeze({ ok: true });
 // What QLedger.check is told for a transaction a mempool holds (checkBlock `held`): its proof is
@@ -171,7 +183,8 @@ export class QLedger {
     // The genesis allocation, when this network has one: one note, before any block.
     if (genesisNote !== null) this.tree.append(need48(genesisNote, 'genesis_note'));
     this.spent = new Set();
-    // Blocks applied so far, and the tree size and root after each block on an anchor step.
+    // Blocks applied so far, and the tree sizes and roots after each block an anchor may name
+    // (every block: a claim may name any of the last 73; the other trees only the 8-block steps).
     this.height = 0;
     this.steps = new Map([[0, this.step()]]);
   }
@@ -345,16 +358,16 @@ export class QLedger {
     return this.reserveEpoch().epoch;
   }
 
-  // Is `anchor` a root the next block may use?
+  // Is `anchor` a note-tree root the next block may use? (The anchor rule.)
   anchorKnown(anchor) {
     const hex = anchor.toString('hex');
     return anchorHeights(this.height + 1).some((h) => this.steps.get(h).root === hex);
   }
 
-  // Is `anchor` a claim-tree root the next block may use? The same heights as a spend's anchor.
+  // Is `anchor` a claim-tree root the next block may use? (The claim rule.)
   claimAnchorKnown(anchor) {
     const hex = anchor.toString('hex');
-    return anchorHeights(this.height + 1).some((h) => this.steps.get(h).claimRoot === hex);
+    return freshHeights(this.height + 1).some((h) => this.steps.get(h).claimRoot === hex);
   }
 
   // Will the anchors of a checked transaction (`item`, its row of checkBlock) still be ones the
@@ -362,17 +375,26 @@ export class QLedger {
   // block further on than the mempool checks a transaction (C-1003, PROT F1): a list names only
   // what its child may still hold.
   anchorsHoldAhead(tx, item) {
-    const heights = anchorHeights(this.height + 2);
+    const stepped = anchorHeights(this.height + 2);
+    // (The block after next may also name the root the next block leaves: no transaction
+    // held now names that one.)
+    const fresh = freshHeights(this.height + 2).filter((h) => h <= this.height);
     const at = (part, anchor) => {
       const hex = anchor.toString('hex');
-      return heights.some((h) => this.steps.get(h)[part] === hex);
+      return (part === 'claimRoot' ? fresh : stepped).some((h) => this.steps.get(h)[part] === hex);
     };
     if (tx?.kind === QRESERVE_KIND) return at('root', tx.noteAnchor) && at('lockRoot', tx.lockAnchor);
     return item.pubs.every((pub) => at(pub.claim ? 'claimRoot' : 'root', pub.anchor));
   }
 
-  // The newest anchor the next block may use, as { height, size, claimSize, lockSize }; null
-  // before height 8.
+  // The freshest claim-tree anchor the next block may use: the claim tree as the last block
+  // left it.
+  freshAnchor() {
+    return { height: this.height, claimSize: this.steps.get(this.height).claimSize };
+  }
+
+  // The newest anchor on the 8-block step the next block may use, as { height, size, claimSize,
+  // lockSize }; null before height 8. A plain spend and a lock-tree anchor name this one.
   newestAnchor() {
     const [h] = anchorHeights(this.height + 1);
     if (h === undefined) return null;
@@ -825,7 +847,7 @@ export class QLedger {
     // The sizes the block size median is taken over (payout.js): the last 100 blocks.
     this.sizes.push(bytes);
     if (this.sizes.length > 100) this.sizes.shift();
-    if (this.height % ANCHOR_STEP === 0) this.steps.set(this.height, this.step());
+    this.steps.set(this.height, this.step());
     for (const h of this.steps.keys()) if (this.height + 1 - h > ANCHOR_MAX_DEPTH + ANCHOR_STEP) this.steps.delete(h);
     // lockTerms: the terms this block gave the locks made in it (null while an epoch waits).
     return { ok: true, credits: credited, positions, lockPositions, lockTerms: terms, root: this.tree.rootAt() };

@@ -14,9 +14,8 @@ test('a 26-share claim is mined, its note is spendable only after an anchor, and
   const keys = walletKeys();
   const miner = honestNodeMiner({ node, keys, clock });
   while (miner.credits.length < CLAIM_SLOTS) miner.mine();
-  // Credited, but under no anchor yet: no claim can be built on the newest shares.
-  const unanchored = () => miner.credits.some((c) => c.index >= (ledger.newestAnchor() ?? { claimSize: 0 }).claimSize);
-  if (unanchored()) assert.throws(() => honestQClaim({ ledger, shares: miner.credits.slice(-CLAIM_SLOTS), addr: keys.address(0).addr, fee: 10n }), /qr_build_unanchored/);
+  // Credited in the last block: a claim of the newest shares is one the next block may hold.
+  assert.equal(ledger.checkBlock([honestQClaim({ ledger, shares: miner.credits.slice(-CLAIM_SLOTS), addr: keys.address(0).addr, fee: 10n }).tx]).ok, true);
   miner.settle();
 
   const shares = miner.credits.splice(0, CLAIM_SLOTS);

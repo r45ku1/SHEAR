@@ -37,10 +37,12 @@ function scene({ store, mempoolBytes } = {}) {
   while (miner.credits.length < 32) miner.mine();
   miner.settle();
   const to = keys.address(0);
+  // A claim names the claim tree as the last block left it: `anchorAt` is that block.
+  const anchorAt = node.ledger.freshAnchor().height;
   const claims = [10n, 30n, 20n].map((fee) => honestQClaim({ ledger: node.ledger, shares: miner.credits.splice(0, 8), addr: to.addr, fee }).tx);
   const spare = honestQClaim({ ledger: node.ledger, shares: miner.credits.splice(0, 8), addr: to.addr, fee: 1n }).tx;
   const digest = (tx) => itemDigest(tx, node.ledger.book);
-  return { node, clock, keys, miner, claims, spare, digest };
+  return { node, clock, keys, miner, claims, spare, digest, anchorAt };
 }
 const mineOn = (s, broken) => {
   const timeMs = s.node.tip.timeMs + 90_000n;
@@ -243,9 +245,9 @@ test('a block that names a list is served within the bound a peer gives it from 
 
 test('a list names only what still holds at the block after next: a claim whose anchor leaves the window then is not named (C-1003, PROT F1)', () => {
   const s = scene();
-  // The claims are anchored at the newest root now; mine on until that root is the oldest the
+  // The claims are anchored at the root the tip left; mine on until that root is the oldest the
   // next block may use, so the block after it may not.
-  const at = s.node.ledger.newestAnchor().height;
+  const at = s.anchorAt;
   while (s.node.height + 1 - at < 73) s.miner.mine();
   assert.deepEqual(s.node.submitTx(s.claims[0]), { ok: true });
   const naming = s.miner.mine();
@@ -1064,7 +1066,7 @@ test('two blocks that leave a window vote out kill one offered four blocks befor
 test('a claim named by a block and left out by the next, the last that could name it, dies when its anchor leaves the window: no block names it again, it is dropped once the next block is 74 past its anchor, and refused after (anchor_unknown)', () => {
   const s = scene();
   const { node } = s;
-  const at = node.ledger.newestAnchor().height;
+  const at = s.anchorAt;
   const claim = s.claims[0];
   // L: the last block that may hold it, 73 past its anchor. Offered at tip L - 3, named by the
   // block at L - 2.

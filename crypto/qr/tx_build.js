@@ -307,7 +307,8 @@ export function honestQClaim({ ledger, claimTree = ledger.claimTree, book = book
   needProver(prove);
   if (!Array.isArray(shares) || shares.length < 1 || shares.length > CLAIM_SLOTS) throw new Error('qr_build_claim');
   if (new Set(shares.map((x) => x.index)).size !== shares.length) throw new Error('qr_build_claim_repeat');
-  if (anchorSize === undefined) anchorSize = ledger ? (ledger.newestAnchor() ?? { claimSize: 0 }).claimSize : claimTree.size;
+  // A claim names the claim tree as the last block left it: a share is claimed one block on.
+  if (anchorSize === undefined) anchorSize = ledger ? ledger.freshAnchor().claimSize : claimTree.size;
   if (shares.some(({ index }) => index >= anchorSize)) throw new Error('qr_build_unanchored');
   const slots = shares.map(({ share, index }) => ({ ...share, index, siblings: claimTree.pathAt(index, anchorSize) }));
   const first = claimNullifier(slots[0].cks, slots[0].s);

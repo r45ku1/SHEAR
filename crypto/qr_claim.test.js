@@ -60,7 +60,8 @@ test('a block pays credit to share commitments, not notes; the credit is public 
 
 test('a miner claims three shares into one hidden note and spends it', () => {
   const s = credited([700n, 800n, 900n]);
-  assert.throws(() => claim(s), /qr_build_unanchored/, 'a share is claimable once an anchor holds it');
+  // A share is claimed one block after it is credited, on the claim tree as that block left it.
+  assert.equal(s.ledger.checkBlock([claim(s).tx]).ok, true, 'a share is claimable in the next block');
   settle(s.ledger);
   const { tx, note } = claim(s);
   assert.equal(tx.nfs.length, 26);

@@ -48,7 +48,7 @@ export function qrWalletClaimVectors() {
     return mined;
   };
   const claimable = (skip = new Set()) => {
-    const held = (ledger.newestAnchor() ?? { claimSize: 0 }).claimSize;
+    const held = ledger.freshAnchor().claimSize;
     return miner.credits.filter((c) => c.index < held && !skip.has(c.index)).reduce((sum, c) => sum + c.share.amount, 0n);
   };
 

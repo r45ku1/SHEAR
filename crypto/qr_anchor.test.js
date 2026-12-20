@@ -4,7 +4,7 @@
 // mined, and the anchor shows nothing finer than an 8-block step. Driven through applyBlock.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QLedger, ANCHOR_STEP, ANCHOR_MIN_DEPTH, ANCHOR_MAX_DEPTH, anchorHeights } from './qr/ledger.js';
+import { QLedger, ANCHOR_STEP, ANCHOR_MIN_DEPTH, ANCHOR_MAX_DEPTH, anchorHeights, freshHeights } from './qr/ledger.js';
 import { RESERVE_REGTEST } from './qr/reserve.js';
 import { QR_REGTEST_BOOK } from './qr/params.js';
 import { walletKeys, honestShare, honestQClaim, honestQTx, referenceVerifySpend, referenceVerifyClaim, referenceProofBytes } from './qr/dev_kit.js';
@@ -64,9 +64,53 @@ test('the builder kit refuses to spend a note its anchor does not hold yet', () 
   assert.throws(() => spend(ledger, coin), /qr_build_unanchored/);
 });
 
-test('attack: an anchor fewer than 9 blocks back is refused', () => {
+// Owner rulings C-1254 and C-1256: a share is claimed one block after it is credited, on the
+// claim tree as any of the last 73 blocks left it. The note the claim makes is spent as any
+// note is: the 8-block step, 9 to 73 back, stays a rule of the chain.
+test('the claim anchor heights for a block are every height 1 to 73 back', () => {
+  assert.deepEqual(freshHeights(1), [0]);
+  assert.deepEqual(freshHeights(3), [2, 1, 0]);
+  assert.equal(freshHeights(100).length, ANCHOR_MAX_DEPTH);
+  assert.deepEqual([freshHeights(100)[0], freshHeights(100).at(-1)], [99, 27]);
+  assert.throws(() => freshHeights(0), /qr_height/);
+});
+
+test('a share credited in one block is claimed in the next, on the claim tree as that block left it', () => {
+  const ledger = newLedger();
+  const made = honestShare({ keys: alice, amount: 1_001n });
+  const credited = ledger.applyBlock([], [made.credit]);
+  assert.equal(credited.ok, true);
+  // The 8-step anchor does not hold the new share: only the root the last block left does.
+  assert.equal(ledger.newestAnchor().claimSize, 100);
+  assert.deepEqual(ledger.freshAnchor(), { height: BASE + 1, claimSize: 101 });
+  const { tx } = honestQClaim({ ledger, shares: [{ share: made.share, index: credited.credits[0] }], addr: alice.address(0).addr, fee: 1n });
+  const r = ledger.applyBlock([tx]);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(ledger.height, BASE + 2);
+});
+
+test('a claim may name the claim tree any of the last 73 blocks left, and none older', () => {
+  const build = (ledger, made, credited, anchorSize) => honestQClaim({ ledger, anchorSize, shares: [{ share: made.share, index: credited.credits[0] }], addr: alice.address(0).addr, fee: 1n }).tx;
+  for (const [more, ok] of [[72, true], [73, false]]) {
+    const ledger = newLedger();
+    const made = honestShare({ keys: alice, amount: 1_001n });
+    const credited = ledger.applyBlock([], [made.credit]);
+    const old = build(ledger, made, credited, 101);
+    // One more share, so the claim tree of later blocks has another root.
+    assert.equal(ledger.applyBlock([], [honestShare({ keys: alice, amount: 1_001n }).credit]).ok, true);
+    for (let i = 1; i < more; i++) assert.equal(ledger.applyBlock([]).ok, true);
+    // `old` names the root block BASE + 1 left; the next block is BASE + 2 + more.
+    const r = ledger.applyBlock([old]);
+    assert.equal(r.ok, ok, `${more + 1} blocks back`);
+    if (!ok) assert.equal(r.reason, 'anchor_unknown');
+  }
+});
+
+test('attack: the note a claim made is not spent on a root fewer than 9 blocks back', () => {
   const ledger = newLedger();
   const coin = mine(ledger);
+  // The next block: the root its claim block left is 1 back.
+  assert.deepEqual(ledger.applyBlock([spend(ledger, coin, 1)]), { ok: false, reason: 'anchor_unknown', index: 0 });
   while (ledger.height < BASE + 23) mine(ledger);
   // Next block is BASE + 24. Height BASE + 16 is 8 back: a multiple of 8, but too fresh.
   assert.deepEqual(ledger.applyBlock([spend(ledger, coin, 16)]), { ok: false, reason: 'anchor_unknown', index: 0 });
