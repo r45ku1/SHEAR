@@ -261,6 +261,10 @@ class QrWalletController extends ChangeNotifier {
           nodeTip = tip;
           if (phase != QrWalletPhase.atTip || tip - before > qrWalletRange) _set(QrWalletPhase.syncing);
           final r = await sync.follow(picked.source, work: picked.work(), onRead: _onRead);
+          // Over to another branch, whether or not the follow then reached the tip: before the
+          // screen and the automatic claim are told.
+          final fork = r.fork;
+          if (fork != null) _releaseClaimsAbove(fork);
           if (r.ok) {
             _hiccups = 0;
             // At the tip as soon as the tip block is read: the figures are the chain's from here,
@@ -390,6 +394,16 @@ class QrWalletController extends ChangeNotifier {
   /// The shares of claims handed to a node and not yet seen collected: place in the claim tree
   /// -> the wallet's height when the claim was built. Not part of any figure (C-519).
   final Map<int, int> _claimsOnTheWay = {};
+
+  /// The wallet went over to another branch from block `fork` (QrSyncResult.fork). A claim names
+  /// the claim tree as the block it was built on left it (qr_claim_build.dart; crypto/qr/ledger.js
+  /// freshHeights), so one built on a block above the fork names a root the chain the wallet now
+  /// follows need not have, and a node drops it without a word. Its shares are let go at once,
+  /// free to be claimed again on the new tip, not held for [qrSendHoldBlocks]. A claim built at or
+  /// below the fork names a root both chains hold and stays; one the chain collected goes as ever
+  /// ([_dropLandedClaims]). The notes of sends, locks and Reserve actions are not touched: their
+  /// anchors are 9 or more blocks deep.
+  void _releaseClaimsAbove(int fork) => _claimsOnTheWay.removeWhere((position, at) => at > fork);
 
   void _dropLandedClaims() {
     final held = {for (final s in sync.ledger.claimableShares) s.position};

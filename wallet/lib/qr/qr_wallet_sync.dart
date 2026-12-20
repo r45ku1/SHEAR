@@ -188,6 +188,9 @@ class QrWalletSync {
   // work: the way back.
   ({QrLedgerSnapshot ledger, Map<int, _Held> held, SplayTreeMap<int, QrLedgerSnapshot> snaps, int until})? _undo;
 
+  // In a follow that has gone back for another branch: the height both chains share.
+  int? _movedAt;
+
   QrSyncResult _fail(String reason, [int? fork]) => QrSyncResult._(false, reason, ledger.height, fork);
 
   // Put the wallet back as it was before a move it did not finish. True when it did.
@@ -210,15 +213,15 @@ class QrWalletSync {
   /// branch and may still turn back): the state is whole there, and [toJson] may be saved.
   Future<QrSyncResult> follow(QrWalletSource node, {required QrWorkPolicy work, Future<void> Function()? onRead}) async {
     _undo = null;
+    _movedAt = null;
     try {
       return await _follow(node, work, onRead);
     } on QrError catch (e) {
-      _abort();
-      return _fail(e.reason);
+      return _fail(e.reason, _abort() ? null : _movedAt);
     } catch (e) {
-      // The node went away or did not answer.
-      _abort();
-      return _fail('sync_node');
+      // The node went away or did not answer. Past the old chain's work there is no way back:
+      // the wallet stands on the branch it went over to, and says from where.
+      return _fail('sync_node', _abort() ? null : _movedAt);
     }
   }
 
@@ -300,6 +303,7 @@ class QrWalletSync {
         final back = _snaps.lastKeyBefore(fork + 1);
         // No saved state at or below the fork: as deep as the wallet can go back.
         if (back == null) return _fail('reorg_too_deep');
+        _movedAt = fork;
         final old = Map.of(_held);
         _undo = (ledger: ledger.snapshot(), held: old, snaps: SplayTreeMap.of(_snaps), until: run.tip.height);
         ledger.restore(_snaps[back]!);
