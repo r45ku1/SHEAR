@@ -394,7 +394,7 @@ void main() {
       expect(bad.secret, isNot('zz'));
       expect((bad.consentedRate, bad.spent), (null, BigInt.from(7)));
       expect(bad.pending, {'creditId': _mine, 'value': 5});
-      final noSpend = QrVpnPlan.fromJson({...good, 'spent': 'x'}, now: _july);
+      final noSpend = QrVpnPlan.fromJson({...good, 'spent': 'x'}..remove('pending'), now: _july);
       expect(noSpend.spent, noSpend.cap);
       expect(_next(noSpend, _bill()), isA<QrVpnCapReached>());
     });
