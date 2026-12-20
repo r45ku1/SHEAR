@@ -799,12 +799,14 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await t.pump();
       }
-      expect((biller.isPayer, released), (true, <int>[]), reason: 'a tab is still open');
+      expect(biller.isPayer, isTrue, reason: 'a tab is still open');
+      expect(released, isEmpty);
       await t.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox())));
       for (var i = 0; i < 4; i++) {
         await t.pump(const Duration(milliseconds: 60));
       }
-      expect((biller.isPayer, released), (false, [1]), reason: 'no tab: another window may pay');
+      expect(biller.isPayer, isFalse, reason: 'no tab: another window may pay');
+      expect(released, [1]);
     });
 
     testWidgets('without consent it shows the rate and pays nothing; agreeing turns auto-pay on', (t) async {
