@@ -33,7 +33,12 @@ describe('pool UI/API cannot vanish on restart', () => {
     const poolNgx = fs.readFileSync(path.join(root, 'deploy/nginx-pool.shear.digital.conf'), 'utf8');
     assert.match(poolNgx, /location ~\* \^\/miner\/\(she1\|shear1\)/);
     assert.match(poolNgx, /access_log off;/);
-    assert.match(poolNgx, /location = \/fingerprint/);
+    // The pool answers 404 at /fingerprint: no public config proxies it (Owner ruling).
+    const mypoolNgx = fs.readFileSync(path.join(root, 'pool/deploy/nginx-mypool.site.conf'), 'utf8');
+    for (const [rel, conf] of [['deploy/nginx-pool.shear.digital.conf', poolNgx], ['pool/deploy/nginx-mypool.site.conf', mypoolNgx]]) {
+      assert.doesNotMatch(conf, /location\s+(=\s*|\^~\s*|~\*?\s*)?\S*\/fingerprint\b/, `${rel} has no /fingerprint location`);
+      assert.doesNotMatch(conf, /\/fingerprint\b/, `${rel} names no /fingerprint route`);
+    }
     const poolUnit = fs.readFileSync(path.join(root, 'deploy/shear-pool.service'), 'utf8');
     assert.match(poolUnit, /SHEAR_DATA=\/var\/lib\/shear\/testnet-v13-pool$/m);
     assert.doesNotMatch(poolUnit, /testnet-v4-pool/);
