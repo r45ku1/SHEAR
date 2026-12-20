@@ -25,10 +25,12 @@ ShearLedger _ownNodeLedger(String book, [ShearIdentity? ident]) {
 }
 
 void main() {
-  test('the shipped checkpoint is a new-chain pin, which this ledger does not install', () {
-    // The rules below guard a ledger with no pin. The release pin is block 11 of the new chain
-    // (48-byte ids, C-1225): the old-chain ledger has no chain for it and installs none.
-    expect(checkpointIdBytes(kReleaseCheckpoint), 48);
+  test('the shipped checkpoint is the empty mainnet placeholder, which this ledger does not install', () {
+    // The rules below guard a ledger with no pin. Mainnet has no block to pin yet, so the release
+    // pin is the empty placeholder (no id of either width): the old-chain ledger installs none.
+    expect(kCheckpointIsPlaceholder, isTrue);
+    expect(kReleaseCheckpoint.network, 'shear-mainnet-q1');
+    expect(checkpointIdBytes(kReleaseCheckpoint), 0);
     final ledger = ShearLedger();
     ledger.debugInstallReleaseCheckpoint();
     expect(ledger.debugHasCheckpoint, isFalse);

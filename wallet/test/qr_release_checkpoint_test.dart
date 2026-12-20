@@ -1,101 +1,114 @@
-// The checkpoint a release ships (C-1225): block 11 of the live testnet, on the pinned genesis,
-// in the new chain's form (48-byte SHA-384 header ids). The release gate passes on it, and the
-// network a wallet joins carries it, so the sync can refuse a chain whose block 11 is another.
+// The checkpoint a mainnet release ships (Owner ruling D3): none yet. Mainnet has no blocks, so
+// the shipped pin is the empty placeholder for shear-mainnet-q1, the release gate refuses it, and
+// the release job lets the build start without one while the chain is awaited
+// (tool/checkpoint_guard.dart --release). What a pin must be once a block of mainnet is pinned is
+// held here with a fixture pin built in this file (48-byte ids), never a shipped one.
+// test/qr_mainnet_test.dart holds the placeholder's empty id fields and when a missing pin stops
+// a product build; test/spendable_hard_lock_test.dart holds an empty and an old-chain pin.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shear_wallet/qr/qr_networks.dart';
 import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/shear_checkpoint.dart';
 
-const String _block11 = 'ba75e6c026495e397d48c544c340914b11837a746a3ecf5cb09257541ad3d57234e11c002591f31b1685212f369a4066';
-const String _genesis = 'f39e539f915c74e6949a7aa16730d373c4781bc823ebc2863c027015356a1eec01d2645b5d108d555b6a261b2eafeabb';
+final String _mainnetGenesis = qrHexOf(qrPinnedGenesis['mainnet']!.id);
+final String _block11 = 'ab' * 48;
 
-CheckpointPin _with({String? hashHex, String? genesisHashHex, String? network}) => CheckpointPin(
-      network: network ?? kReleaseCheckpoint.network,
-      height: kReleaseCheckpoint.height,
-      hashHex: hashHex ?? kReleaseCheckpoint.hashHex,
-      timeMs: kReleaseCheckpoint.timeMs,
-      bits: kReleaseCheckpoint.bits,
-      anchorHeight: kReleaseCheckpoint.anchorHeight,
-      anchorTimeMs: kReleaseCheckpoint.anchorTimeMs,
-      anchorBits: kReleaseCheckpoint.anchorBits,
-      priorTimesMs: kReleaseCheckpoint.priorTimesMs,
-      genesisHashHex: genesisHashHex ?? kReleaseCheckpoint.genesisHashHex,
+// Block 11 of a mainnet that does not exist yet: well formed, on the pinned genesis and its time.
+CheckpointPin _fixture({String? network, String? hashHex, String? genesisHashHex}) => CheckpointPin(
+      network: network ?? 'shear-mainnet-q1',
+      height: 11,
+      hashHex: hashHex ?? _block11,
+      timeMs: kV12GenesisMs + 11 * 90000,
+      bits: 17 * 65536,
+      anchorHeight: kConsensusAnchorHeight,
+      anchorTimeMs: kV12GenesisMs,
+      anchorBits: kConsensusAnchorBits,
+      priorTimesMs: [for (var h = 1; h <= 10; h++) kV12GenesisMs + h * 90000],
+      genesisHashHex: genesisHashHex ?? _mainnetGenesis,
     );
 
+Future<ProcessResult> _guard(List<String> args) =>
+    Process.run('dart', ['tool/checkpoint_guard.dart', ...args]).timeout(const Duration(minutes: 3));
+
 void main() {
-  test('the shipped checkpoint is the approved block 11 of the live testnet, to the value', () {
-    expect(kCheckpointIsPlaceholder, isFalse);
-    expect(kV12GenesisMs, 1797726300000);
+  test('the shipped pin is the empty placeholder for shear-mainnet-q1, on the ruled genesis time', () {
+    expect(kCheckpointIsPlaceholder, isTrue);
+    expect(kCheckpointAwaitsChain, isTrue);
+    expect(kV12GenesisMs, 1797811200000);
+    expect(BigInt.from(kV12GenesisMs), qrPinnedGenesis['mainnet']!.timeMs);
     const pin = kReleaseCheckpoint;
-    expect(pin.network, 'shear-testnet-q1');
-    expect(pin.height, 11);
-    expect(pin.hashHex, _block11);
-    expect(pin.timeMs, 1797733018092);
-    expect(pin.bits, 1061259);
-    expect(pin.anchorHeight, 1);
-    expect(pin.anchorTimeMs, 1797726300000);
-    expect(pin.anchorBits, 17 * 65536);
-    expect(pin.priorTimesMs, [
-      1797728051338,
-      1797729645263,
-      1797729751767,
-      1797730146749,
-      1797730348589,
-      1797730774952,
-      1797730860145,
-      1797731180603,
-      1797731504549,
-      1797733006568,
-    ]);
-    expect(pin.genesisHashHex, _genesis);
+    expect(pin.timeMs, 0);
+    expect(pin.bits, 0);
+    expect(pin.anchorHeight, 0);
+    expect(pin.anchorTimeMs, 0);
+    expect(pin.anchorBits, 0);
+    expect(pin.priorTimesMs, isEmpty);
+    expect(checkpointIdBytes(pin), 0);
+    expect(checkpointPinWellFormed(pin), isFalse);
+    // No old-chain pin ships, so the old-chain ledger holds no genesis time.
+    expect(kOldChainGenesisMs, 0);
   });
 
-  test('the release gate passes on it: a release build starts, it does not show checkpoint missing', () {
-    expect(checkpointIdBytes(kReleaseCheckpoint), 48);
-    expect(checkpointPinWellFormed(kReleaseCheckpoint), isTrue);
-    expect(releaseCheckpointReady(), isTrue);
-    requireReleaseCheckpoint();
+  test('a release with no checkpoint: the gate refuses the empty pin, and the release job starts the build', () async {
+    expect(() => requireReleaseCheckpoint(), throwsA(isA<StateError>().having((e) => e.message, 'message', 'checkpoint_pin')));
+    final release = await _guard(['--release']);
+    expect(release.exitCode, 0, reason: '${release.stdout}${release.stderr}');
+    expect(release.stdout, contains('no block of the chain is pinned yet; the build starts without a checkpoint'));
+    // The pull-request self-test: the placeholder is refused by the gate, and that is a pass.
+    final selfTest = await _guard(const []);
+    expect(selfTest.exitCode, 0, reason: '${selfTest.stdout}${selfTest.stderr}');
+    expect(selfTest.stderr, isNot(contains('accepted an empty pin')));
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  test('while the shipped pin is the placeholder, no pin is release-ready, a well-formed mainnet one included', () {
+    final pin = _fixture();
+    expect(checkpointIdBytes(pin), 48);
+    expect(checkpointPinWellFormed(pin), isTrue);
+    expect(releaseCheckpointReady(pin), isFalse);
+    expect(() => requireReleaseCheckpoint(pin), throwsStateError);
   });
 
-  test('a pin of the old 32-byte form may not ship, and mixed or odd widths are not a pin', () {
-    final old = _with(hashHex: 'ab' * 32, genesisHashHex: 'cd' * 32);
+  test('a pin of the old 32-byte form is not carried, and mixed or odd widths are not a pin', () {
+    final id = qrPinnedGenesis['mainnet']!.id;
+    final old = _fixture(hashHex: 'ab' * 32, genesisHashHex: 'cd' * 32);
     expect(checkpointIdBytes(old), 32);
     expect(checkpointPinWellFormed(old), isTrue);
     expect(releaseCheckpointReady(old), isFalse);
-    expect(() => requireReleaseCheckpoint(old), throwsStateError);
+    expect(qrCheckpointFor('shear-mainnet-q1', id, pin: old), isNull);
     // A 48-byte block id with a 32-byte genesis, and the other way round.
-    expect(checkpointPinWellFormed(_with(genesisHashHex: 'cd' * 32)), isFalse);
-    expect(checkpointPinWellFormed(_with(hashHex: 'ab' * 32)), isFalse);
+    expect(checkpointPinWellFormed(_fixture(genesisHashHex: 'cd' * 32)), isFalse);
+    expect(checkpointPinWellFormed(_fixture(hashHex: 'ab' * 32)), isFalse);
     // Neither width.
-    expect(checkpointIdBytes(_with(hashHex: 'ab' * 40)), 0);
-    expect(checkpointPinWellFormed(_with(hashHex: 'ab' * 40)), isFalse);
-    expect(checkpointPinWellFormed(_with(hashHex: '${'ab' * 47}zz')), isFalse);
-    // A release names its genesis.
-    expect(releaseCheckpointReady(_with(genesisHashHex: '')), isFalse);
+    expect(checkpointIdBytes(_fixture(hashHex: 'ab' * 40)), 0);
+    expect(checkpointPinWellFormed(_fixture(hashHex: 'ab' * 40)), isFalse);
+    expect(checkpointPinWellFormed(_fixture(hashHex: '${'ab' * 47}zz')), isFalse);
+    // A pin that does not name its genesis is well formed, and names no chain a wallet joins.
+    expect(checkpointPinWellFormed(_fixture(genesisHashHex: '')), isTrue);
+    expect(qrCheckpointFor('shear-mainnet-q1', id, pin: _fixture(genesisHashHex: '')), isNull);
   });
 
-  test('the checkpoint is on the pinned testnet genesis, and the testnet a wallet joins carries it', () {
-    expect(kReleaseCheckpoint.genesisHashHex, qrHexOf(qrPinnedGenesis['testnet']!.id));
-    final net = QrNetwork.public('testnet');
-    expect(kReleaseCheckpoint.network, net.name);
-    final cp = net.checkpoint;
+  test('a well-formed pin on the pinned mainnet genesis is carried; another genesis, network name or the developer chain has none', () {
+    final id = qrPinnedGenesis['mainnet']!.id;
+    final cp = qrCheckpointFor('shear-mainnet-q1', id, pin: _fixture());
     expect(cp, isNotNull);
     expect(cp!.height, 11);
     expect(qrHexOf(cp.id), _block11);
-  });
-
-  test('no checkpoint for the developer chain, another genesis, another network name or an old-form pin', () {
-    expect(QrNetwork.regtest(genesisTimeMs: BigInt.from(1797726300000)).checkpoint, isNull);
-    final other = qrPinnedGenesis['testnet']!;
-    final moved = QrNetwork.public('testnet', pinned: {
-      'testnet': (id: qrHexBytes('5a' * 48, 48), timeMs: other.timeMs, note: other.note),
-      'mainnet': null,
-    });
-    expect(moved.checkpoint, isNull);
-    final id = qrPinnedGenesis['testnet']!.id;
-    expect(qrCheckpointFor('shear-testnet-q1', id), isNotNull);
+    final upper = qrCheckpointFor('shear-mainnet-q1', id, pin: _fixture(hashHex: _block11.toUpperCase(), genesisHashHex: _mainnetGenesis.toUpperCase()));
+    expect(upper, isNotNull);
+    expect(qrHexOf(upper!.id), _block11);
+    // Another network name, on either side.
+    expect(qrCheckpointFor('shear-testnet-q1', id, pin: _fixture()), isNull);
+    expect(qrCheckpointFor('shear-mainnet-q1', id, pin: _fixture(network: 'shear-testnet-q1')), isNull);
+    // Another genesis, on either side.
+    expect(qrCheckpointFor('shear-mainnet-q1', qrPinnedGenesis['testnet']!.id, pin: _fixture()), isNull);
+    expect(qrCheckpointFor('shear-mainnet-q1', id, pin: _fixture(genesisHashHex: '5a' * 48)), isNull);
+    // The shipped pin carries nothing: mainnet and the testnet a wallet joins have no checkpoint.
     expect(qrCheckpointFor('shear-mainnet-q1', id), isNull);
-    expect(qrCheckpointFor('shear-testnet-q1', id, pin: _with(hashHex: 'ab' * 32, genesisHashHex: 'cd' * 32)), isNull);
-    expect(qrCheckpointFor('shear-testnet-q1', id, pin: _with(genesisHashHex: '5a' * 48)), isNull);
+    expect(QrNetwork.public('mainnet').checkpoint, isNull);
+    expect(QrNetwork.public('testnet').checkpoint, isNull);
+    expect(QrNetwork.regtest(genesisTimeMs: BigInt.from(kV12GenesisMs)).checkpoint, isNull);
   });
 }
