@@ -238,6 +238,7 @@ void main() {
         expect(await app.link().receipt(_code, {'creditId': 'cd' * 48, 'value': 1, 'rho': 'ef' * 48, 'r': '01' * 32}), isNull, reason: forge);
       }
       app.forge = null;
+      app.receipts.clear(); // the forged rounds reached the handler too; only this one counts
       // The opening goes sealed: neither rho nor r is on the wire in clear.
       final rho = '6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90919293';
       final r = 'a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf';

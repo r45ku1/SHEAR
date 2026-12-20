@@ -576,7 +576,7 @@ void main() {
       expect(b.plan.consentedRate, isNull);
     });
 
-    test('a counted top-up waits for the credit in use; a refused one turns auto-pay off', () async {
+    test('a counted top-up waits for the node\'s next word on the credit; a refused one turns auto-pay off', () async {
       var pays = 0;
       var t = _july;
       final b = biller(
@@ -589,12 +589,13 @@ void main() {
       await b.round(bill: _bill(state: 'empty'), credit: credit, receipt: okReceipt);
       expect(pays, 1);
       expect(b.plan.awaitingUse, isTrue);
-      t = t.add(const Duration(hours: 1));
+      t = t.add(const Duration(seconds: 10));
       await b.round(bill: _bill(state: 'empty'), credit: credit, receipt: okReceipt);
-      expect(pays, 1, reason: 'the app has not shown the credit in use');
+      expect(pays, 1, reason: 'a status this soon after the ok may predate it');
       await b.round(bill: _bill(state: 'ok', left: _gib * BigInt.from(9)), credit: credit, receipt: okReceipt);
       expect(b.plan.awaitingUse, isFalse, reason: 'the app shows the credit in use');
       expect(pays, 1);
+      t = t.add(const Duration(minutes: 11));
       await b.round(bill: _bill(state: 'ok', left: _gib), credit: credit, receipt: okReceipt);
       expect(pays, 2, reason: 'in use and low: the next top-up');
 
