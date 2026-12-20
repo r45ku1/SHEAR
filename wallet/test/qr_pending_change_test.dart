@@ -51,7 +51,7 @@ import 'package:shear_wallet/shear_theme.dart';
 /// STEP 4 switch: the test through the real Continuum screen (lib/main.dart) runs once the
 /// main.dart insertion (QrPendingChangeLine under the new-chain figures) is applied. Set this to
 /// true then, or run with SHEAR_PC_SCREEN=1.
-const bool kPendingChangeScreenTestOn = false;
+const bool kPendingChangeScreenTestOn = true;
 
 final BigInt _she = BigInt.from(100000000000);
 final BigInt _levy = BigInt.from(1000);

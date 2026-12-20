@@ -49,6 +49,7 @@ import 'qr/qr_claim_tag_copy.dart';
 import 'qr/qr_pay_code_copy.dart';
 import 'qr/qr_claim_tag_text.dart';
 import 'qr/qr_wallet_controller.dart';
+import 'qr/qr_pending_change.dart';
 import 'qr/qr_suite.dart';
 import 'qr/qr_history.dart';
 import 'qr_private_codes_section.dart';
@@ -4443,6 +4444,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
           SheText(line, key: const Key('qr-pending'), style: TextStyle(color: shearMutedOf(context), fontSize: 13)),
         for (final (i, entry) in qrPendingEntries(_qr!.controller).indexed)
           SheText(entry, key: Key('qr-pending-entry-$i'), style: TextStyle(color: shearMutedOf(context), fontSize: 12)),
+        // The change of a transaction being sent or waiting for its block: no figure, the chain's
+        // Pending takes it over in the round its block is read (qr_pending_change.dart).
+        QrPendingChangeLine(handed: _qr!.controller.handedTxs),
         SheText(_qrFollowLine(), key: const Key('qr-follow')),
       ] else ...[
         SheText(
@@ -4516,8 +4520,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
           style: TextStyle(color: shearMutedOf(context), fontSize: 12),
         ),
       ],
-      // Own change not yet mined: Pending, never Spendable, until it has a height.
-      if (spendReady && changePendingNanos > BigInt.zero)
+      // Own change not yet mined: Pending, never Spendable, until it has a height. The old chain's
+      // row; the new chain has its own line above (QrPendingChangeLine).
+      if (!v13 && spendReady && changePendingNanos > BigInt.zero)
         SheText(
           'Pending  ${formatSheNanos(changePendingNanos)} SHE',
           key: const Key('continuum-pending-change'),
