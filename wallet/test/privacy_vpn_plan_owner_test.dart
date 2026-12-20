@@ -315,6 +315,12 @@ void main() {
       expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
     }
     expect(ShearSession.debugPlanOnDiskOpens, o0 + 1, reason: 'three polls of one file: one open');
+    for (var i = 0; i < 3; i++) {
+      // As a round of a window that does not pay goes: it tries the claim first, and fails.
+      expect(await b.claimPrivacyVpn(), isFalse);
+      expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
+    }
+    expect(ShearSession.debugPlanOnDiskOpens, o0 + 1, reason: 'a claim that fails forgets nothing: still one open');
     await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '50'});
     expect((await b.privacyVpnPlanOnDisk())?['spent'], '50');
     expect((await b.privacyVpnPlanOnDisk())?['spent'], '50');

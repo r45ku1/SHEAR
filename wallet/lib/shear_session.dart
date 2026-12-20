@@ -1148,7 +1148,6 @@ class ShearSession {
   /// False when another holds it; throws (and holds nothing) when the save fails.
   Future<bool> claimPrivacyVpn() async {
     if (_ownsVpnPlan) return true;
-    _forgetDiskPlanSeen(); // what this window read as a non-payer is older than what it will pay
     final lockPath = '${_resolvedSessionPath(store.path)}.privacy-vpn.lock';
     if (Platform.isWindows) {
       RandomAccessFile? f;
@@ -1173,6 +1172,7 @@ class ShearSession {
       rethrow;
     }
     _ownsVpnPlan = true;
+    _forgetDiskPlanSeen(); // only once it pays: a claim that fails keeps what was read
     return true;
   }
 
@@ -1205,7 +1205,8 @@ class ShearSession {
   /// Read under the session file lock, never beside a write (another window's replace of the
   /// file must not meet this read's open handle). The lock is only tried: when a save holds
   /// it (this session's own, across an await, or another window's), this round keeps the
-  /// figures last seen. A file whose mark has not changed is not read again, and the plan is
+  /// figures last seen as a non-payer (none once this window has paid: the caller keeps its
+  /// own). A file whose mark has not changed is not read again, and the plan is
   /// opened only with the kept key: a file sealed under another key (a password changed in
   /// another window) is not opened, and nothing is derived.
   Future<Map<String, dynamic>?> privacyVpnPlanOnDisk() async {
