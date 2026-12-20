@@ -159,7 +159,7 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
     if (e?.message === 'qr_store_locked') refuse(`another program has the chain folder open: ${config.chainDir}`);
     throw e;
   }
-  const peers = new QPeers({ node, host: config.listen.host, port: config.listen.port, now });
+  const peers = new QPeers({ node, host: config.listen.host, port: config.listen.port, now, ownPeers: [...config.ownPeers] });
   let port;
   try {
     port = await peers.listen();

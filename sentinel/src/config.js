@@ -5,6 +5,7 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 
 import { QR_NETWORKS, QR_REGTEST_NAME } from '../../crypto/qr/params.js';
 import { encodeClaimTag, decodeClaimTag } from '../../crypto/qr/claim_tag_text.js';
@@ -27,6 +28,8 @@ export const TESTNET_LABEL = "Public Testnet: Shear v13 (Shear's Quantum-Immune 
 export const networkLabel = (network) => (network === 'testnet' ? TESTNET_LABEL : null);
 // The most peers an operator may name: the peer layer's own limit is 32.
 export const MAX_NAMED_PEERS = 32;
+// The most addresses an operator may name as the node's own peers: a place is kept for each.
+export const MAX_OWN_PEERS = 8;
 
 // The data folder when none is named: the user's own, by platform.
 export function defaultDatadir(platform = process.platform, env = process.env, home = homedir()) {
@@ -47,10 +50,10 @@ export function parseHostPort(text, what = 'address') {
 }
 
 const FLAGS = Object.freeze({
-  '--network': 'value', '--datadir': 'value', '--config': 'value', '--listen': 'value', '--peer': 'list', '--solo': 'flag',
+  '--network': 'value', '--datadir': 'value', '--config': 'value', '--listen': 'value', '--peer': 'list', '--own-peer': 'list', '--solo': 'flag',
   '--no-seeds': 'flag', '--wallet-listen': 'value', '--no-wallet-service': 'flag', '--miner-listen': 'value', '--no-miner-service': 'flag', '--claim-key': 'value', '--verifier': 'value', '--regtest-genesis': 'value', '--genesis': 'value', '--genesis-pay-file': 'value', '--print-config': 'flag', '--help': 'flag', '--version': 'flag',
 });
-const FILE_KEYS = Object.freeze(['network', 'datadir', 'listen', 'peers', 'seeds', 'walletListen', 'walletService', 'minerListen', 'minerService', 'solo', 'claimKey', 'verifier', 'regtestGenesis', 'genesis', 'genesisPayFile']);
+const FILE_KEYS = Object.freeze(['network', 'datadir', 'listen', 'peers', 'ownPeers', 'seeds', 'walletListen', 'walletService', 'minerListen', 'minerService', 'solo', 'claimKey', 'verifier', 'regtestGenesis', 'genesis', 'genesisPayFile']);
 
 // The command line as given: { '--flag': value | true | [values] }.
 export function parseArgs(argv) {
@@ -84,6 +87,7 @@ export function parseConfigFile(text) {
   for (const k of Object.keys(v)) if (!FILE_KEYS.includes(k)) bad(`config file: unknown key "${k}"`);
   if (v.peers !== undefined && (!Array.isArray(v.peers) || v.peers.some((p) => typeof p !== 'string'))) bad('config file: peers is not a list of host:port');
   if (v.solo !== undefined && typeof v.solo !== 'boolean') bad('config file: solo is not true or false');
+  if (v.ownPeers !== undefined && (!Array.isArray(v.ownPeers) || v.ownPeers.some((p) => typeof p !== 'string'))) bad('config file: ownPeers is not a list of addresses');
   if (v.seeds !== undefined && typeof v.seeds !== 'boolean') bad('config file: seeds is not true or false');
   if (v.walletService !== undefined && typeof v.walletService !== 'boolean') bad('config file: walletService is not true or false');
   if (v.minerService !== undefined && typeof v.minerService !== 'boolean') bad('config file: minerService is not true or false');
@@ -161,6 +165,15 @@ export function sentinelConfig(argv = [], { readFile = (p) => readFileSync(p, 'u
     if (!peers.some((q) => q.host === p.host && q.port === p.port)) peers.push(p);
   }
   if (peers.length > MAX_NAMED_PEERS) bad(`peer: more than ${MAX_NAMED_PEERS} named`);
+  // The node's own peers: addresses whose connections have a place kept for them, and are
+  // read at once (the pool that mines on this node, on this machine: 127.0.0.1). An address,
+  // never a name or a port: a peer that comes is known by where it comes from alone.
+  const ownPeers = [];
+  for (const text of [...(args['--own-peer'] ?? []), ...(args['--own-peer'] ? [] : file.ownPeers ?? [])]) {
+    if (isIP(text) === 0 || text === '0.0.0.0' || /^[0:]+$/.test(text)) bad(`own-peer: "${text}" is not an address (give an IP address, with no port)`);
+    if (!ownPeers.includes(text)) ownPeers.push(text);
+  }
+  if (ownPeers.length > MAX_OWN_PEERS) bad(`own-peer: more than ${MAX_OWN_PEERS} named`);
   const solo = args['--solo'] === true || file.solo === true;
   const claimText = args['--claim-key'] ?? file.claimKey;
   if (solo && claimText === undefined) bad('--solo needs --claim-key: the mining tag of the wallet that will claim what this node mines');
@@ -197,6 +210,7 @@ export function sentinelConfig(argv = [], { readFile = (p) => readFileSync(p, 'u
     // Where a miner program reaches this node; null: no miner service.
     miner: miner === null ? null : Object.freeze(miner),
     peers: Object.freeze(peers.map((p) => Object.freeze(p))),
+    ownPeers: Object.freeze(ownPeers),
     // Whether the shipped seeds are dialled. A developer chain has none.
     seeds: network !== 'regtest' && args['--no-seeds'] !== true && file.seeds !== false,
     solo,
@@ -226,11 +240,15 @@ export const USAGE = `Shear Sentinel: a full node of Shear's Quantum-Immune Ledg
 
   --network <testnet|mainnet|regtest>   the network (default: mainnet)
   --datadir <folder>                    where the chain is kept (default: your own data folder)
-  --config <file>                       a JSON file with: network, datadir, listen, peers, seeds,
+  --config <file>                       a JSON file with: network, datadir, listen, peers, ownPeers, seeds,
                                         walletListen, walletService, minerListen, minerService,
                                         solo, claimKey, verifier, regtestGenesis, genesis, genesisPayFile
   --listen <host:port>                  where other nodes reach this one
   --peer <host:port>                    a node to connect to (may be given more than once)
+  --own-peer <address>                  an address this node keeps a place for and reads at once:
+                                        the pool that mines on it (127.0.0.1 for a pool on this
+                                        machine; may be given more than once). Whoever can come
+                                        from that address is trusted as that peer
   --no-seeds                            do not dial the public seeds that ship with this program
   --wallet-listen <host:port>           where wallets reach this node (default: this machine only)
   --no-wallet-service                   serve no wallet

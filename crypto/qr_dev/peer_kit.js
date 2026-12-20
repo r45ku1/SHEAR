@@ -139,7 +139,7 @@ export async function closePeers() {
 // peers in the open goes at once, and a stem waits long for its embargo, unless `limits` say
 // otherwise. `log`: a list every node's events are added to, with the node's name. `time`: a
 // peerTime clock the peer layer reads, in place of the machine's.
-export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random, name = `n${open.length}`, log, host, ownMachineGroups = true, time } = {}) {
+export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random, name = `n${open.length}`, log, host, ownMachineGroups = true, time, ownPeers } = {}) {
   const calls = { n: 0 };
   const count = (verify) => (pub, proof) => {
     calls.n += 1;
@@ -160,6 +160,7 @@ export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random
     ownMachineGroups,
     ...(random ? { random } : {}),
     ...(host ? { host } : {}),
+    ...(ownPeers ? { ownPeers } : {}),
     ...(time ? { now: time.now, timers: time.timers } : {}),
     onEvent: (e) => {
       events.push(e);

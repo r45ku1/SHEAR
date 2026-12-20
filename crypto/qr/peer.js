@@ -304,6 +304,11 @@ function netGroup(addr, words) {
   return `${parts.join(':')}::/${16 * words}`;
 }
 
+// An address as it is compared: an IPv4 address that came over IPv6 is that IPv4 address.
+const plainAddr = (host) => {
+  const a = String(host ?? '').trim().toLowerCase();
+  return a.startsWith('::ffff:') && net.isIPv4(a.slice(7)) ? a.slice(7) : a;
+};
 const loopback = (host) => host === '::1' || /^127\./.test(host) || /^::ffff:127\./.test(host);
 
 
@@ -597,7 +602,7 @@ export class QPeers {
   // group. Only a node of the developer network may set it (owner ruling, C-892).
   constructor({
     node, host = '127.0.0.1', port = 0, now = () => Date.now(), random = () => randomInt(2 ** 32) / 2 ** 32,
-    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ...other
+    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ownPeers = [], ...other
   } = {}) {
     if (!node || typeof node.acceptBlock !== 'function' || Object.keys(other).length > 0) throw new Error('qr_peers');
     if (Object.keys(limits).some((k) => !Object.hasOwn(PEER, k) || typeof limits[k] !== 'number')) throw new Error('qr_peers');
@@ -608,6 +613,13 @@ export class QPeers {
     // (Peers of this machine as groups of their own: on the developer network only.)
     if (ownMachineGroups !== false && !(ownMachineGroups === true && node.ledger?.book?.equals(QR_REGTEST_BOOK))) throw new Error('qr_peers');
     this.ownMachineGroups = ownMachineGroups;
+    // The addresses this node's settings name as its own peers (a pool that dials its node
+    // has no peer port: the node knows it by where it comes from). One place is kept for each
+    // name (#place), and a connection in a kept place starts owing no check. A name is an
+    // address and nothing more: whoever can come from it is taken for the peer it names (on
+    // this machine: any program of the machine).
+    if (!Array.isArray(ownPeers) || ownPeers.some((a) => typeof a !== 'string' || net.isIP(a) === 0) || ownPeers.length > sized.maxPeers - sized.outboundReserve) throw new Error('qr_peers');
+    this.ownPeers = ownPeers.map(plainAddr);
     this.node = node;
     this.host = host;
     this.port = port;
@@ -676,7 +688,7 @@ export class QPeers {
   // this node's own or passed on, goes to it. What is in the open it is told as any peer.
   connect(host, port, { stem = true } = {}) {
     const key = `${host}:${port}`;
-    if (this.closed || this.peers.size >= this.limits.maxPeers || [...this.peers].some((p) => p.key === key)) return Promise.resolve(null);
+    if (this.closed || this.peers.size >= this.limits.maxPeers - this.#keptFree() || [...this.peers].some((p) => p.key === key)) return Promise.resolve(null);
     return new Promise((done) => {
       const peer = this.#attach(net.connect(port, host), true, host, port);
       peer.noStem = stem !== true;
@@ -721,16 +733,20 @@ export class QPeers {
   }
 
   #attach(socket, outbound, host, port) {
+    // Where a peer that comes is put: in a place kept for it, among the others, or nowhere.
+    const place = this.closed ? { refusal: 'closed', own: false } : outbound ? { refusal: null, own: false } : this.#place(host);
+    const owed = place.own ? 0 : this.#checkCost();
     const peer = {
+      own: place.own,
       // A mark for this connection alone, sent in its greeting: by the mark of a dial of its
       // own a node knows a connection to itself. Nothing in a greeting lasts beyond the
       // connection (C-852: a node has no identity).
       nonce: randomBytes(8),
       socket, outbound, host, port, key: outbound ? `${host}:${port}` : null, hello: null, tip: { id: null, height: 0, work: 0n },
-      known: new Remembered(this.limits.knownMax), stuck: null, pace: { bytes: 0, ms: 0 }, pingOut: false, cancelled: false, piece: false, controlQueued: 0, headersWait: null, stemsWait: new Set(), serve: this.serveRoom.holder(), part: this.joinRoom.holder(), queue: [], relayQueued: 0, relaying: false, relayMissed: false, join: this.joinRoom.holder(), tokens: { msgs: this.limits.msgBurst, bytes: this.limits.byteBurst, stems: this.limits.stemBurst, at: this.now() }, checkTime: { ms: -this.#checkCost(), at: this.now(), owes: true }, headTime: { ms: -Math.min(this.limits.headCheckBurstMs, this.#checkCost()), at: this.now() }, later: [], laterBytes: 0, laterTimer: null, asked: null, chunks: null, pending: null, waiting: null, behind: null, heard: this.now(), pinged: null, gone: false,
+      known: new Remembered(this.limits.knownMax), stuck: null, pace: { bytes: 0, ms: 0 }, pingOut: false, cancelled: false, piece: false, controlQueued: 0, headersWait: null, stemsWait: new Set(), serve: this.serveRoom.holder(), part: this.joinRoom.holder(), queue: [], relayQueued: 0, relaying: false, relayMissed: false, join: this.joinRoom.holder(), tokens: { msgs: this.limits.msgBurst, bytes: this.limits.byteBurst, stems: this.limits.stemBurst, at: this.now() }, checkTime: { ms: -owed, at: this.now(), owes: !place.own }, headTime: { ms: -Math.min(this.limits.headCheckBurstMs, owed), at: this.now() }, later: [], laterBytes: 0, laterTimer: null, asked: null, chunks: null, pending: null, waiting: null, behind: null, heard: this.now(), pinged: null, gone: false,
     };
-    const refusal = this.closed ? 'closed' : outbound ? null : this.#noPlace(host);
-    if (refusal !== null || this.peers.size >= this.limits.maxPeers) {
+    const refusal = place.refusal;
+    if (refusal !== null || this.peers.size >= this.limits.maxPeers - (place.own ? 0 : this.#keptFree())) {
       if (refusal !== null && refusal !== 'closed') this.onEvent({ type: 'refused', reason: refusal });
       socket.on('error', () => {});
       socket.destroy();
@@ -779,13 +795,40 @@ export class QPeers {
   // kept for this node's own dials are shared so that no one address group takes them all,
   // and a socket costs its holder nothing until it has greeted: one address may hold only a
   // few such, and where every place is taken the oldest of them makes room for the newcomer.
+  // A place is kept for each address the node's settings name as its own peer (ownPeers):
+  // a peer from such an address takes one while one is free, or held by a socket of that
+  // kind that has not greeted (the oldest goes), and is then no part of the count below, so
+  // no other address, however many come from it, takes the place of the node's own peer.
+  // With the kept places taken by peers that greeted, one more from a named address is a
+  // peer like any other. Nothing is timed and no address is held off: a place is free the
+  // moment its holder goes.
+  #place(host) {
+    const kept = [...this.peers].filter((p) => p.own);
+    if (this.ownPeers.includes(plainAddr(host))) {
+      if (kept.length < this.ownPeers.length) return { refusal: null, own: true };
+      const quiet = kept.find((p) => !p.hello);
+      if (quiet !== undefined) {
+        this.#drop(quiet, 'room');
+        return { refusal: null, own: true };
+      }
+    }
+    return { refusal: this.#noPlace(host), own: false };
+  }
+
+  // The kept places no one holds: the node's dials and the peers that come leave them free.
+  #keptFree() {
+    let held = 0;
+    for (const p of this.peers) if (p.own) held += 1;
+    return this.ownPeers.length - held;
+  }
+
   #noPlace(host) {
-    const came = [...this.peers].filter((p) => !p.outbound);
+    const came = [...this.peers].filter((p) => !p.outbound && !p.own);
     const group = peerNetGroup(host);
     if (came.filter((p) => peerNetGroup(p.host) === group).length >= this.limits.inboundPerGroup) return 'group';
     const quiet = came.filter((p) => !p.hello);
     if (quiet.filter((p) => p.host === host).length >= this.limits.unopenedPerHost) return 'unopened';
-    if (came.length < this.limits.maxPeers - this.limits.outboundReserve) return null;
+    if (came.length < this.limits.maxPeers - this.limits.outboundReserve - this.ownPeers.length) return null;
     if (quiet.length === 0) return 'full';
     this.#drop(quiet[0], 'room');
     return null;

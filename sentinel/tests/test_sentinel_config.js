@@ -206,3 +206,17 @@ test('the default listen port of each public network is the port its seeds are d
   const ports = Object.values(NETWORKS).flatMap((n) => [n.port, n.walletPort, n.minerPort]);
   assert.equal(new Set(ports).size, ports.length, 'no two listeners share a default port');
 });
+
+test('own peers are addresses the node keeps a place for: none by default, named on the command line or in the file', () => {
+  assert.deepEqual(sentinelConfig([], at).ownPeers, []);
+  assert.deepEqual(sentinelConfig(['--own-peer', '127.0.0.1', '--own-peer', '::1', '--own-peer', '127.0.0.1'], at).ownPeers, ['127.0.0.1', '::1']);
+  const file = { ...at, readFile: () => '{"ownPeers":["10.0.0.7"]}' };
+  assert.deepEqual(sentinelConfig(['--config', 'node.json'], file).ownPeers, ['10.0.0.7']);
+  assert.deepEqual(sentinelConfig(['--config', 'node.json', '--own-peer', '127.0.0.1'], file).ownPeers, ['127.0.0.1']);
+  for (const bad of ['pool.example', '127.0.0.1:30303', '', '0.0.0.0', '::']) {
+    assert.throws(() => sentinelConfig(['--own-peer', bad], at), /own-peer/, bad);
+  }
+  assert.throws(() => sentinelConfig(['--config', 'node.json'], { ...at, readFile: () => '{"ownPeers":"127.0.0.1"}' }), /ownPeers/);
+  assert.throws(() => sentinelConfig(Array(9).fill(0).flatMap((_, i) => ['--own-peer', `10.0.0.${i + 1}`]), at), /own-peer: more than 8/);
+  assert.match(USAGE, /--own-peer <address>/);
+});

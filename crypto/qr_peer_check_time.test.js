@@ -26,14 +26,14 @@ function strangerShare(clock) {
 // A node whose clock the test alone moves: by `x.step` ms for each hash, and by hand
 // (`x.t`). 400 ms of each second for checks and 800 ms at once in all; half is kept for the
 // peers the node dialled.
-async function timed(clock, name, more = {}) {
+async function timed(clock, name, more = {}, extra = {}) {
   const x = { t: Date.now(), hashes: 0, step: 100 };
   const hash = (header) => {
     x.t += x.step;
     x.hashes += 1;
     return devShareHash(header);
   };
-  const made = await peerNode(clock, { name, random: relays, node: { shareHash: hash }, limits: { checkMsPerSec: 400, checkOutboundMsPerSec: 200, checkBurstMs: 800, ...more } });
+  const made = await peerNode(clock, { name, random: relays, node: { shareHash: hash }, limits: { checkMsPerSec: 400, checkOutboundMsPerSec: 200, checkBurstMs: 800, ...more }, ...extra });
   made.peers.now = () => x.t;
   return Object.assign(made, { time: x });
 }
@@ -167,7 +167,8 @@ test('a peer that sends junk, is hung up on and comes again, over and over, buys
 test('a share in the open is read from its sender\'s own part of the time, and the debt a new connection starts with is the dearest check of late, not of all time', async () => {
   const clock = newClock();
   // (These nodes keep nothing they did not read: the time alone is looked at here.)
-  const h = await timed(clock, 'h', { unreadKeep: 0 });
+  // (One address is this node's own peer by its settings: 127.0.9.9.)
+  const h = await timed(clock, 'h', { unreadKeep: 0 }, { ownPeers: ['127.0.9.9'] });
   const { time } = h;
   await rogue(h, { listen: true });
   const a = await rogue(h, { from: '127.0.1.1' });
@@ -213,6 +214,13 @@ test('a share in the open is read from its sender\'s own part of the time, and t
   const owing = () => !h.peers.paidUp(`127.0.3.1:${c.port}`);
   // (The node says whether a connection has made that up: to those who watch it.)
   assert.deepEqual([owing(), h.peers.paidUp('no such peer')], [true, false]);
+  // A peer the node's settings name as its own, coming at the same moment, owes nothing: it
+  // holds a place kept for it, and is read from its own part at once (the pool at its
+  // Sentinel: a stranger's debt would hold its shares back each time it came again).
+  const mine = await rogue(h, { from: '127.0.9.9' });
+  assert.equal(h.peers.paidUp(`127.0.9.9:${mine.port}`), true);
+  mine.socket.destroy();
+  await settled(() => h.peers.list().length === 4, 'the own peer has gone');
   time.t += 3000;
   await drain();
   assert.equal(owing(), true);

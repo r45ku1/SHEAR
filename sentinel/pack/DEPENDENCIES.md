@@ -49,6 +49,13 @@ the public seeds in `config/public_hosts.json`, the only place their addresses a
 and the peers named with `--peer`. `--no-seeds` goes without the seeds. A developer chain
 has no seeds.
 
+`--own-peer <address>` names an address as the node's own peer: a pool that mines on this
+node dials it and has no peer port, so the node knows it only by where it comes from. The
+node keeps one place for each such name, which no other address can fill, and reads that
+peer at once. No address is ever held off or timed out by this. The name is an address and
+nothing more: whoever can come from it is trusted as that peer, and `127.0.0.1` means every
+program on this machine. None is named unless the operator names one.
+
 ## Data folder
 
 `--datadir <folder>`, or the user's own data folder when none is named (the service passes
