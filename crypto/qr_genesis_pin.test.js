@@ -52,7 +52,7 @@ function pay() {
   return encodePayCode({ addr, d, xPublic: to.xPublic, hqcPublic: to.hqcPublic });
 }
 
-test('the testnet pin is the public cut, mainnet has none, and no other network is pinned', () => {
+test('the testnet pin is the public cut, mainnet has a pin of its own, and no other network is pinned', () => {
   const pin = pinnedGenesis('testnet');
   assert.equal(pin.name, 'shear-testnet-q1');
   assert.equal(pin.id.toString('hex'), CUT_ID);
@@ -61,7 +61,12 @@ test('the testnet pin is the public cut, mainnet has none, and no other network 
   assert.equal(pin.bits, QR_NETWORKS.testnet.genesisBits);
   assert.equal(pin.book.toString('hex'), CUT_BOOK);
   assert.ok(pin.book.equals(bookId('shear-testnet-q1', pin.id)));
-  assert.equal(pinnedGenesis('mainnet'), null);
+  // Mainnet is pinned too, as another chain (its pin in full: qr_mainnet_genesis.test.js).
+  const main = pinnedGenesis('mainnet');
+  assert.notEqual(main, null);
+  assert.equal(main.name, 'shear-mainnet-q1');
+  assert.ok(!main.id.equals(pin.id));
+  assert.ok(!main.book.equals(pin.book));
   assert.throws(() => pinnedGenesis('regtest'), /qr_network/);
   assert.throws(() => pinnedGenesis('devnet'), /qr_network/);
   // Each call gives its own bytes: a caller that writes into them changes no pin.

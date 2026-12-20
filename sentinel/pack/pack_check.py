@@ -16,10 +16,12 @@ kit, crypto/qr_dev/, tests).
 
 Run (Linux, without --contents-only): every ELF file and .node needs only glibc and the C++
 runtime (readelf -d, or objdump -p); runtime/PIN is what runtime/node -v prints; then, with
-`env -i PATH=/usr/bin:/bin HOME=<empty folder>`: --version, --help (the testnet corner label
-first), a mainnet start that stops with exit 2 ("not open yet"), then a testnet start with no
-genesis option (no seeds, loopback ports) and a regtest start: each says "node up:" with its
-network's name within 120 s, stops on SIGTERM with exit 0 and leaves no process.
+`env -i PATH=/usr/bin:/bin HOME=<empty folder>`: --version, --help (the program's own first
+line: mainnet, the default network, has no corner label; the testnet label comes first only
+with --network testnet), then a start with no network named, which is a mainnet start on the
+pinned genesis, a testnet start and a regtest start (no seeds, loopback ports): each says
+"node up:" with its network's name within 120 s, stops on SIGTERM with exit 0 and leaves no
+process.
 
 One PASS or FAIL line per check; exit 1 on any FAIL. The folder is removed unless --keep.
 """
@@ -47,6 +49,9 @@ MINER_ENTRY = "sheark-miner/quill/main.js"
 ENTRIES = (ENTRY, MINER_ENTRY)
 MINER_PACKAGE = "sheark-miner/quill/package.json"
 TESTNET_LABEL = "Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)"
+# The first line of --help when no network is named: mainnet, the default, has no corner label.
+SENTINEL_HELP_FIRST = "Shear Sentinel: a full node of Shear's Quantum-Immune Ledger Locks."
+MINER_HELP_FIRST = "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node."
 COMMON = (
     "runtime/PIN",
     "sentinel/package.json",
@@ -413,11 +418,15 @@ def check_run(root: str, work: str, report: Report) -> None:
     r = run(env + [launcher, "--help"], root)
     first = r.stdout.split("\n", 1)[0]
     text = r.stdout + r.stderr
-    ok = r.returncode == 0 and first == TESTNET_LABEL and "v12" not in text and "QUILL" not in text
+    ok = r.returncode == 0 and first == SENTINEL_HELP_FIRST and "default: mainnet" in text and "Testnet" not in text and "v12" not in text and "QUILL" not in text
     report.check("help", ok, f"exit {r.returncode}, first line {first!r}" + ("" if "v12" not in text and "QUILL" not in text else ", names v12 or QUILL"))
 
-    # ShearK-Miner, the pack's second program: it loads, says its version and the testnet label,
-    # and refuses a start with no claim key (it mines nothing here).
+    r = run(env + [launcher, "--help", "--network", "testnet"], root)
+    first = r.stdout.split("\n", 1)[0]
+    report.check("help-testnet-label", r.returncode == 0 and first == TESTNET_LABEL, f"exit {r.returncode}, first line {first!r}")
+
+    # ShearK-Miner, the pack's second program: it loads, says its version and its help (mainnet
+    # is its default network too), and refuses a start with no claim key (it mines nothing here).
     miner = "./shear-k"
     with open(os.path.join(root, MINER_PACKAGE), encoding="utf-8") as fh:
         miner_version = json.load(fh)["version"]
@@ -426,21 +435,24 @@ def check_run(root: str, work: str, report: Report) -> None:
     r = run(env + [miner, "--help"], root)
     first = r.stdout.split("\n", 1)[0]
     text = r.stdout + r.stderr
-    ok = r.returncode == 0 and first == TESTNET_LABEL and "v12" not in text and "QUILL" not in text
+    ok = r.returncode == 0 and first == MINER_HELP_FIRST and "default: mainnet" in text and "Testnet" not in text and "v12" not in text and "QUILL" not in text
     report.check("miner-help", ok, f"exit {r.returncode}, first line {first!r}" + ("" if "v12" not in text and "QUILL" not in text else ", names v12 or QUILL"))
     r = run(env + [miner], root)
     report.check("miner-needs-claim-key", r.returncode == 2 and "--claim-key is needed" in r.stderr, f"exit {r.returncode}, {(r.stdout + r.stderr).strip()[:300]!r}")
 
-    r = run(env + [launcher, "--network", "mainnet", "--datadir", os.path.join(work, "d")], root)
-    report.check("mainnet-not-open", r.returncode == 2 and "not open yet" in r.stdout + r.stderr, f"exit {r.returncode}, {(r.stdout + r.stderr).strip()[:300]!r}")
-
-    # The public testnet, on the genesis the pack carries: no genesis option, its own data folder
-    # under the empty home. No seed is dialled and every port is this machine's own and free, so
-    # the check joins no network and meets no node that is already running here.
-    check_start(root, work, env, report, "testnet", "node up: shear-testnet-q1, height 0, ",
+    # Mainnet, on the genesis the pack carries: no network and no genesis option, its own data
+    # folder under the empty home. No seed is dialled and every port is this machine's own and
+    # free, so the check joins no network and meets no node that is already running here.
+    check_start(root, work, env, report, "mainnet", "node up: shear-mainnet-q1, height 0, ",
                 [launcher, "--no-seeds", "--listen", "127.0.0.1:0", "--wallet-listen", "127.0.0.1:0", "--miner-listen", "127.0.0.1:0"])
     left = sorted(os.listdir(default_datadir(home))) if os.path.isdir(default_datadir(home)) else []
-    report.check("testnet-datadir", left == ["shear-testnet-q1"], f"the data folder under the home holds {left}")
+    report.check("mainnet-datadir", left == ["shear-mainnet-q1"], f"the data folder under the home holds {left}")
+
+    # The public testnet, kept beside it: named, on its own pinned genesis, in the same way.
+    check_start(root, work, env, report, "testnet", "node up: shear-testnet-q1, height 0, ",
+                [launcher, "--network", "testnet", "--no-seeds", "--listen", "127.0.0.1:0", "--wallet-listen", "127.0.0.1:0", "--miner-listen", "127.0.0.1:0"])
+    left = sorted(os.listdir(default_datadir(home))) if os.path.isdir(default_datadir(home)) else []
+    report.check("testnet-datadir", left == ["shear-mainnet-q1", "shear-testnet-q1"], f"the data folder under the home holds {left}")
 
     genesis = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 4 * 3600))
     check_start(root, work, env, report, "regtest", "node up: shear-regtest-q1, ",

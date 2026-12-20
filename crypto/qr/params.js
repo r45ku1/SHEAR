@@ -115,25 +115,34 @@ export function genesisTimeMs(network) {
 // wallet pins (wallet/lib/qr/qr_networks.dart; crypto/vectors/qr_networks.json holds the two
 // to one value). The start-payment code is not here, and a node does not need it: the id is
 // the header of the time, the day-0 bits and the note (block.js genesisHeaderOf), and a node
-// checks that it is. Mainnet has no genesis yet.
+// checks that it is.
+//
+// Mainnet's genesis, pinned (Owner ruling D1, 20 Dec 2026): 2026-12-21T00:00:00Z at the day-0
+// bits. Mainnet opens with no allocation (block.js), so its ledger opens empty and its pin has
+// no opening note: the id is the header of the time and the bits alone.
 const GENESIS_PIN = Object.freeze({
   testnet: Object.freeze({
     id: 'f39e539f915c74e6949a7aa16730d373c4781bc823ebc2863c027015356a1eec01d2645b5d108d555b6a261b2eafeabb',
     timeMs: 1797726300000n,
     note: 'd64c7c80545f8dcc95c8d32246d3e73f5e0702bfa22ea36e2e5ada0647fb7ccf777ebeb89c5308a58ed5fc28d2a99d9d',
   }),
-  mainnet: null,
+  mainnet: Object.freeze({
+    id: 'cd81cb4d46e7d662d032de67d477fcd47c639080c9a5c84c94256e977918983f1393ff8e4eb3fefe4ab00b1084a8d6ab',
+    timeMs: 1797811200000n,
+    note: null,
+  }),
 });
 
 // The pinned genesis of a public network ('testnet' or 'mainnet'), or null while it has none:
-// { name, id, bits, timeMs, note, book }. The bytes are the caller's own.
+// { name, id, bits, timeMs, note, book }; note is null for a network that opens with an empty
+// ledger. The bytes are the caller's own.
 export function pinnedGenesis(network) {
   if (typeof network !== 'string' || !Object.hasOwn(GENESIS_PIN, network)) throw new Error('qr_network');
   const pin = GENESIS_PIN[network];
   if (pin === null) return null;
   const { name, genesisBits } = QR_NETWORKS[network];
   const id = Buffer.from(pin.id, 'hex');
-  return { name, id, bits: genesisBits, timeMs: pin.timeMs, note: Buffer.from(pin.note, 'hex'), book: bookId(name, id) };
+  return { name, id, bits: genesisBits, timeMs: pin.timeMs, note: pin.note === null ? null : Buffer.from(pin.note, 'hex'), book: bookId(name, id) };
 }
 
 // The developer network (regtest) of the quantum-resistant rules. It has no genesis header of

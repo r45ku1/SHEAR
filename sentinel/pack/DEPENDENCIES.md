@@ -24,20 +24,20 @@ Windows nothing from the MinGW runtime ships: every binary links it statically.
 
 | Listener | When it opens | Default address | Default port |
 | --- | --- | --- | --- |
-| Peer link (testnet) | every start on the testnet | `0.0.0.0` | 30303 |
-| Peer link (mainnet) | every start on the mainnet | `0.0.0.0` | 30503 |
+| Peer link (mainnet) | every start on the mainnet | `0.0.0.0` | 30303 |
+| Peer link (testnet) | every start on the testnet | `0.0.0.0` | 2690 |
 | Peer link (regtest) | every start on a developer chain | `127.0.0.1` | 30603 |
-| Wallet service (testnet) | every start, unless `--no-wallet-service` | `127.0.0.1` | 30404 |
-| Wallet service (mainnet) | every start, unless `--no-wallet-service` | `127.0.0.1` | 30504 |
+| Wallet service (mainnet) | every start, unless `--no-wallet-service` | `127.0.0.1` | 44044 |
+| Wallet service (testnet) | every start, unless `--no-wallet-service` | `127.0.0.1` | 2974 |
 | Wallet service (regtest) | every start, unless `--no-wallet-service` | `127.0.0.1` | 30604 |
-| Miner service (testnet) | every start, unless `--no-miner-service` | `127.0.0.1` | 30405 |
 | Miner service (mainnet) | every start, unless `--no-miner-service` | `127.0.0.1` | 30505 |
+| Miner service (testnet) | every start, unless `--no-miner-service` | `127.0.0.1` | 30405 |
 | Miner service (regtest) | every start, unless `--no-miner-service` | `127.0.0.1` | 30605 |
 
 Those are the only listeners. `--listen <host:port>` moves the peer link. The wallet service
 is where wallets read the chain from this node, over the same encrypted link, in fixed ranges
 of 16 blocks; it serves wallets on this machine only, unless its operator opens it to others
-with `--wallet-listen 0.0.0.0:30404` (the public seed hosts do). The miner service is where a
+with `--wallet-listen 0.0.0.0:44044` (the public seed hosts do). The miner service is where a
 miner program (`shear-k`) mines on this node, over the same encrypted link: it logs in by a
 worker name only and sends back nonces; `--miner-listen` opens it to the miner's other
 machines. `shear-k` listens on nothing: it dials the node's miner port and nothing else. There

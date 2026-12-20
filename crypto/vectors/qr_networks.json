@@ -10,7 +10,7 @@
  "testnet": {
   "name": "shear-testnet-q1",
   "genesisBits": 1114112,
-  "walletPort": 30404,
+  "walletPort": 2974,
   "genesisId": "f39e539f915c74e6949a7aa16730d373c4781bc823ebc2863c027015356a1eec01d2645b5d108d555b6a261b2eafeabb",
   "genesisTimeMs": "1797726300000",
   "genesisNote": "d64c7c80545f8dcc95c8d32246d3e73f5e0702bfa22ea36e2e5ada0647fb7ccf777ebeb89c5308a58ed5fc28d2a99d9d",
@@ -19,7 +19,10 @@
  "mainnet": {
   "name": "shear-mainnet-q1",
   "genesisBits": 1114112,
-  "walletPort": 30504
+  "walletPort": 44044,
+  "genesisId": "cd81cb4d46e7d662d032de67d477fcd47c639080c9a5c84c94256e977918983f1393ff8e4eb3fefe4ab00b1084a8d6ab",
+  "genesisTimeMs": "1797811200000",
+  "book": "7b6920d26dc1ca72e6f45b0ee8ca118adfb4cb772625731934a641d6d10228626617e99c5e3dd75a1fcb79b574f33398"
  },
  "books": [
   {

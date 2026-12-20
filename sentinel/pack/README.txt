@@ -8,10 +8,10 @@ Start
   Linux:    ./shear-sentinel
   Windows:  shear-sentinel.cmd (or a double-click on it)
 
-  With no option the node joins the public testnet: it needs no setup. It keeps the chain in
+  With no option the node joins mainnet (shear-mainnet-q1): it needs no setup. It keeps the chain in
   your own data folder, dials the public seeds, and says what it is doing in its window: a
   "node up:" line, then its height and its peers once a minute. Stop it with Ctrl+C.
-  --help lists the options. Mainnet is not open yet: a start on it says so and stops.
+  --help lists the options. --network testnet joins the public testnet (shear-testnet-q1).
   A developer chain of your own (regtest) starts like this:
 
     ./shear-sentinel --network regtest --regtest-genesis 2026-12-20T00:00:00Z --datadir ./regtest
@@ -19,12 +19,12 @@ Start
   Every node of one developer chain uses the same --regtest-genesis time.
 
 What it does on the network
-  It listens for other nodes on one port (testnet 30303, mainnet 30503; a regtest node
+  It listens for other nodes on one port (mainnet 30303, testnet 2690; a regtest node
   listens on this machine only, port 30603). --listen changes it. Wallets on this machine
-  read the chain from it on a second port (testnet 30404, mainnet 30504, regtest 30604).
-  To serve wallets on other machines too, give --wallet-listen 0.0.0.0:30404; to serve
+  read the chain from it on a second port (mainnet 44044, testnet 2974, regtest 30604).
+  To serve wallets on other machines too, give --wallet-listen 0.0.0.0:44044; to serve
   none, --no-wallet-service. A miner program (ShearK-Miner, below) mines on it on a third
-  port, on this machine only (testnet 30405, mainnet 30505, regtest 30605); --miner-listen
+  port, on this machine only (mainnet 30505, testnet 30405, regtest 30605); --miner-listen
   moves it, --no-miner-service turns it off. It has no RPC, no stratum and no other socket. It dials the public seeds in config/public_hosts.json;
   --no-seeds goes without them, --peer names a node to connect to. It sends nothing but
   the peer link: no reports, no update checks.
@@ -41,7 +41,8 @@ Mining with ShearK-Miner
 
     ./shear-k --claim-key shc1...        (Windows: shear-k.cmd ...)
 
-  That mines on the public testnet; add --network regtest for a developer chain.
+  That mines on mainnet; add --network testnet for the public testnet, or --network regtest for
+  a developer chain.
 
   --node host:port mines on a node on another machine of yours (start that node with
   --miner-listen). --worker names this machine; it is never an address. The miner keeps the

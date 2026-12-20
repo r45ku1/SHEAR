@@ -20,7 +20,7 @@ export const USAGE = `ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks o
 
   --claim-key <shc1...>                 your wallet's mining tag (shc1, 87 characters): what you
                                         mine is claimed by that wallet, and by nobody else
-  --network <testnet|mainnet|regtest>   the network (default: testnet)
+  --network <testnet|mainnet|regtest>   the network (default: mainnet)
   --node <host:port>                    the node's miner port (default: this machine's node)
   --pool <host:port>                    mine on a pool's miner port instead of a node. The pool
                                         is given your worker name and nothing else of you

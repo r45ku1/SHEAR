@@ -122,7 +122,7 @@
   </style>
 </head>
 <body>
-  <p>Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)</p>
+  <p id="testnet-banner" hidden>Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)</p>
   <header class="top-banner">
     <div class="banner-brand">
       <img id="shear-wordmark" class="banner-wordmark theme-img-light" alt="Shear"
@@ -155,9 +155,9 @@
   <div class="wrap">
     <section class="panel-card">
       <h1>Shear explorer</h1>
-      <p class="she-private"><span class="she-private-lockup">Shear testnet</span></p>
+      <p class="she-private"><span class="she-private-lockup">Shear</span></p>
       <p>Continuity-settled PoW. Wallet pin Continuum 0.72. Confirmed blocks only. Height, time, status, type — no dest, no amount. A send uses a live ADMITv3 proof. While this book has fewer than 10,000 notes the membership set is thin. Your own payments are in Continuum Shearview, read from a node (Connect Bare or local).</p>
-      <p class="pulse" id="live-pulse">live · testnet</p>
+      <p class="pulse" id="live-pulse">live</p>
     </section>
     <div class="grid" id="net-grid">
       <article class="panel-card"><div class="label">Height</div><div class="value" id="ex-height">0</div></article>
@@ -554,13 +554,37 @@
         setText('ex-reserve-minted', supplyPaint(fmtShe(Number(minted) / 100000000000) + ' SHE', mintedWord));
       }
     }
+    // Mainnet is the default: the testnet labels are served hidden and shown only when the
+    // pool's stats name shear-testnet-q1. The pill matches the one the shared chrome draws.
+    function applyNetwork(name) {
+      const testnet = name === 'shear-testnet-q1';
+      ['testnet-banner', 'testnet-word'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.hidden = !testnet;
+      });
+      const lockup = document.querySelector('.she-private-lockup');
+      if (lockup) lockup.textContent = testnet ? 'Shear testnet' : 'Shear';
+      const pulse = document.getElementById('live-pulse');
+      if (pulse && /^live( · testnet)?$/.test(pulse.textContent)) pulse.textContent = testnet ? 'live · testnet' : 'live';
+      const tools = document.querySelector('#shear-chrome-root .banner-tools');
+      const pill = document.querySelector('#shear-chrome-root .shear-chrome-pill');
+      if (testnet && tools && !pill) {
+        const span = document.createElement('span');
+        span.className = 'shear-chrome-pill';
+        span.textContent = 'Testnet';
+        tools.insertBefore(span, tools.firstChild);
+      } else if (!testnet && pill) {
+        pill.remove();
+      }
+    }
     async function loadRecent() {
       const stats = await fetchJson('/stats');
       const pulse = document.getElementById('live-pulse');
       if (pulse) {
         pulse.classList.remove('stale');
-        pulse.textContent = 'live · ' + (stats.magic || stats.network || 'shear-testnet-q1') + ' · height ' + (stats.height ?? 0);
+        pulse.textContent = 'live · ' + (stats.magic || stats.network || 'shear-mainnet-q1') + ' · height ' + (stats.height ?? 0);
       }
+      applyNetwork(stats.magic || stats.network || 'shear-mainnet-q1');
       tipHeight = Number(stats.height) || 0;
       spendableNeed = Number(stats.spendableConfirmations)
         || Number(stats.policy && stats.policy.consensus_min)

@@ -26,7 +26,12 @@ test('the miner mines on this machine\'s node by default, under the claim key, a
     assert.equal(c.worker, DEFAULT_WORKER);
     assert.equal(c.shares, resolve(join('/home/tester/.local/share/shear', net.book, SHARES_FILE)));
   }
-  assert.equal(cfg(['--claim-key', tag]).network, 'testnet');
+  // With no network named, it mines on mainnet, on this machine's mainnet node.
+  const main = cfg(['--claim-key', tag]);
+  assert.equal(main.network, 'mainnet');
+  assert.equal(main.book, 'shear-mainnet-q1');
+  assert.deepEqual(main.node, { host: '127.0.0.1', port: 30505 });
+  assert.equal(main.shares, resolve(join('/home/tester/.local/share/shear', 'shear-mainnet-q1', SHARES_FILE)));
   const c = cfg([`--claim-key=${tag}`, '--node', '10.0.0.5:31405', '--worker', 'rig-7_b', '--shares', '/data/s.jsonl']);
   assert.deepEqual(c.node, { host: '10.0.0.5', port: 31405 });
   assert.equal(c.worker, 'rig-7_b');
@@ -49,23 +54,27 @@ test('no claim key, a mistyped one, an address or key for a worker name, or an o
   refused(['--claim-key', '--worker', 'a'], /needs a value/);
 });
 
-test('the book of a network: the pinned testnet, the developer chain, and none for mainnet', () => {
+test('the book of a network: the pinned testnet, the pinned mainnet, and the developer chain', () => {
   assert.ok(minerBook('testnet').equals(pinnedGenesis('testnet').book));
   assert.ok(minerBook('testnet').equals(bookId('shear-testnet-q1', pinnedGenesis('testnet').id)));
+  assert.ok(minerBook('mainnet').equals(pinnedGenesis('mainnet').book));
+  assert.ok(minerBook('mainnet').equals(bookId('shear-mainnet-q1', pinnedGenesis('mainnet').id)));
+  assert.ok(!minerBook('mainnet').equals(minerBook('testnet')));
   assert.ok(minerBook('regtest').equals(QR_REGTEST_BOOK));
-  assert.equal(minerBook('mainnet'), null);
   assert.throws(() => minerBook('devnet'), /qr_network/);
 });
 
-test('the command refuses the settings, and a public network until it opens, with 2', () => {
+// No case here starts a miner with a claim key: it would dial this machine's node.
+test('the command refuses settings it cannot take with 2, and its help names mainnet as the default', () => {
   const run = (args) => spawnSync(process.execPath, [MAIN, ...args], { encoding: 'utf8', timeout: 60_000 });
   const none = run([]);
   assert.equal(none.status, 2, none.stderr);
   assert.match(none.stderr, /--claim-key is needed/);
-  const mainnet = run(['--claim-key', tag, '--network', 'mainnet']);
-  assert.equal(mainnet.status, 2, mainnet.stderr);
-  assert.match(mainnet.stderr, /the shear-mainnet-q1 network is not open yet/);
   const help = run(['--help']);
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /Shear's Quantum-Immune Ledger Locks/);
+  // Mainnet, the default network, has no corner label: the help starts with the usage.
+  assert.equal(help.stdout.split('\n')[0], "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node.");
+  assert.doesNotMatch(help.stdout, /Public Testnet/);
+  assert.match(help.stdout, /default: mainnet/);
 });

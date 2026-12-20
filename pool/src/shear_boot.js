@@ -1,8 +1,9 @@
 // Start the Shear pool on a lock book. The developer book runs an in-process node from
 // crypto/qr. shear-testnet-q1 runs an in-process node on the genesis date and pay code it
 // is given, in memory, so it does not open a sentinel's chain folder; it must be given its
-// Sentinel node, and does not start without one. shear-mainnet-q1 has
-// no genesis yet, so it refuses to start. A share that arrives on the login socket is
+// Sentinel node, and does not start without one. shear-mainnet-q1 runs an in-process node on
+// mainnet's pinned genesis (an empty ledger: no pay code, and no genesis of its own), behind
+// its Sentinel node in the same way. A share that arrives on the login socket is
 // admitted by this pool's desk into that node. The desk and the node's clock come back
 // with it: a fee is opened on that same desk, and a later block can move time with the chain.
 //
@@ -19,10 +20,10 @@ import { QNode } from '../../crypto/qr/node.js';
 import { QPeers } from '../../crypto/qr/peer.js';
 import { MemoryStore } from '../../crypto/qr/store.js';
 import { decodePayCode } from '../../crypto/qr/pay_code.js';
-import { QR_NETWORKS, QR_REGTEST_NAME, withGenesis, genesisTimeMs } from '../../crypto/qr/params.js';
+import { QR_NETWORKS, QR_REGTEST_NAME, withGenesis, genesisTimeMs, pinnedGenesis } from '../../crypto/qr/params.js';
 import { genesisHeader, headerId, genesisBook, PROOF_PRUNE_DEPTH } from '../../crypto/qr/block.js';
 import { blockWork } from '../../crypto/qr/share_dag.js';
-import { RESERVE_TESTNET } from '../../crypto/qr/reserve.js';
+import { RESERVE_TESTNET, RESERVE_MAINNET } from '../../crypto/qr/reserve.js';
 import { biniusVerifiers } from '../../crypto/qr/binius.js';
 import { shearHashPow } from '../../crypto/qr/pow.js';
 import { setHashBackend } from '../../crypto/shear_hash.js';
@@ -145,6 +146,30 @@ export function openTestnet(date, pay, verifyDir) {
   return { node, clock: null };
 }
 
+// Mainnet: the pinned genesis the Sentinel opens (params.js), and no other. Its ledger opens
+// empty, so there is no pay code to give, and a start that names a genesis is refused.
+function openMainnet(date, pay, verifyDir) {
+  if (date !== null || pay !== null) refuseUnready();
+  const pin = pinnedGenesis('mainnet');
+  if (pin === null) refuseUnready();
+  setHashBackend('jit');
+  const verifier = openVerifier(verifyDir);
+  const node = new QNode({
+    name: pin.name,
+    book: pin.book,
+    genesis: { id: pin.id, bits: pin.bits, timeMs: pin.timeMs },
+    reserve: RESERVE_MAINNET,
+    verifiers: verifier.verifiers,
+    proofBytes: verifier.proofBytes,
+    proofWire: verifier.proofWire,
+    shareHash: shearHashPow,
+    now: () => BigInt(Date.now()),
+    store: new MemoryStore(),
+    minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits),
+  });
+  return { node, clock: null };
+}
+
 // clock: the developer book's node clock ({ ms }), for a test that moves time with a chain.
 // redialMs: how often a Sentinel node that is not connected is dialled again.
 // stats: { host, port }, where the read-only stats service listens (shear_http.js: this
@@ -173,7 +198,9 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, dir =
     ? (devClock === null ? devNode() : devNode({ clock: devClock }))
     : verdict.book === QR_NETWORKS.testnet.name
       ? openTestnet(genesis, genesisPay, verifyDir)
-      : null;
+      : verdict.book === QR_NETWORKS.mainnet.name
+        ? openMainnet(genesis, genesisPay, verifyDir)
+        : null;
   if (opened === null) refuseUnready();
   const { node, clock } = opened;
   // The link to the Sentinel node: the pool's node dials it, and has no peer port of its own.

@@ -1,5 +1,6 @@
 // Shear pool process. Refuses any book that is not a lock book, and exits 2 on that refusal.
-// shear-testnet-q1 also exits 2 until its genesis time, its pay-code file and its Sentinel
+// With no SHEAR_NETWORK it is the mainnet pool (shear-mainnet-q1), which opens mainnet's pinned
+// genesis and exits 2 until its Sentinel node is given. shear-testnet-q1 also exits 2 until its genesis time, its pay-code file and its Sentinel
 // node (SHEAR_SENTINEL=host:port, that node's peer port) are given.
 // SHEAR_STATS=127.0.0.1:<port> starts the read-only stats service (shear_http.js).
 // SHEAR_SEEDS=host:port,host:port names other public nodes the pool's node dials as peers.
@@ -15,6 +16,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startShearPool, POOL_SEEDS_MAX } from './shear_boot.js';
 import { poolHostOf } from './shear_http.js';
+import { QR_NETWORKS } from '../../crypto/qr/params.js';
+
+// The book of a pool that is started with no network named: mainnet (Owner ruling D4).
+export const DEFAULT_BOOK = QR_NETWORKS.mainnet.name;
 
 function feeRequest() {
   const raw = process.env.SHEAR_FEE_BPS;
@@ -143,7 +148,7 @@ function sentinelRequest() {
 }
 
 export async function startPoolProcess() {
-  const book = process.env.SHEAR_NETWORK || '';
+  const book = process.env.SHEAR_NETWORK || DEFAULT_BOOK;
   const port = Number(process.env.SHEAR_STRATUM || 0);
   const requested = feeRequest();
   const genesis = genesisRequest();

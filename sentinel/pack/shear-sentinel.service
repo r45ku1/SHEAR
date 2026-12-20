@@ -2,7 +2,7 @@
 # Installed, not enabled: the operator starts it. Restart=no: a node that stops stays stopped
 # until the operator looks at why and starts it again by hand.
 #
-# It listens on one port only, the peer link: 0.0.0.0:30303 on the testnet (pass --listen in
+# It listens on one port only, the peer link: 0.0.0.0:30303 on mainnet (pass --listen in
 # ExecStart for another address). No RPC, no stratum, no IPC socket. It sends nothing but the
 # peer link. See DEPENDENCIES.md beside the program for every listener and the data folder.
 #

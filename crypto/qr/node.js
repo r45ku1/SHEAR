@@ -11,7 +11,7 @@ import { bitsRuleOf } from './difficulty.js';
 import { QMempool } from './mempool.js';
 import { SharePool } from './share_pool.js';
 import { itemDigest, seatRoot, nextListFault, NEXT_DIGEST_BYTES } from './block.js';
-import { blockBody, blockTxs, decodeHeader, headerId, genesisHeader, genesisHeaderOf, genesisAllocation, genesisAllocRho, bodyAllowed, bodyRootFrom, tierRoots, TEMPLATE_KEYS, pruneProofs, proofsPrunable, PROOF_PRUNE_DEPTH } from './block.js';
+import { blockBody, blockTxs, decodeHeader, headerId, genesisHeader, genesisHeaderOf, genesisAllocation, genesisAllocRho, opensEmpty, bodyAllowed, bodyRootFrom, tierRoots, TEMPLATE_KEYS, pruneProofs, proofsPrunable, PROOF_PRUNE_DEPTH } from './block.js';
 import { MemoryStore } from './store.js';
 import { encodeState, decodeState } from './state_codec.js';
 import { supplyReplay, supplyHeader, replayHolds } from './supply.js';
@@ -244,6 +244,11 @@ export class QNode {
       if (genesisAllocRho(name) === 0n) throw new Error('qr_node');
       if (!Buffer.isBuffer(genesis.id) || !headerId(genesisHeaderOf({ timeMs: genesis.timeMs, bits: genesis.bits, note: pinnedNote })).equals(genesis.id)) throw new Error('qr_node_genesis');
       genesisNote = Buffer.from(pinnedNote);
+    } else if (opensEmpty(name)) {
+      // A network that opens with no allocation (mainnet): its genesis is the header of its
+      // time and bits over an empty ledger, and a node of it checks that it is.
+      if (typeof genesis?.timeMs !== 'bigint' || typeof genesis?.bits !== 'number') throw new Error('qr_node');
+      if (!Buffer.isBuffer(genesis.id) || !headerId(genesisHeaderOf({ timeMs: genesis.timeMs, bits: genesis.bits, note: null })).equals(genesis.id)) throw new Error('qr_node_genesis');
     }
     this.network = Object.freeze({
       name, book, genesis, reserve, verifiers: { verifySpend, verifyLock, verifyBatch, verifyClaim, verifyReserve }, proofBytes, proofWire, proofFromWire, shareHash, genesisPay,

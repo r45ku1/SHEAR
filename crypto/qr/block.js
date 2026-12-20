@@ -311,6 +311,11 @@ export function genesisAllocRho(name) {
   return GENESIS_ALLOC_SHE[name] * RHO_PER_SHE;
 }
 
+// A network that is ruled to open with no allocation: its genesis is that of an empty ledger.
+export function opensEmpty(name) {
+  return typeof name === 'string' && Object.hasOwn(GENESIS_ALLOC_SHE, name) && GENESIS_ALLOC_SHE[name] === 0n;
+}
+
 export function genesisAllocation(network) {
   const text = network?.genesisPay;
   if (text == null) return null;

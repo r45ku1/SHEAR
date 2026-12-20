@@ -193,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
             "Sample launchers in this zip: example.bat and example.sh.\n"
             "Windows: edit example.bat, then double-click it.\n"
             "From the repository root: SHEAR_NETWORK=shear-regtest-q1 SHEAR_STRATUM=3333 node pool/src/main.js\n"
-            "Books: shear-testnet-q1, shear-mainnet-q1, and shear-regtest-q1. Only shear-regtest-q1 starts.\n"
+            "Books: shear-testnet-q1, shear-mainnet-q1, and shear-regtest-q1. All three start; shear-mainnet-q1 is the default.\n"
             "Do not pass --tls-pin. There is no --tls-insecure.\n"
             "Licences: LICENSE, THIRD_PARTY_NOTICES.txt, LICENSES/, and NOTICES-BUNDLED.txt.\n"
             "Exact OpenSSL version: RUNTIME-VERSIONS.txt.\n"

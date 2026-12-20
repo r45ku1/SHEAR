@@ -19,7 +19,8 @@ import { gzipSync } from 'node:zlib';
 
 import { collect, CollectRefused, ENTRY, MINER_ENTRY } from '../pack/collect.mjs';
 import { verifierPlaces, seedFilePlaces } from '../src/sentinel.js';
-import { TESTNET_LABEL } from '../src/config.js';
+import { TESTNET_LABEL, USAGE, NETWORKS } from '../src/config.js';
+import { USAGE as MINER_USAGE } from '../../sheark-miner/quill/config.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -164,7 +165,10 @@ test('one hardened unit: no environment, the state folder only, no restart', () 
 
 test('the pack docs name the listeners, no host address, no v12 and no QUILL', () => {
   const deps = text('sentinel/pack/DEPENDENCIES.md');
-  for (const port of ['30303', '30503', '30603', '30404', '30504', '30604', '30405', '30505', '30605']) assert.ok(deps.includes(port), port);
+  // Every listener of every network (src/config.js NETWORKS), and neither of the two ports the
+  // hosts keep closed.
+  for (const n of Object.values(NETWORKS)) for (const port of [n.port, n.walletPort, n.minerPort]) assert.match(deps, new RegExp(`\\| ${port} \\|`), String(port));
+  for (const rel of ['sentinel/pack/DEPENDENCIES.md', 'sentinel/pack/README.txt']) assert.doesNotMatch(text(rel), /\b3050[34]\b|\b30404\b/, `${rel} names a port no network has`);
   for (const rel of ['sentinel/pack/DEPENDENCIES.md', 'sentinel/pack/README.txt']) {
     const body = text(rel);
     assert.ok(!/v12|QUILL|testnet-v|\b30403\b|\b18332\b/.test(body), `${rel} names no old network`);
@@ -328,4 +332,15 @@ test('pack_check refuses tip.json, node_modules, the developer kit and a file ou
 
 test('the testnet corner label is the one pack_check looks for', () => {
   assert.match(readFileSync(join(PACK, 'pack_check.py'), 'utf8'), new RegExp(`TESTNET_LABEL = "${TESTNET_LABEL.replace(/[()]/g, '\\$&')}"`));
+});
+
+// Mainnet, the default network, has no corner label: a pack's --help begins with the program's
+// own first line, and pack_check starts the pack on mainnet's pinned genesis, not on a refusal.
+test('pack_check looks for the help a mainnet pack gives and for a mainnet start', () => {
+  const check = readFileSync(join(PACK, 'pack_check.py'), 'utf8');
+  assert.ok(check.includes(`SENTINEL_HELP_FIRST = "${USAGE.split('\n', 1)[0]}"`));
+  assert.ok(check.includes(`MINER_HELP_FIRST = "${MINER_USAGE.split('\n', 1)[0]}"`));
+  assert.match(check, /"node up: shear-mainnet-q1, height 0, "/);
+  assert.match(check, /report\.check\("mainnet-datadir", left == \["shear-mainnet-q1"\]/);
+  assert.doesNotMatch(check, /mainnet-not-open|not open yet/);
 });

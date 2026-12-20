@@ -25,7 +25,7 @@ function pay() {
 }
 
 test('a testnet config with no pay file leaves the pay code unset', () => {
-  const c = cfg([]);
+  const c = cfg(['--network', 'testnet']);
   assert.equal(c.genesis, null);
   assert.equal(c.genesisPay, null);
 });
@@ -54,8 +54,10 @@ test('a pay code file is for testnet only, and testnet needs both the time and t
   const readFile = () => 'no';
   refused(['--network', 'mainnet', '--genesis', DATE, '--genesis-pay-file', 'pay.txt'], /testnet network only/, { readFile });
   refused(['--network', 'regtest', '--regtest-genesis', DATE, '--genesis', DATE, '--genesis-pay-file', 'pay.txt'], /testnet network only/, { readFile });
-  refused(['--genesis', DATE], /needs --genesis-pay-file/);
-  refused(['--genesis-pay-file', 'pay.txt'], /needs --genesis/, { readFile });
-  refused(['--genesis', DATE, '--genesis-pay-file', 'missing.txt'], /cannot read/, { readFile: () => { throw new Error('ENOENT'); } });
+  // With no network named a node is a mainnet node, which takes no start of its own.
+  refused(['--genesis', DATE, '--genesis-pay-file', 'pay.txt'], /testnet network only/, { readFile });
+  refused(['--network', 'testnet', '--genesis', DATE], /needs --genesis-pay-file/);
+  refused(['--network', 'testnet', '--genesis-pay-file', 'pay.txt'], /needs --genesis/, { readFile });
+  refused(['--network', 'testnet', '--genesis', DATE, '--genesis-pay-file', 'missing.txt'], /cannot read/, { readFile: () => { throw new Error('ENOENT'); } });
   refused(['--config', 'node.json'], /unknown key "genesisPay"/, { readFile: () => '{"genesisPay":"no"}' });
 });

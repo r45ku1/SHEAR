@@ -4,8 +4,9 @@
 // What is proved: a node starts from the command, mines alone, and keeps each share's secret;
 // a second node that is given the first as its peer syncs to the same tip; a stopped node
 // comes back from its own folder as the same node; a folder has one node at a time; the public
-// testnet starts on its pinned genesis with no genesis option; a public network without a
-// genesis does not start; and no process is left.
+// testnet starts on its pinned genesis with no genesis option; regtest does not start without
+// its natives; and no process is left. No node of a public network here listens on a port of
+// its own network or dials the shipped seeds.
 //
 // Needs the built natives and a work folder (never a system temp folder):
 //   QUILL_BINIUS_BIN=<shear-qr-binius-spend> QUILL_WORK_DIR=<folder> node --test test_sentinel_two_nodes.js
@@ -176,15 +177,10 @@ test('the public testnet starts on its pinned genesis with no genesis option', a
   assert.equal(live.size, 0, 'no process is left');
 });
 
-test('a public network without a genesis does not start, and regtest does not start without its natives', () => {
+test('regtest does not start without its natives, and a refused start leaves nothing behind', () => {
   assert.ok(BIN && WORK, 'QUILL_BINIUS_BIN and QUILL_WORK_DIR must be set');
   const dir = mkdtempSync(join(WORK, '.sentinel-refuse-'));
   try {
-    for (const network of ['mainnet']) {
-      const r = spawnSync(process.execPath, [CMD, '--network', network, '--datadir', dir, '--verifier', BIN], { encoding: 'utf8', timeout: 120_000 });
-      assert.equal(r.status, 2, r.stderr);
-      assert.match(r.stderr, new RegExp(`the shear-${network}-q1 network is not open yet`));
-    }
     const none = spawnSync(process.execPath, [CMD, '--network', 'regtest', '--regtest-genesis', '2026-12-13T00:00:00Z', '--datadir', dir, '--verifier', join(dir, 'no-such-program')], { encoding: 'utf8', timeout: 120_000 });
     assert.equal(none.status, 2, none.stderr);
     assert.match(none.stderr, /proof verifier program .* was not found/);
@@ -200,13 +196,26 @@ test('the command: --help, --version, --print-config and a bad option', () => {
   const help = run('--help');
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Shear's Quantum-Immune Ledger Locks/);
-  assert.equal(help.stdout.split('\n')[0], "Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)");
+  // The default network is mainnet, which has no corner label: the help starts with the usage.
+  assert.equal(help.stdout.split('\n')[0], "Shear Sentinel: a full node of Shear's Quantum-Immune Ledger Locks.");
+  assert.doesNotMatch(help.stdout, /Public Testnet/);
+  assert.match(help.stdout, /default: mainnet/);
   assert.doesNotMatch(run('--help', '--network', 'mainnet').stdout, /Public Testnet/);
+  // The testnet, when named, shows its label first (C-1048).
+  assert.equal(run('--help', '--network', 'testnet').stdout.split('\n')[0], "Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)");
   assert.doesNotMatch(help.stdout, /v12|QUILL/);
   assert.match(run('--version').stdout, /^shear-sentinel \d+\.\d+\.\d+\n$/);
   const shown = run('--print-config', '--network', 'regtest', '--regtest-genesis', '2026-12-13T00:00:00Z');
   assert.equal(shown.status, 0);
   assert.equal(JSON.parse(shown.stdout).book, 'shear-regtest-q1');
+  // The settings of a node started with no option: mainnet, nodes on 30303, wallets on 44044.
+  const defaults = run('--print-config');
+  assert.equal(defaults.status, 0, defaults.stderr);
+  const d = JSON.parse(defaults.stdout);
+  assert.equal(d.network, 'mainnet');
+  assert.equal(d.book, 'shear-mainnet-q1');
+  assert.deepEqual(d.listen, { host: '0.0.0.0', port: 30303 });
+  assert.deepEqual(d.wallet, { host: '127.0.0.1', port: 44044 });
   const bad = run('--fast-sync');
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /unknown option "--fast-sync"/);

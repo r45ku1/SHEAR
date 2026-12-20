@@ -16,11 +16,12 @@ const bad = (text) => { throw new SentinelConfigError(text); };
 // The networks a node can be of, by the word on the command line. The book name is the name
 // of the chain's folder under the data folder, so two networks never share one.
 export const NETWORKS = Object.freeze({
-  testnet: Object.freeze({ book: QR_NETWORKS.testnet.name, port: 30303, host: '0.0.0.0', walletPort: 30404, minerPort: 30405 }),
-  mainnet: Object.freeze({ book: QR_NETWORKS.mainnet.name, port: 30503, host: '0.0.0.0', walletPort: 30504, minerPort: 30505 }),
+  testnet: Object.freeze({ book: QR_NETWORKS.testnet.name, port: 2690, host: '0.0.0.0', walletPort: 2974, minerPort: 30405 }),
+  mainnet: Object.freeze({ book: QR_NETWORKS.mainnet.name, port: 30303, host: '0.0.0.0', walletPort: 44044, minerPort: 30505 }),
   regtest: Object.freeze({ book: QR_REGTEST_NAME, port: 30603, host: '127.0.0.1', walletPort: 30604, minerPort: 30605 }),
 });
-export const DEFAULT_NETWORK = 'testnet';
+// The network of a node that is started with no option: mainnet (Owner ruling D4).
+export const DEFAULT_NETWORK = 'mainnet';
 // The corner label of the public testnet (Owner ruling C-1048), shown on the testnet only.
 export const TESTNET_LABEL = "Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)";
 export const networkLabel = (network) => (network === 'testnet' ? TESTNET_LABEL : null);
@@ -223,7 +224,7 @@ export const USAGE = `Shear Sentinel: a full node of Shear's Quantum-Immune Ledg
 
   shear-sentinel [options]
 
-  --network <testnet|mainnet|regtest>   the network (default: testnet)
+  --network <testnet|mainnet|regtest>   the network (default: mainnet)
   --datadir <folder>                    where the chain is kept (default: your own data folder)
   --config <file>                       a JSON file with: network, datadir, listen, peers, seeds,
                                         walletListen, walletService, minerListen, minerService,

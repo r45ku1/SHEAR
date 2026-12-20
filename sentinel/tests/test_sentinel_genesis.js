@@ -1,6 +1,7 @@
 // Testnet opens on its pinned genesis when no start is given (Owner GO, card G; C-1165), and on
-// the genesis header of a pay code when one is. Mainnet stays closed. The pruned-work floor is
-// the work of 1,001 headers at the genesis bits (the prune depth plus the block itself).
+// the genesis header of a pay code when one is. Mainnet opens on its own pinned genesis (Owner
+// ruling D1; in full in test_sentinel_mainnet.js). The pruned-work floor is the work of 1,001
+// headers at the genesis bits (the prune depth plus the block itself).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { networkOf } from '../src/sentinel.js';
@@ -38,8 +39,12 @@ test('testnet opens on the pinned genesis with no genesis date and no pay code',
   }
 });
 
-test('mainnet stays closed', () => {
-  assert.throws(() => networkOf({ network: 'mainnet', book: 'shear-mainnet-q1' }), /not open yet/);
+test('mainnet opens on its own pin, another chain than the testnet, with no opening note', () => {
+  const opened = networkOf({ network: 'mainnet', book: 'shear-mainnet-q1' });
+  assert.equal(opened.name, 'shear-mainnet-q1');
+  assert.ok(opened.genesis.id.equals(pinnedGenesis('mainnet').id));
+  assert.ok(!opened.genesis.id.equals(pinnedGenesis('testnet').id));
+  assert.equal(opened.genesisNote ?? null, null);
 });
 
 test('testnet opens on the allocation header when the date and pay code are set', () => {

@@ -284,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
                 "Sample launchers in this zip: example.bat and example.sh.\n"
                 "Edit example.sh, chmod +x ShearK-Miner example.sh, then ./example.sh.\n"
                 "From the repository root: SHEAR_NETWORK=shear-regtest-q1 SHEAR_STRATUM=3333 node pool/src/main.js\n"
-                "Books: shear-testnet-q1, shear-mainnet-q1, and shear-regtest-q1. Only shear-regtest-q1 starts.\n"
+                "Books: shear-testnet-q1, shear-mainnet-q1, and shear-regtest-q1. All three start; shear-mainnet-q1 is the default.\n"
                 "Do not pass --tls-pin. There is no --tls-insecure.\n"
                 "Use the zip built for this operating system.\n"
                 "Licences: LICENSE, THIRD_PARTY_NOTICES.txt, LICENSES/, NOTICES-BUNDLED.txt, and openssl-licenses/ for the bundled OpenSSL.\n"

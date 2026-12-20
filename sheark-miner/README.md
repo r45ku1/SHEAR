@@ -14,4 +14,4 @@ On the developer book the job's hash mode is `dev`. Start the pool first, as `po
 
 The pool answers with one job. Public testnet pages carry this corner label: Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks).
 
-The books are `shear-testnet-q1`, `shear-mainnet-q1`, and `shear-regtest-q1`. Only the developer book starts until a public book has a genesis.
+The books are `shear-testnet-q1`, `shear-mainnet-q1`, and `shear-regtest-q1`. All three start, and `shear-mainnet-q1` is the default when no network is named.

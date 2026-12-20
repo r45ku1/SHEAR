@@ -12,13 +12,19 @@ const at = { platform: 'linux', env: {}, home: '/home/user' };
 const cfg = (argv, more = {}) => sentinelConfig(argv, { ...at, ...more });
 const refused = (argv, text, more) => assert.throws(() => cfg(argv, more), (e) => e instanceof SentinelConfigError && text.test(e.message), argv.join(' '));
 
-test('the defaults: testnet, its own folder named after the book, no peers, no mining', () => {
+test('the defaults: mainnet, its own folder named after the book, no peers, no mining', () => {
   const c = cfg([]);
-  assert.equal(c.network, 'testnet');
-  assert.equal(c.book, 'shear-testnet-q1');
+  assert.equal(c.network, 'mainnet');
+  assert.equal(c.book, 'shear-mainnet-q1');
   assert.equal(c.datadir, resolve('/home/user/.local/share/shear'));
-  assert.equal(c.chainDir, join(c.datadir, 'shear-testnet-q1'));
-  assert.deepEqual(c.listen, { host: '0.0.0.0', port: NETWORKS.testnet.port });
+  assert.equal(c.chainDir, join(c.datadir, 'shear-mainnet-q1'));
+  assert.deepEqual(c.listen, { host: '0.0.0.0', port: NETWORKS.mainnet.port });
+  assert.deepEqual(c.wallet, { host: '127.0.0.1', port: NETWORKS.mainnet.walletPort });
+  assert.deepEqual(c.miner, { host: '127.0.0.1', port: NETWORKS.mainnet.minerPort });
+  // The testnet, when named, has its own folder.
+  const t = cfg(['--network', 'testnet']);
+  assert.equal(t.book, 'shear-testnet-q1');
+  assert.equal(t.chainDir, join(t.datadir, 'shear-testnet-q1'));
   assert.deepEqual(c.peers, []);
   assert.equal(c.solo, false);
   assert.equal(c.claimKey, null);
@@ -122,10 +128,10 @@ test('the config file: its keys only, and the command line wins', () => {
 test('nothing is read from the environment', () => {
   const env = { SHEAR_NETWORK: 'regtest', SHEAR_DATA: '/env/data', SHEAR_SEEDS: 'x:1', SHEAR_P2P_PORT: '1' };
   const c = sentinelConfig([], { platform: 'linux', env, home: '/home/user' });
-  assert.equal(c.network, 'testnet');
+  assert.equal(c.network, 'mainnet');
   assert.equal(c.datadir, resolve('/home/user/.local/share/shear'));
   assert.deepEqual(c.peers, []);
-  assert.equal(c.listen.port, NETWORKS.testnet.port);
+  assert.equal(c.listen.port, NETWORKS.mainnet.port);
 });
 
 test('--print-config shows the settings as JSON, the claim key in its shc1 form', () => {
@@ -133,7 +139,8 @@ test('--print-config shows the settings as JSON, the claim key in its shc1 form'
   assert.equal(c.printConfig, true);
   const shown = JSON.parse(configText(c));
   assert.equal(shown.claimKey, TAG);
-  assert.equal(shown.book, 'shear-testnet-q1');
+  assert.equal(shown.network, 'mainnet');
+  assert.equal(shown.book, 'shear-mainnet-q1');
   assert.equal(Object.hasOwn(shown, 'printConfig'), false);
 });
 
@@ -175,18 +182,27 @@ test('the miner service: on this machine only by default, on its own port per ne
   assert.match(USAGE, /--miner-listen/);
 });
 
-// Owner ruling C-1223 P11: the testnet's default listen port is the port every public testnet
-// seed listens on, the one open at the hosts' firewalls, so a node started with its defaults
-// can be reached by the others. The wallet and miner service ports stay as they were.
-test('the default testnet listen port is 30303, the port of every public testnet seed (C-1223 P11)', async () => {
+// Owner rulings C-1223 P11 and D2: the default listen port of each public network is the port
+// its public seeds listen on, one that is open at the hosts' firewalls, so a node started with
+// its defaults can be reached by the others: 30303 on mainnet, 2690 on the testnet. Wallets are
+// served on 44044 on mainnet and 2974 on the testnet.
+test('the default listen port of each public network is the port its seeds are dialled at: mainnet 30303, testnet 2690', async () => {
   const { readFileSync } = await import('node:fs');
   const { seedsFrom } = await import('../src/seeds.js');
-  assert.equal(NETWORKS.testnet.port, 30303);
+  assert.equal(NETWORKS.mainnet.port, 30303);
+  assert.equal(NETWORKS.testnet.port, 2690);
   assert.equal(cfg([]).listen.port, 30303);
-  const seeds = seedsFrom(readFileSync(new URL('../../config/public_hosts.json', import.meta.url), 'utf8'), 'testnet');
-  assert.ok(seeds.length > 0);
-  for (const s of seeds) assert.equal(s.port, NETWORKS.testnet.port);
-  assert.deepEqual([NETWORKS.testnet.walletPort, NETWORKS.testnet.minerPort], [30404, 30405]);
+  assert.equal(cfg(['--network', 'testnet']).listen.port, 2690);
+  const text = readFileSync(new URL('../../config/public_hosts.json', import.meta.url), 'utf8');
+  for (const name of ['mainnet', 'testnet']) {
+    const seeds = seedsFrom(text, name);
+    assert.ok(seeds.length > 0, name);
+    for (const s of seeds) assert.equal(s.port, NETWORKS[name].port, name);
+  }
+  assert.deepEqual([NETWORKS.mainnet.walletPort, NETWORKS.mainnet.minerPort], [44044, 30505]);
+  assert.deepEqual([NETWORKS.testnet.walletPort, NETWORKS.testnet.minerPort], [2974, 30405]);
+  assert.deepEqual(cfg([]).wallet, { host: '127.0.0.1', port: 44044 });
+  assert.deepEqual(cfg(['--network', 'testnet']).wallet, { host: '127.0.0.1', port: 2974 });
   const ports = Object.values(NETWORKS).flatMap((n) => [n.port, n.walletPort, n.minerPort]);
   assert.equal(new Set(ports).size, ports.length, 'no two listeners share a default port');
 });

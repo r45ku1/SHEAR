@@ -20,7 +20,7 @@ import { shearHashPow } from '../../crypto/qr/pow.js';
 import { QR_NETWORKS, QR_REGTEST, QR_REGTEST_BOOK, withGenesis, genesisTimeMs, pinnedGenesis } from '../../crypto/qr/params.js';
 import { genesisHeader, headerId, genesisBook, PROOF_PRUNE_DEPTH } from '../../crypto/qr/block.js';
 import { blockWork } from '../../crypto/qr/share_dag.js';
-import { RESERVE_REGTEST, RESERVE_TESTNET } from '../../crypto/qr/reserve.js';
+import { RESERVE_REGTEST, RESERVE_TESTNET, RESERVE_MAINNET } from '../../crypto/qr/reserve.js';
 import { shearHash, setHashBackend } from '../../crypto/shear_hash.js';
 import { nativesMissing } from './natives.js';
 import { soloMiner, sharesFile } from './solo.js';
@@ -53,6 +53,20 @@ export function seedFilePlaces(here = HERE) {
   return [join(here, '..', 'config', 'public_hosts.json'), join(here, '..', '..', 'config', 'public_hosts.json')];
 }
 
+// A public network on its pinned genesis (params.js), with the opening note where it has one.
+function pinnedNetwork(config, reserve) {
+  const pin = pinnedGenesis(config.network);
+  if (pin === null) refuse(`the ${config.book} network is not open yet: its genesis is not set. Use --network regtest for a developer chain.`);
+  return {
+    name: pin.name,
+    book: pin.book,
+    genesis: { id: pin.id, bits: pin.bits, timeMs: pin.timeMs },
+    ...(pin.note === null ? {} : { genesisNote: pin.note }),
+    reserve,
+    minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits),
+  };
+}
+
 // The chain a config names: { name, book, genesis: { id, bits, timeMs }, reserve, minPrunedWork },
 // with genesisNote (a pinned genesis) or genesisPay (a start that was given) where it has one.
 export function networkOf(config) {
@@ -62,16 +76,7 @@ export function networkOf(config) {
     if (config.genesis == null && config.genesisPay == null) {
       // No start is given: the public testnet, on its pinned genesis (params.js). A node that
       // is started with no option at all is a node of it.
-      const pin = pinnedGenesis('testnet');
-      if (pin === null) refuse(`the ${config.book} network is not open yet: its genesis is not set. Use --network regtest for a developer chain.`);
-      return {
-        name: pin.name,
-        book: pin.book,
-        genesis: { id: pin.id, bits: pin.bits, timeMs: pin.timeMs },
-        genesisNote: pin.note,
-        reserve: RESERVE_TESTNET,
-        minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits),
-      };
+      return pinnedNetwork(config, RESERVE_TESTNET);
     }
     // A start that is given (--genesis with --genesis-pay-file): the header of that pay code.
     let net;
@@ -92,10 +97,10 @@ export function networkOf(config) {
       minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(net.genesisBits),
     };
   }
-  if (config.network !== 'regtest') {
-    // Mainnet stays closed until its own pay code and date are pinned.
-    refuse(`the ${config.book} network is not open yet: its genesis is not set. Use --network regtest for a developer chain.`);
-  }
+  // Mainnet: its pinned genesis and no other (params.js). It opens with no allocation, so it
+  // has no opening note and takes no pay code.
+  if (config.network === 'mainnet') return pinnedNetwork(config, RESERVE_MAINNET);
+  if (config.network !== 'regtest') refuse(`the ${config.book} network is not open yet: its genesis is not set. Use --network regtest for a developer chain.`);
   let timeMs;
   try {
     timeMs = genesisTimeMs(withGenesis({ name: QR_REGTEST.name }, config.regtestGenesis));

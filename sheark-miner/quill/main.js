@@ -30,8 +30,9 @@ async function main() {
     return 2;
   }
   if (config.help) {
-    // The corner label of the public testnet (C-1048), the default network.
-    say(`${networkLabel(DEFAULT_NETWORK)}\n\n${USAGE.trimEnd()}`);
+    // The corner label is the public testnet's (C-1048); mainnet, the default network, has none.
+    const label = networkLabel(DEFAULT_NETWORK);
+    say(`${label === null ? '' : `${label}\n\n`}${USAGE.trimEnd()}`);
     return 0;
   }
   if (config.version) {
