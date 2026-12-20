@@ -243,6 +243,8 @@ class CheckpointMissingApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const MaterialApp(
+      // No corner ribbon on any screen of the wallet (C-1248).
+      debugShowCheckedModeBanner: false,
       home: Scaffold(
         body: Center(
           child: SheText('checkpoint missing', key: Key('checkpoint-missing')),
@@ -2253,9 +2255,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
   Widget build(BuildContext context) {
     return MaterialApp(
       title: kWalletReleaseName,
-      // The corner ribbon is the wallet's own (C-1149): TESTNET on the testnet, none elsewhere.
+      // The wallet paints no corner ribbon on any network (C-1248): the chain is named by the
+      // plain label in the corner of the page, and the framework's own ribbon is off.
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => qrTestnetRibbon(on: widget.newChain && _qrOnTestnet, child: child ?? const SizedBox.shrink()),
       navigatorKey: _nav,
       scaffoldMessengerKey: _snack,
       theme: shearLightTheme(),
@@ -8182,16 +8184,3 @@ void installShearFaultScreen() {
     } catch (_) {}
   };
 }
-
-/// The red corner ribbon of a testnet wallet (order C-1149). A mainnet wallet has none.
-Widget qrTestnetRibbon({required bool on, required Widget child}) => on
-    ? Banner(
-        key: const Key('qr-testnet-ribbon'),
-        message: 'TESTNET',
-        location: BannerLocation.topEnd,
-        color: const Color(0xFFA00000),
-        textDirection: TextDirection.ltr,
-        layoutDirection: TextDirection.ltr,
-        child: child,
-      )
-    : child;

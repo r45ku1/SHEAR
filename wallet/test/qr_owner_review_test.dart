@@ -236,22 +236,38 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a mainnet wallet has no corner ribbon, neither TESTNET nor DEBUG; a testnet wallet has the TESTNET one', (tester) async {
-    // The wallet of this build joins mainnet: no ribbon at all.
+  testWidgets('no wallet of this build has a red corner flag: no TESTNET ribbon, no DEBUG one, on any screen it starts with (C-1248)', (tester) async {
+    // The wallet as it starts: no ribbon of any kind.
     await _pumpApp(tester, startUnlocked: true);
     expect(await _pumpUntil(tester, () => tester.any(find.byType(NavigationBar))), isTrue);
-    expect(find.byType(Banner), findsNothing, reason: 'no TESTNET ribbon on mainnet, and no DEBUG one');
+    expect(find.byType(Banner), findsNothing, reason: 'no corner ribbon on the wallet');
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).debugShowCheckedModeBanner, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
-    // On the testnet the ribbon is the wallet's own (C-1149).
-    await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: qrTestnetRibbon(on: true, child: const SizedBox())));
-    final ribbons = tester.widgetList<Banner>(find.byType(Banner)).toList();
-    expect(ribbons.map((b) => b.message), ['TESTNET']);
-    expect(ribbons.single.location, BannerLocation.topEnd);
-    expect(ribbons.single.color, const Color(0xFFA00000));
-    // Off the testnet there is none.
-    await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: qrTestnetRibbon(on: false, child: const SizedBox())));
-    expect(find.byType(Banner), findsNothing);
+    // The one other screen a build can start with has none either (a test build would paint
+    // the framework's own red DEBUG ribbon there unless it is turned off).
+    await tester.pumpWidget(const CheckpointMissingApp());
+    expect(find.byKey(const Key('checkpoint-missing')), findsOneWidget);
+    expect(find.byType(Banner), findsNothing, reason: 'no corner ribbon on the checkpoint screen');
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).debugShowCheckedModeBanner, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    // And the program holds no corner ribbon to paint: not one Banner in its source, no
+    // ribbon word, and every app shell turns the framework's ribbon off.
+    final files = Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart')).toList();
+    expect(files.length, greaterThan(20));
+    var shells = 0;
+    for (final f in files) {
+      final src = f.readAsStringSync();
+      expect(RegExp(r'(?<![A-Za-z_])Banner\(').hasMatch(src), isFalse, reason: '${f.path} builds a corner ribbon');
+      expect(src.contains('BannerLocation'), isFalse, reason: '${f.path} places a corner ribbon');
+      expect(src.contains("'TESTNET'"), isFalse, reason: '${f.path} has the ribbon word');
+      expect(src.contains('CheckedModeBanner('), isFalse, reason: '${f.path} builds the DEBUG ribbon');
+      for (final m in RegExp(r'MaterialApp\(').allMatches(src)) {
+        shells += 1;
+        final head = src.substring(m.end, (m.end + 400).clamp(0, src.length));
+        expect(head.contains('debugShowCheckedModeBanner: false'), isTrue, reason: '${f.path}: an app shell leaves the DEBUG ribbon on');
+      }
+    }
+    expect(shells, greaterThanOrEqualTo(2));
   });
 
   // A phone screen: the Closure list builds its rows as they scroll into view.
