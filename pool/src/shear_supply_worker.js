@@ -34,6 +34,10 @@ async function networkOf(spec) {
     const { devNode } = await import('../../crypto/qr/dev_kit.js');
     return devNode({ genesisTimeMs: spec.genesisTimeMs }).node.network;
   }
+  if (spec.kind === 'regtest-chain') {
+    const { openRegtest } = await import('./shear_boot.js');
+    return openRegtest(spec.regtestGenesis, spec.verifyDir).node.network;
+  }
   const { openTestnet } = await import('./shear_boot.js');
   return openTestnet(spec.genesis, spec.genesisPay, spec.verifyDir).node.network;
 }

@@ -1,5 +1,8 @@
 // Start the Shear pool on a lock book. The developer book runs an in-process node from
-// crypto/qr. shear-testnet-q1 runs an in-process node on the genesis date and pay code it
+// crypto/qr: the developer node (reference proofs, a stand-in hash, a clock of its own) when no
+// genesis time is named; given its Sentinel node and that chain's genesis time (regtestGenesis,
+// the Sentinel's --regtest-genesis), a node of that developer chain, checked as a public book's
+// is, in memory. shear-testnet-q1 runs an in-process node on the genesis date and pay code it
 // is given, in memory, so it does not open a sentinel's chain folder; it must be given its
 // Sentinel node, and does not start without one. shear-mainnet-q1 runs an in-process node on
 // mainnet's pinned genesis (an empty ledger: no pay code, and no genesis of its own), behind
@@ -14,8 +17,7 @@
 // not consensus: its node checks every block it is given, and the Sentinel node owns the tip.
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { QNode } from '../../crypto/qr/node.js';
 import { QPeers } from '../../crypto/qr/peer.js';
 import { MemoryStore } from '../../crypto/qr/store.js';
@@ -28,6 +30,8 @@ import { biniusVerifiers } from '../../crypto/qr/binius.js';
 import { shearHashPow } from '../../crypto/qr/pow.js';
 import { setHashBackend } from '../../crypto/shear_hash.js';
 import { devNode } from '../../crypto/qr/dev_kit.js';
+import { findVerifier } from '../../sentinel/src/verifier_place.js';
+import { networkOf } from '../../sentinel/src/sentinel.js';
 import { poolBookVerdict } from './shear_book.js';
 import { startStratum } from './shear_login.js';
 import { openShearShares, openFeeFolder } from './shear_share.js';
@@ -79,18 +83,11 @@ function seedsOf(seeds, upstream) {
   return out;
 }
 
-function verifierBin() {
-  const exe = process.platform === 'win32' ? '.exe' : '';
-  const here = dirname(fileURLToPath(import.meta.url));
-  const places = [
-    process.env.SHEAR_QR_VERIFIER || '',
-    join(here, '..', '..', 'crypto', 'native', 'qr', 'binius-spend', 'target', 'release', `shear-qr-binius-spend${exe}`),
-    join(here, '..', '..', 'sentinel', 'bin', `shear-qr-binius-spend${exe}`),
-  ];
-  for (const place of places) {
-    if (place !== '' && existsSync(place)) return place;
-  }
-  return null;
+// The proof verifier program: the Sentinel node's own rule (sentinel/src/verifier_place.js). The
+// program SHEAR_QR_VERIFIER names, or none; with none named, the one beside the Sentinel program
+// (sentinel/bin), then the source tree's build. Gives its path, or null.
+export function verifierBin({ env = process.env, exists = existsSync } = {}) {
+  return findVerifier({ named: env.SHEAR_QR_VERIFIER || null, exists });
 }
 
 // A public book refuses a clear-witness verifier (ledger.js). The work folder is private.
@@ -123,26 +120,54 @@ export function openTestnet(date, pay, verifyDir) {
   const header = genesisHeader(net);
   const genesis = { id: headerId(header), bits: net.genesisBits, timeMs: genesisTimeMs(net) };
   const book = genesisBook(net);
-  // RandomX light on the JIT, as the Sentinel node has it: the same digest as the
-  // interpreter, without a dataset, and fast enough to keep up with the node it follows.
-  setHashBackend('jit');
-  const verifier = openVerifier(verifyDir);
-  const node = new QNode({
+  const node = checkedNode({
     name: QR_NETWORKS.testnet.name,
     book,
     genesis,
     genesisPay: pay,
     reserve: RESERVE_TESTNET,
+    minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(net.genesisBits),
+  }, verifyDir);
+  return { node, clock: null };
+}
+
+// The node of a chain behind a Sentinel node (testnet, or a real developer chain), in memory.
+// RandomX light on the JIT, as the Sentinel node has it: the same digest as the interpreter,
+// without a dataset, and fast enough to keep up with the node it follows. The built proof
+// verifier. The wall clock: a header may run 15 seconds ahead of it and no further, so a clock
+// that stood still would refuse every block made after the pool started.
+function checkedNode({ name, book, genesis, genesisPay, reserve, minPrunedWork }, verifyDir) {
+  setHashBackend('jit');
+  const verifier = openVerifier(verifyDir);
+  return new QNode({
+    name,
+    book,
+    genesis,
+    ...(genesisPay === undefined ? {} : { genesisPay }),
+    reserve,
     verifiers: verifier.verifiers,
     proofBytes: verifier.proofBytes,
     proofWire: verifier.proofWire,
     shareHash: shearHashPow,
-    // The wall clock: a header may run 15 seconds ahead of it and no further, so a clock
-    // that stood still would refuse every block made after the pool started.
     now: () => BigInt(Date.now()),
     store: new MemoryStore(),
-    minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(net.genesisBits),
+    minPrunedWork,
   });
+}
+
+// A developer chain that a Sentinel node runs (not the developer node): the chain that node
+// opens for its --regtest-genesis (sentinel/src/sentinel.js networkOf), whose every block, share
+// and proof is checked for real. `date`: that genesis time, YYYY-MM-DDTHH:MM:SSZ, which every node
+// of the chain shares. (Exported for the supply replay's thread, as openTestnet is.)
+export function openRegtest(date, verifyDir) {
+  if (typeof date !== 'string' || date === '') refuseUnready();
+  let chain;
+  try {
+    chain = networkOf({ network: 'regtest', book: QR_REGTEST_NAME, regtestGenesis: date });
+  } catch {
+    refuseUnready();
+  }
+  const node = checkedNode({ name: chain.name, book: chain.book, genesis: chain.genesis, reserve: chain.reserve, minPrunedWork: chain.minPrunedWork }, verifyDir);
   return { node, clock: null };
 }
 
@@ -171,6 +196,10 @@ function openMainnet(date, pay, verifyDir) {
 }
 
 // clock: the developer book's node clock ({ ms }), for a test that moves time with a chain.
+// regtestGenesis: the genesis time of the developer chain the pool's Sentinel node runs
+// (YYYY-MM-DDTHH:MM:SSZ, as that node's --regtest-genesis), or null. Given, the developer book's
+// pool opens a node of that chain (openRegtest) and not the developer node: it needs its
+// Sentinel node, reads the wall clock (no `clock`), and is for the developer book only.
 // redialMs: how often a Sentinel node that is not connected is dialled again.
 // stats: { host, port }, where the read-only stats service listens (shear_http.js: this
 // machine only), or null for none. The counts it reads are kept either way.
@@ -182,7 +211,7 @@ function openMainnet(date, pay, verifyDir) {
 // node alone, so a seed that is down, behind, or says it is ahead changes nothing of it.
 // publicHost: the host the public reaches this pool at, which that service then states to a
 // wallet that checks the pool (shear_http.js), or null.
-export async function startShearPool({ book, host = '127.0.0.1', port = 0, dir = null, fee = null, genesis = null, genesisPay = null, verifyDir = null, sentinel = null, clock: devClock = null, redialMs = SENTINEL_REDIAL_MS, stats: statsListen = null, publicHost = null, seeds = [] } = {}) {
+export async function startShearPool({ book, host = '127.0.0.1', port = 0, dir = null, fee = null, genesis = null, genesisPay = null, verifyDir = null, sentinel = null, regtestGenesis = null, clock: devClock = null, redialMs = SENTINEL_REDIAL_MS, stats: statsListen = null, publicHost = null, seeds = [] } = {}) {
   const verdict = poolBookVerdict(book);
   if (!verdict.ok) {
     const err = new Error('book_refused');
@@ -194,8 +223,11 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, dir =
   // A pool of a public book stands in front of a validating node. With none named it would
   // serve jobs on its own genesis for ever: it does not start.
   if (verdict.book !== QR_REGTEST_NAME && upstream === null) refuseUnready();
+  // A developer chain's genesis time is for the developer book, which then stands in front of
+  // its Sentinel node in the same way, on the wall clock.
+  if (regtestGenesis !== null && (verdict.book !== QR_REGTEST_NAME || upstream === null || devClock !== null)) refuseUnready();
   const opened = verdict.book === QR_REGTEST_NAME
-    ? (devClock === null ? devNode() : devNode({ clock: devClock }))
+    ? (regtestGenesis !== null ? openRegtest(regtestGenesis, verifyDir) : devClock === null ? devNode() : devNode({ clock: devClock }))
     : verdict.book === QR_NETWORKS.testnet.name
       ? openTestnet(genesis, genesisPay, verifyDir)
       : verdict.book === QR_NETWORKS.mainnet.name
@@ -238,13 +270,14 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, dir =
   let supply = null;
   let desk = null;
   const supplySpec = () => {
-    if (verdict.book === QR_REGTEST_NAME) return { kind: 'regtest', genesisTimeMs: node.network.genesis.timeMs };
+    if (verdict.book === QR_REGTEST_NAME && regtestGenesis === null) return { kind: 'regtest', genesisTimeMs: node.network.genesis.timeMs };
     const base = typeof verifyDir === 'string' && verifyDir !== '' ? verifyDir : (process.env.SHEAR_VERIFY_DIR || '');
     let own = null;
     if (base !== '') {
       own = join(base, 'supply');
       mkdirSync(own, { recursive: true, mode: 0o700 });
     }
+    if (verdict.book === QR_REGTEST_NAME) return { kind: 'regtest-chain', regtestGenesis, verifyDir: own };
     return { kind: 'testnet', genesis, genesisPay, verifyDir: own };
   };
   const shut = async () => {

@@ -150,6 +150,7 @@ const ALLOW = {
   'pool/tests/shear_testnet_boot.test.js': { calls: 1, why: 'test process, main thread: sets the interpreter inside its own case to show the boot sets jit' },
   'sentinel/src/sentinel.js': { calls: 1, why: 'Sentinel process at start, main thread: sets jit light once for its own share and block checks' },
   'sheark-miner/quill/main.js': { calls: 1, why: 'QUILL miner process at start, main thread: sets jit once before it hashes batches on the addon threads' },
+  'tests/launch_gate/stack.js': { calls: 1, why: 'launch-gate test process: puts its in-process nodes on jit once on its main thread (chainNode), before they hash; no worker thread imports it' },
 };
 
 /** A scratch repo tree holding `files` ({ relPath: source }), removed after `fn`. */

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 
 import { sentinelConfig, configText, SentinelConfigError, USAGE, networkLabel } from '../src/config.js';
-import { startSentinel, SentinelStartError } from '../src/sentinel.js';
+import { startSentinel, SentinelStartError, statusReply } from '../src/sentinel.js';
 
 // Exit codes: 0 stopped when asked; 2 the settings or the start were refused.
 const EXIT_REFUSED = 2;
@@ -37,11 +37,10 @@ async function main() {
   // A test's parent learns the port from the first message; a shell start has no channel.
   process.send?.({ type: 'up', port: running.port, walletPort: running.walletPort, minerPort: running.minerPort, height: running.node.height });
   // The program that started this one may ask how the node stands, over the process channel
-  // it made. Nothing on the network can ask.
+  // it made (statusReply). Nothing on the network can ask.
   process.on('message', (m) => {
     if (m?.type !== 'status') return;
-    const { node, peers, miner } = running;
-    process.send({ type: 'status', height: node.height, tip: node.tip.id.toString('hex'), peers: peers.list().length, halted: node.halted, mined: miner ? { ...miner.stats } : null });
+    process.send(statusReply(running));
   });
   const stop = () => running.stop().then(() => process.exit(0), () => process.exit(1));
   process.once('SIGINT', stop);

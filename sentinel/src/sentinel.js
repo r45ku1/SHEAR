@@ -26,6 +26,7 @@ import { nativesMissing } from './natives.js';
 import { soloMiner, sharesFile } from './solo.js';
 import { seedsFrom, toDial, ownAddresses } from './seeds.js';
 import { networkLabel } from './config.js';
+import { verifierPlaces, findVerifier } from './verifier_place.js';
 
 export class SentinelStartError extends Error {}
 const refuse = (text) => { throw new SentinelStartError(text); };
@@ -36,15 +37,40 @@ export const REDIAL_MS = 20_000;
 export const STATUS_MS = 60_000;
 export const SHARES_FILE = 'solo-shares.jsonl';
 const HERE = dirname(fileURLToPath(import.meta.url));
-const EXE = process.platform === 'win32' ? '.exe' : '';
 
-// Where the proof verifier program is looked for when none is named: beside this program (a
-// pack), then where a source tree builds it.
-export function verifierPlaces(here = HERE, exe = EXE) {
-  return [
-    join(here, '..', 'bin', `shear-qr-binius-spend${exe}`),
-    join(here, '..', '..', 'crypto', 'native', 'qr', 'binius-spend', 'target', 'release', `shear-qr-binius-spend${exe}`),
-  ];
+// The proof verifier program a config gives: the one rule the pool has too (verifier_place.js).
+// The program --verifier names, or none; with none named, the one beside this program (a pack),
+// then where a source tree builds it. Gives its path, or null.
+export { verifierPlaces };
+export function verifierOf(config, exists = existsSync) {
+  return findVerifier({ named: config.verifier, exists });
+}
+
+// The most transactions the status reply names.
+export const STATUS_WAITING_MAX = 10_000;
+
+// How a running node stands, for the program that started it (bin/shear-sentinel.js, on the
+// process channel that program made; nothing on the network can ask). `waiting`: the digests
+// (hex) of the transactions the node holds in the open, most levy per byte first (the order a
+// block takes them in), at most STATUS_WAITING_MAX. A transaction on the node's stem (peer.js)
+// is not in its mempool, and is never named.
+export function statusReply({ node, peers, miner }) {
+  return {
+    type: 'status',
+    height: node.height,
+    tip: node.tip.id.toString('hex'),
+    peers: peers.list().length,
+    halted: node.halted,
+    mined: miner ? { ...miner.stats } : null,
+    waiting: node.mempool.byRate().slice(0, STATUS_WAITING_MAX).map((e) => e.id),
+  };
+}
+
+// A peer that broke the protocol, as one log line: the reason it was hung up on (peer.js), and
+// never the peer's address (a log names no host). Only the characters of a reason code are kept,
+// at most 120 of them.
+export function peerFaultLine(reason) {
+  return `peer fault: ${String(reason).replace(/[^A-Za-z0-9_:-]/g, '?').slice(0, 120)}`;
 }
 
 // Where the public hosts file (the seeds) is looked for: beside this program (a pack), then
@@ -124,8 +150,8 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
   if (missing !== null) refuse(missing);
   // RandomX light: the same digest as the interpreter, without a dataset.
   setHashBackend('jit');
-  const bin = config.verifier ?? verifierPlaces().find((p) => exists(p)) ?? null;
-  if (bin === null || !exists(bin)) refuse('the proof verifier program (shear-qr-binius-spend) was not found: name it with --verifier');
+  const bin = verifierOf(config, exists);
+  if (bin === null) refuse('the proof verifier program (shear-qr-binius-spend) was not found: name it with --verifier');
   let seeds = [];
   if (config.seeds) {
     const file = seedFilePlaces().find((p) => exists(p));
@@ -159,7 +185,12 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
     if (e?.message === 'qr_store_locked') refuse(`another program has the chain folder open: ${config.chainDir}`);
     throw e;
   }
-  const peers = new QPeers({ node, host: config.listen.host, port: config.listen.port, now, ownPeers: [...config.ownPeers] });
+  const peers = new QPeers({
+    node, host: config.listen.host, port: config.listen.port, now, ownPeers: [...config.ownPeers],
+    onEvent: (e) => {
+      if (e.type === 'fault') log(peerFaultLine(e.reason));
+    },
+  });
   let port;
   try {
     port = await peers.listen();

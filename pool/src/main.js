@@ -2,6 +2,9 @@
 // With no SHEAR_NETWORK it is the mainnet pool (shear-mainnet-q1), which opens mainnet's pinned
 // genesis and exits 2 until its Sentinel node is given. shear-testnet-q1 also exits 2 until its genesis time, its pay-code file and its Sentinel
 // node (SHEAR_SENTINEL=host:port, that node's peer port) are given.
+// shear-regtest-q1 runs the developer node on its own; with SHEAR_SENTINEL and
+// SHEAR_REGTEST_GENESIS=<YYYY-MM-DDTHH:MM:SSZ> (the genesis time that Sentinel node was started
+// with, its --regtest-genesis) it runs a node of that node's developer chain behind it.
 // SHEAR_STATS=127.0.0.1:<port> starts the read-only stats service (shear_http.js).
 // SHEAR_SEEDS=host:port,host:port names other public nodes the pool's node dials as peers.
 // SHEAR_POOL_HOST=<host> is the host the public reaches this pool at; the stats service then
@@ -167,6 +170,7 @@ export async function startPoolProcess() {
     fee: requested ? { tag: requested.tag, feeBps: requested.feeBps } : null,
     genesis: genesis.genesis,
     genesisPay: genesis.genesisPay,
+    regtestGenesis: process.env.SHEAR_REGTEST_GENESIS || null,
     verifyDir: process.env.SHEAR_VERIFY_DIR || null,
   });
 }

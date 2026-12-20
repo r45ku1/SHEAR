@@ -164,7 +164,9 @@ function threadStepper(spec, reopenMs) {
 
 // node: the pool's node (QNode, with a network name). ready(): whether the pool has caught up
 // with the node it follows. spec: how the replay's own thread builds the network
-// ({ kind: 'regtest', genesisTimeMs } or { kind: 'testnet', genesis, genesisPay, verifyDir });
+// ({ kind: 'regtest', genesisTimeMs }: the developer node; { kind: 'regtest-chain', regtestGenesis,
+// verifyDir }: a developer chain behind its Sentinel node; or { kind: 'testnet', genesis,
+// genesisPay, verifyDir });
 // null runs the replay where tick() is called. start: false for a test that steps it by hand.
 // sliceMs: for how long one tick goes on taking blocks (it always takes one).
 // reopenMs: the least time between two starts of the replay's thread.

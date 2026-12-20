@@ -12,7 +12,7 @@ The pool accepts only these books:
 - `shear-mainnet-q1`
 - `shear-regtest-q1`
 
-`shear-regtest-q1` starts on its own. `shear-mainnet-q1` is the book when `SHEAR_NETWORK` is unset. It starts on mainnet's pinned genesis when `SHEAR_SENTINEL=host:port` names its Sentinel node (that node's peer port). It takes no `SHEAR_GENESIS` and no pay file: its ledger opens empty, and a start that names either exits 2 and prints `book_unready`. `shear-testnet-q1` starts when `SHEAR_GENESIS` is the genesis time, written `YYYY-MM-DDTHH:MM:SSZ`, `SHEAR_GENESIS_PAY_FILE` is a file of one pay-code line, and `SHEAR_SENTINEL` names its Sentinel node. The pool opens that genesis in memory. It does not open a sentinel's chain folder. The proof verifier is `shear-qr-binius-spend`. `SHEAR_QR_VERIFIER` names that program when it is not in the source tree. `SHEAR_VERIFY_DIR` is a private folder for its work files. Without those two settings the process exits 2 and prints `book_unready`. Any other name exits 2 and prints `book_refused`.
+`shear-regtest-q1` starts on its own, on the developer node. Given `SHEAR_SENTINEL` and `SHEAR_REGTEST_GENESIS` it runs in front of a Sentinel node of a developer chain instead (see below). `shear-mainnet-q1` is the book when `SHEAR_NETWORK` is unset. It starts on mainnet's pinned genesis when `SHEAR_SENTINEL=host:port` names its Sentinel node (that node's peer port). It takes no `SHEAR_GENESIS` and no pay file: its ledger opens empty, and a start that names either exits 2 and prints `book_unready`. `shear-testnet-q1` starts when `SHEAR_GENESIS` is the genesis time, written `YYYY-MM-DDTHH:MM:SSZ`, `SHEAR_GENESIS_PAY_FILE` is a file of one pay-code line, and `SHEAR_SENTINEL` names its Sentinel node. The pool opens that genesis in memory. It does not open a sentinel's chain folder. The proof verifier is `shear-qr-binius-spend`. `SHEAR_QR_VERIFIER` names that program when it is not in the source tree; the pool then runs that program and no other. With it unset, the pool looks where the Sentinel node looks: beside the Sentinel program (`sentinel/bin`), then the source tree's build (`crypto/native/qr/binius-spend/target/release`). `SHEAR_VERIFY_DIR` is a private folder for its work files. Without those two settings the process exits 2 and prints `book_unready`. Any other name exits 2 and prints `book_refused`.
 
 ## Run the developer book
 
@@ -29,6 +29,16 @@ The process prints one line on standard output and keeps running:
 ```
 
 Leave `SHEAR_STRATUM` unset, or set it to `0`, to let the system choose a free port. The listening line reports that port.
+
+## Run the developer book in front of a Sentinel node
+
+A Sentinel node of a developer chain is started with `--network regtest --regtest-genesis <time>`. Give the pool that node and the same time:
+
+```
+SHEAR_NETWORK=shear-regtest-q1 SHEAR_SENTINEL=127.0.0.1:30603 SHEAR_REGTEST_GENESIS=YYYY-MM-DDTHH:MM:SSZ SHEAR_QR_VERIFIER=shear-qr-binius-spend SHEAR_VERIFY_DIR=verify SHEAR_STRATUM=0 node pool/src/main.js
+```
+
+`SHEAR_REGTEST_GENESIS` is the genesis time of that chain, written `YYYY-MM-DDTHH:MM:SSZ`, exactly as the node's `--regtest-genesis`. The pool then opens a node of that chain in memory, as it does for the public books: it checks every block, share and proof with the proof verifier and ShearHash, reads the wall clock, follows the Sentinel node's tip, and gives work only while it is level with that node. Without `SHEAR_SENTINEL`, or with a time that is not written that way, the process exits 2 and prints `book_unready`. The setting is for `shear-regtest-q1` only: any other book given it exits 2 and prints `book_unready`.
 
 ## Run mainnet
 
