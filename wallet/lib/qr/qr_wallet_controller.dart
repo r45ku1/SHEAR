@@ -18,6 +18,8 @@ import '../shear_units.dart';
 import 'qr_block.dart' show qrItemDigest;
 import 'qr_claim_build.dart';
 import 'qr_hold.dart';
+import 'qr_incoming_poll.dart';
+import 'qr_incoming_waiting.dart' show QrIncomingWaiting;
 import 'qr_keys.dart' show qrClaimSlots, qrSheAsset;
 import 'qr_lock_book.dart';
 import 'qr_pay_code.dart';
@@ -299,6 +301,14 @@ class QrWalletController extends ChangeNotifier {
 
   final List<QrHandedTx> _handed = [];
 
+  /// Payments in that wait for their block in the followed node's open mempool (C-1275): asked
+  /// once a round, after the follow, on the same link. Part of no figure; in memory only.
+  final QrIncomingPoll incoming = QrIncomingPoll();
+
+  /// What of [incoming] no block read holds yet: the Continuum line and the Shearview History
+  /// rows read it (qr_incoming_waiting.dart). Empty when the wallet is not at the node's tip.
+  List<QrIncomingWaiting> get incomingWaiting => phase == QrWalletPhase.atTip ? incoming.visible(sync.ledger) : const [];
+
   // Let the records go that the chain has answered, in the read that answered them, so the line
   // and the figure never both show the change, and never neither. Landed: the block read holds a
   // note it makes (its change is then in Pending, the chain's figure). Spent by another: a block
@@ -423,6 +433,11 @@ class QrWalletController extends ChangeNotifier {
             // and they do not wait for the wallet file.
             _set(QrWalletPhase.atTip);
             if (sync.ledger.height != before || r.fork != null || _unsaved) await _saveKept();
+            // What waits for a block in the node's open mempool: one ask a round, on this link
+            // (C-1275). A failed answer dials again next round; it holds nothing against the node.
+            final waited = await incoming.tick(sync.ledger, picked.source, own: [for (final t in _handed) t.digest]);
+            if (waited.changed) notifyListeners();
+            if (waited.failed) _redial();
             return;
           }
           _leave(r.reason ?? 'sync_failed');
@@ -1038,6 +1053,7 @@ class QrWalletController extends ChangeNotifier {
     stop();
     _votes.clear();
     _handed.clear();
+    incoming.clear();
     _picked?.source.close('closed');
     _picked = null;
     super.dispose();

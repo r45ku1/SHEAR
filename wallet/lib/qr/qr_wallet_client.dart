@@ -11,10 +11,13 @@
 //                            range in order, then scanEnd { from, count }
 //   submit { item }       -> submitted { ok: true } or { ok: false, reason }: a transaction's wire
 //                            item handed to the node, which checks it and sends it on
+//   getWaiting {}         -> waiting { tip, items } for each page, then waitingEnd { tip, count }:
+//                            what the node's open mempool holds (qr_incoming_poll.dart, C-1275)
 import 'dart:async';
 import 'dart:typed_data';
 
 import 'qr_block.dart';
+import 'qr_incoming_poll.dart';
 import 'qr_link.dart';
 import 'qr_suite.dart';
 import 'qr_wire.dart';
@@ -183,7 +186,7 @@ abstract interface class QrWalletSubmitter {
   Future<QrSubmitAnswer> submit(Map<String, Object?> item);
 }
 
-class QrWalletSession implements QrWalletSource, QrWalletSubmitter {
+class QrWalletSession implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
   QrWalletSession(this._t) {
     _sub = _t.frames.listen(_frame, onDone: _ended, onError: (_) => _ended());
   }
@@ -243,6 +246,16 @@ class QrWalletSession implements QrWalletSource, QrWalletSubmitter {
 
   @override
   Future<QrSubmitAnswer> submit(Map<String, Object?> item) => _ask<QrSubmitAnswer>(qrWalletSubmit(item), (f, done) => done(qrReadSubmitted(f)));
+
+  /// What the node's open mempool holds (getWaiting), once the node has said the list ended.
+  @override
+  Future<QrWaitingAnswer> waiting() {
+    final read = QrWaitingReader();
+    return _ask<QrWaitingAnswer>(qrWalletGetWaiting(), (f, done) {
+      final got = read.take(f);
+      if (got != null) done(got);
+    });
+  }
 
   /// Every block of the range from `from`, in order, once the node has said the range ended.
   @override

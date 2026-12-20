@@ -15,6 +15,8 @@
 //   getScan { from }          -> scan { height, served } for each block of the range, in order
 //                                (scan { height, reason } for one it cannot serve, the reason
 //                                as bytes), then scanEnd { from, count }
+//   getWaiting {}             -> waiting { tip, items } for each page, then waitingEnd { tip,
+//                                count }: what the open mempool holds (C-1275, below)
 // A request is answered in full before the next; two may wait. A connection that sends bytes
 // that are not a request, an unknown or malformed request, an unaligned range, or a third waiting
 // request is hung up on. Nothing is held against it: it can dial again at once. A scan range is
@@ -23,9 +25,27 @@
 import net from 'node:net';
 import { linkOver } from '../../crypto/qr/link.js';
 import { wireEncode, wireDecode } from '../../crypto/qr/wire.js';
-import { blockTxs } from '../../crypto/qr/block.js';
+import { blockTxs, blockBody, MAX_NEXT_ITEMS } from '../../crypto/qr/block.js';
+import { MAX_FRESH_BLOCK_BYTES } from '../../crypto/qr/params.js';
 
-export const WALLET_MSG = Object.freeze({ hello: 1, status: 2, getHeaders: 3, headers: 4, getScan: 5, scan: 6, scanEnd: 7, submit: 8, submitted: 9 });
+export const WALLET_MSG = Object.freeze({ hello: 1, status: 2, getHeaders: 3, headers: 4, getScan: 5, scan: 6, scanEnd: 7, submit: 8, submitted: 9, getWaiting: 10, waiting: 11, waitingEnd: 12 });
+// What waits for a block (Owner order C-1275): getWaiting asks what the node's open mempool
+// holds, and a wallet finds a payment to itself there before any block holds it, by trial
+// decryption on its own side, as it reads a block. The request names nothing (no key, no tag, no
+// address, no height), and the answer is the same to every wallet that asks at the same moment:
+// the transactions best rate first (QMempool.byRate, the order a block takes them in), each in
+// the wire form a block body carries it in with its proof dropped ({ kind, core, cts }: what a
+// scan-only body serves, no more), within what one fresh block can hold: MAX_FRESH_BLOCK_BYTES
+// of transactions by their block bytes (one that does not fit is passed over, as a block's
+// builder passes it over) and MAX_NEXT_ITEMS of them. A transaction still on this node's stem
+// (crypto/qr/peer.js) is not in the mempool and is in no answer. The answer goes in pages
+// (waiting { tip, items }, each within `pageBytes`, well inside a frame of the link), sent as
+// the wallet reads them, then waitingEnd { tip, count }; `tip` is the node's height when it
+// was asked. Nothing is drawn from the node's own wallet or from who asks.
+export const WALLET_WAITING = Object.freeze({ items: MAX_NEXT_ITEMS, bytes: MAX_FRESH_BLOCK_BYTES, pageBytes: 4 * 1024 * 1024 });
+// The bytes an item adds to a page past its core and ciphertexts (keys, lengths, tags).
+const ITEM_WIRE_MORE = 64;
+const NO_PROOF = Buffer.alloc(0);
 // Handing in a transaction: submit { item } -> submitted { ok } or { ok: false, reason }. The
 // item is a transaction's wire form (crypto/qr/block.js blockBody: kind, core, cts, proof), the
 // same one nodes pass to each other. The node checks it as it checks a send of its own wallet
@@ -108,6 +128,7 @@ export function walletRequest(frame) {
   // Only a submit is long.
   if (long) return null;
   if (msg.t === W.hello && keys === 't,v' && msg.v === 1) return msg;
+  if (msg.t === W.getWaiting && keys === 't') return msg;
   if ((msg.t === W.getHeaders || msg.t === W.getScan) && keys === 'from,t' && aligned(msg.from)) return msg;
   return null;
 }
@@ -123,9 +144,57 @@ function* scanFrames(node, from, last) {
   yield wireEncode({ t: W.scanEnd, from, count: Math.max(0, last - from + 1) });
 }
 
+// What the open mempool holds as getWaiting lists it (WALLET_WAITING), chosen when asked: best
+// rate first, within a fresh block's bytes and items.
+function waitingEntries(node, limits) {
+  const out = [];
+  let bytes = 0;
+  for (const e of node.mempool.byRate()) {
+    if (out.length >= limits.items) break;
+    if (bytes + e.bytes > limits.bytes) continue;
+    out.push(e);
+    bytes += e.bytes;
+  }
+  return out;
+}
+
+// The pages of a getWaiting answer, each made as the wallet reads it, then the end.
+function* waitingFrames(node, limits) {
+  const tip = node.height;
+  const entries = waitingEntries(node, limits);
+  let page = [];
+  let size = 0;
+  let count = 0;
+  for (const e of entries) {
+    let item;
+    try {
+      const { kind, core, cts } = blockBody([e.tx], () => NO_PROOF).items[0];
+      item = { kind, core, cts };
+    } catch {
+      continue;
+    }
+    const n = item.core.length + item.cts.reduce((s, c) => s + c.length, 0) + ITEM_WIRE_MORE;
+    if (page.length > 0 && size + n > limits.pageBytes) {
+      yield wireEncode({ t: W.waiting, tip, items: page });
+      page = [];
+      size = 0;
+    }
+    page.push(item);
+    size += n;
+    count += 1;
+  }
+  if (page.length > 0) yield wireEncode({ t: W.waiting, tip, items: page });
+  yield wireEncode({ t: W.waitingEnd, tip, count });
+}
+
 // The frames that answer a request (as walletRequest gives it), in order: one for hello and
-// getHeaders, one for each block of a scan range and then its end. Made as they are read.
-export function* walletAnswer(node, msg) {
+// getHeaders, one for each block of a scan range and then its end, the pages of what waits and
+// then its end. Made as they are read. waiting: the bounds of a getWaiting answer.
+export function* walletAnswer(node, msg, waiting = WALLET_WAITING) {
+  if (msg.t === W.getWaiting) {
+    yield* waitingFrames(node, waiting);
+    return;
+  }
   const height = node.height;
   if (msg.t === W.hello) {
     yield wireEncode({ t: W.status, height, range: WALLET_RANGE, start: BigInt(node.network.genesis.timeMs) });
@@ -208,11 +277,12 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
         conn.link.send(submitted(handIn(conn, msg.item)));
         return done();
       }
-      if (msg.t !== W.getScan) {
+      if (msg.t !== W.getScan && msg.t !== W.getWaiting) {
         for (const frame of walletAnswer(node, msg)) conn.link.send(frame);
         return done();
       }
-      // A scan range: one frame for each block, made only when the link has room for it.
+      // A scan range, or what waits: one frame for each block or page, made only when the link
+      // has room for it.
       if (!conn.link.stream(walletAnswer(node, msg), () => done())) hangUp();
       return undefined;
     }

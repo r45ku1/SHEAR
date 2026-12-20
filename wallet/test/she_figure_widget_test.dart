@@ -52,6 +52,7 @@ void main() {
           r"              : 'Remove ${v.name} from this wallet? The programme stays at the vort1 origin. The Reserve stays.'",
       'line', // a Shearview row subtitle that carries a memo (_shearviewSubtitleLine)
       't.memoPlain!', // the new-memo body
+      'qrIncomingSubtitle(row', // a waiting payment in that carries the sender's memo (_v13Shearview, C-1275)
       'qrHistorySubtitle(row', // a new-chain Shearview row subtitle that carries a memo (_v13Shearview)
       'tabs[n].name', // a vortice chip
       'cur.name', // the open vortice's name

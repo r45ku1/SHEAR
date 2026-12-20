@@ -52,6 +52,7 @@ import 'qr/qr_wallet_controller.dart';
 import 'qr/qr_pending_change.dart';
 import 'qr/qr_suite.dart';
 import 'qr/qr_history.dart';
+import 'qr/qr_incoming_waiting.dart';
 import 'qr_private_codes_section.dart';
 import 'shear_ctf.dart';
 import 'shear_ctf_cli.dart';
@@ -4442,6 +4443,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
         ],
         if (qrPendingLine(_qr!.controller) case final line?)
           SheText(line, key: const Key('qr-pending'), style: TextStyle(color: shearMutedOf(context), fontSize: 13)),
+        // A payment in waiting for its block (C-1275): its own line, part of no figure.
+        QrIncomingWaitingLine(incoming: _qr!.controller.incomingWaiting),
         for (final (i, entry) in qrPendingEntries(_qr!.controller).indexed)
           SheText(entry, key: Key('qr-pending-entry-$i'), style: TextStyle(color: shearMutedOf(context), fontSize: 12)),
         // The change of a transaction being sent or waiting for its block: no figure, the chain's
@@ -5006,11 +5009,16 @@ class ShearWalletAppState extends State<ShearWalletApp>
   /// own record of each hand-in, wallet memory that is not saved.
   List<QrHandedTx> _v13Waiting() => _qr?.controller.waitingTxs ?? const [];
 
+  /// Payments in that wait for their block in the followed node's open mempool (C-1275): the
+  /// controller's own memory, not saved, part of no figure.
+  List<QrIncomingRow> _v13IncomingRows() => incomingWaitingRows(_qr?.controller.incomingWaiting ?? const []);
+
   /// Shearview on the new chain: the same History layout, fed from the new chain's ledger. A
   /// tap opens the row's Advanced / raw Tx detail.
   Widget _v13Shearview(BuildContext context) {
     final tip = _qr?.controller.sync.ledger.height ?? 0;
     final rows = _v13HistoryRows().where((r) => qrHistoryMatches(r, shearviewQuery.text)).toList();
+    final incoming = _v13IncomingRows().where((r) => qrIncomingMatches(r, shearviewQuery.text)).toList();
     return _card([
       const SheText(
         'Shearview  S_{μν}',
@@ -5044,11 +5052,26 @@ class ShearWalletAppState extends State<ShearWalletApp>
           ),
         ],
       ),
-      if (rows.isEmpty)
+      if (rows.isEmpty && incoming.isEmpty)
         SheText(
           'No landings yet. A found block seals hash bonus and your pot share (after the pool fee) to this dest in that block. Spendable once an anchor holds them, after ${ShearLedger.spendableConfirmations} confirmations, up to 7 blocks later. Tap a row for its Advanced / raw Tx detail.',
           key: const Key('shearview-empty'),
           style: TextStyle(color: shearMutedOf(context)),
+        ),
+      // Payments in waiting for their block (C-1275), on top: wallet memory, no figure.
+      for (final (n, row) in incoming.indexed)
+        ListTile(
+          key: Key('shearview-incoming-row-$n'),
+          dense: true,
+          isThreeLine: true,
+          selected: row.id == _qrFocusedRowId,
+          title: SheText(qrIncomingTitle(row)),
+          // A memo is the sender's text: drawn as ForeignText, never as a figure of the wallet's.
+          subtitle: row.memo.isEmpty ? SheText(qrIncomingSubtitle(row)) : ForeignText(qrIncomingSubtitle(row)),
+          onTap: () => setState(() {
+            _qrFocusedRowId = row.id;
+            _shearviewRaw = true;
+          }),
         ),
       for (final (n, row) in rows.indexed)
         ListTile(
@@ -5461,6 +5484,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
     if (widget.newChain) {
       final rows = _v13HistoryRows().where((r) => r.id == _qrFocusedRowId);
       header = rows.isEmpty ? '' : qrHistoryRawHeader(rows.first, tip: _qr?.controller.sync.ledger.height ?? 0);
+      final waitingIn = _v13IncomingRows().where((r) => r.id == _qrFocusedRowId);
+      if (rows.isEmpty && waitingIn.isNotEmpty) header = qrIncomingRawHeader(waitingIn.first);
     }
     return ColoredBox(
       key: const Key('resistance-cli'),
