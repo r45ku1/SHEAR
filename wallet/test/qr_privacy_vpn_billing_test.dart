@@ -229,7 +229,8 @@ void main() {
         handed.add(s);
         return true;
       }, receipt: okReceipt);
-      expect((pays, handed), (0, ['ab' * 32]));
+      expect(pays, 0);
+      expect(handed, ['ab' * 32]);
       // It holds it, but this session's node has not answered for it: state none means nothing.
       await b.round(bill: _bill(known: false), credit: credit, receipt: okReceipt);
       expect(b.step, isA<QrVpnWaitNode>());
@@ -391,7 +392,8 @@ void main() {
       final good = _plan(consented: _rate, spent: BigInt.from(7), pending: {'creditId': _mine, 'value': 5}).toJson();
       final bad = QrVpnPlan.fromJson({...good, 'secret': 'zz'}, now: _july);
       expect(bad.secret, isNot('zz'));
-      expect((bad.consentedRate, bad.spent, bad.pending), (null, BigInt.from(7), {'creditId': _mine, 'value': 5}));
+      expect((bad.consentedRate, bad.spent), (null, BigInt.from(7)));
+      expect(bad.pending, {'creditId': _mine, 'value': 5});
       final noSpend = QrVpnPlan.fromJson({...good, 'spent': 'x'}, now: _july);
       expect(noSpend.spent, noSpend.cap);
       expect(_next(noSpend, _bill()), isA<QrVpnCapReached>());
