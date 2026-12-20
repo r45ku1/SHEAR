@@ -19,16 +19,29 @@
 // marked not read: no count of them is shown, and the next ballot, which the wallet reads from
 // its start, is shown in full.
 //
-// The wallet file. A whole state lists the votes of each ballot (tag, choice, block). A light
-// state, one kept to go back to on a reorg, writes only how many there were: it is an earlier
-// block of the same chain, so those are the first of the votes the ledger's own state lists, and
-// a file does not grow with the square of the chain (the ledger's light states, as for its
-// credits). In memory every state keeps its votes, and goes back exactly.
+// What a ballot keeps of its votes. A tag may vote up to eight times on one ballot, and the
+// wallet reads every vote of the chain, so a ballot keeps one by one only the votes a reorg can
+// still take back: those above the deepest state the wallet keeps to go back to
+// ([qrBallotKeepBlocks]). Below that it keeps each tag's last choice, which is all the count of
+// that tag needs. The counts stay exact, and what a ballot holds grows with its tags and the
+// votes of the last blocks, never with every vote cast.
+//
+// The wallet file. A whole state lists the votes each ballot keeps (tag, choice, block): each
+// tag's last choice at or below the ballot's floor, then every vote above it, with the floor and
+// how many votes the ballot had. A light state, one kept to go back to on a reorg, writes only how
+// many votes there were: it is an earlier block of the same chain, so they are the first votes of
+// the ledger's own state, and the wallet goes back to it from its own copy of them; a file does
+// not grow with the square of the chain (the ledger's light states, as for its credits). A whole
+// state (the wallet file's own, or the one a wallet goes back to when a branch it was reading does
+// not hold) has its own copy of the votes, and goes back exactly.
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'qr_block.dart' show qrKindLock, qrKindReserve, qrLockCoreLen, qrReserveCoreLen;
 import 'qr_reserve.dart';
 import 'qr_suite.dart';
+import 'qr_wallet_client.dart' show qrWalletRange;
+import 'qr_wallet_sync.dart' show qrReorgMaxDepth;
 
 /// The ballot's choices in the order the screen shows them. The chain's choice byte is the
 /// place here + 1: 1 up, 2 hold, 3 down (reserve_tx.js).
@@ -59,60 +72,123 @@ class QrBallotView {
   int? get cast => counts?.fold<int>(0, (s, n) => s + n);
 }
 
-/// One vote in the chain's order, newest first: a state kept to go back to holds the newest it
-/// had, and shares the rest with every later one.
+/// How many blocks below the last one read a ballot keeps its votes one by one: as deep as the
+/// oldest state the wallet keeps to go back to (qr_wallet_sync.dart keeps one every range, and
+/// the newest below the reorg depth and a range). No reorg the wallet follows takes back a
+/// deeper vote.
+const int qrBallotKeepBlocks = qrReorgMaxDepth + 2 * qrWalletRange;
+
+/// One vote, as its block shows it.
 class _Vote {
-  _Vote(this.tag, this.choice, this.height, this.prev) : n = (prev?.n ?? 0) + 1;
+  const _Vote(this.tag, this.choice, this.height);
   final String tag;
   final int choice;
   final int height;
-  final _Vote? prev;
-
-  /// How many votes up to this one.
-  final int n;
 }
 
 class _Ballot {
-  _Ballot(this.epoch, this.live, this.read, this.head) {
-    for (var v = head; v != null; v = v.prev) {
-      if (!_last.containsKey(v.tag)) _last[v.tag] = v.choice;
+  _Ballot(this.epoch, this.live, this.read);
+
+  /// A ballot that keeps these votes (each tag's last at or below `floor`, then every one above
+  /// it, in the chain's order), out of `cast` votes in all.
+  factory _Ballot.of(int epoch, int? live, bool read, Iterable<_Vote> votes, int floor, int cast) {
+    final b = _Ballot(epoch, live, read)..floor = floor;
+    for (final v in votes) {
+      if (v.height <= floor) {
+        b._settled[v.tag] = v;
+      } else {
+        b._recent.add(v);
+      }
+      b._last[v.tag] = v.choice;
     }
-    for (final c in _last.values) {
-      counts[c - 1] += 1;
+    b._settledCount = cast - b._recent.length;
+    for (final c in b._last.values) {
+      b.counts[c - 1] += 1;
     }
+    return b;
   }
 
   final int epoch;
   int? live;
   bool read;
-  _Vote? head;
+
+  // Each tag's last vote at or below [floor] (the newest vote kept only so), in the chain's order
+  // of those votes, and how many votes there were up to there.
+  final Map<String, _Vote> _settled = {};
+  int floor = 0;
+  int _settledCount = 0;
+  // Every vote above [floor], in the chain's order.
+  final ListQueue<_Vote> _recent = ListQueue();
 
   // Each tag's last choice, and the counts they make.
   final Map<String, int> _last = {};
   final List<int> counts = [0, 0, 0];
+
+  /// How many votes the ballot has had.
+  int get cast => _settledCount + _recent.length;
 
   void add(String tag, int choice, int height) {
     final was = _last[tag];
     if (was != null) counts[was - 1] -= 1;
     counts[choice - 1] += 1;
     _last[tag] = choice;
-    head = _Vote(tag, choice, height, head);
+    _recent.addLast(_Vote(tag, choice, height));
   }
 
-  _Kept keep() => _Kept(epoch, live, read, head, null);
+  /// After the block at `height`: a vote no reorg can take back any more is kept only as its
+  /// tag's last choice.
+  void settle(int height) {
+    final below = height - qrBallotKeepBlocks;
+    while (_recent.isNotEmpty && _recent.first.height <= below) {
+      final v = _recent.removeFirst();
+      // To the end: the map keeps each tag's last vote in the chain's order.
+      _settled.remove(v.tag);
+      _settled[v.tag] = v;
+      _settledCount += 1;
+      floor = v.height;
+    }
+  }
+
+  /// How many votes it had after the block at `height`; null when that block is below the votes
+  /// it keeps one by one.
+  int? castAt(int height) {
+    if (height < floor) return null;
+    var n = cast;
+    for (var i = _recent.length - 1; i >= 0 && _recent.elementAt(i).height > height; i--) {
+      n -= 1;
+    }
+    return n;
+  }
+
+  /// The same ballot as it stood after the block at `height` (not below [floor]).
+  _Ballot at(int height, int? live, bool read) => _Ballot.of(
+        epoch,
+        live,
+        read,
+        [
+          ..._settled.values,
+          for (final v in _recent)
+            if (v.height <= height) v,
+        ],
+        floor,
+        castAt(height)!,
+      );
+
+  /// As a state to go back to holds it: whole, with a copy of the votes it keeps; light, with
+  /// only how many votes it had.
+  _Kept keep({required bool light}) => _Kept(epoch, live, read, light ? null : List.unmodifiable([..._settled.values, ..._recent]), floor, cast);
 }
 
-/// A ballot as a state to go back to holds it: its votes, or, read from a wallet file's earlier
-/// state, only how many (`n`).
+/// A ballot as a state to go back to holds it: the votes it keeps, the floor at or below which
+/// it keeps only each tag's last, and how many votes it had; or, in a light state, only how many.
 class _Kept {
-  const _Kept(this.epoch, this.live, this.read, this.head, this.n);
+  const _Kept(this.epoch, this.live, this.read, this.votes, this.floor, this.count);
   final int epoch;
   final int? live;
   final bool read;
-  final _Vote? head;
-  final int? n;
-
-  int get count => n ?? head?.n ?? 0;
+  final List<_Vote>? votes;
+  final int floor;
+  final int count;
 }
 
 const int _lockStep = 0, _withdrawStep = 1, _voteStep = 2;
@@ -155,7 +231,7 @@ class QrBallotTally {
   // The live locks of each unit, or null when the wallet did not read them from block 1.
   List<int>? _units = [0, 0];
   // No lock exists before the first block, so epoch 0 opens with none.
-  _Ballot _open = _Ballot(0, 0, true, null);
+  _Ballot _open = _Ballot(0, 0, true);
   _Ballot? _next;
   QrBallotView? _view;
 
@@ -217,7 +293,7 @@ class QrBallotTally {
   void apply(QrBallotPlan p) {
     if (p.height != height + 1) throw QrError('qr_ledger_height');
     // The first block of the cutoff opens the next epoch's ballot on the locks live before it.
-    if (p.cutoff && _next == null) _next = _Ballot(p.nextEpoch, _liveVotes, true, null);
+    if (p.cutoff && _next == null) _next = _Ballot(p.nextEpoch, _liveVotes, true);
     for (final s in p._steps) {
       switch (s.kind) {
         case _lockStep:
@@ -250,9 +326,12 @@ class QrBallotTally {
     // one from now. (A clock with no cutoff opens it here, on the locks live.)
     final begins = p.begins;
     if (begins != null) {
-      _open = _next ?? _Ballot(begins, _liveVotes, true, null);
+      _open = _next ?? _Ballot(begins, _liveVotes, true);
       _next = null;
     }
+    // The votes no reorg can reach any more: each tag's last choice is all they leave.
+    _open.settle(p.height);
+    _next?.settle(p.height);
     height = p.height;
     _view = null;
   }
@@ -280,29 +359,29 @@ class QrBallotTally {
     return _view = v;
   }
 
-  /// The ballots at this block. `light`: a state kept to go back to, written with how many votes
+  /// The ballots at this block. `light`: a state kept to go back to, which holds how many votes
   /// each ballot had rather than the votes.
   QrBallotTallySnapshot snapshot({bool light = false}) =>
-      QrBallotTallySnapshot._(light, height, _units == null ? null : List.unmodifiable(_units!), _open.keep(), _next?.keep());
+      QrBallotTallySnapshot._(light, height, _units == null ? null : List.unmodifiable(_units!), _open.keep(light: light), _next?.keep(light: light));
 
-  /// Go back to a saved state. A ballot that state holds only the count of (a wallet file's
-  /// earlier state) takes its votes from this tally's own copy of the same ballot: the first
-  /// ones, up to that state's block. When they are not that many, the ballot is not read.
+  /// Go back to a saved state. A ballot that state holds only the count of (a light state: an
+  /// earlier block of this tally's own chain) takes its votes from this tally's own copy of the
+  /// same ballot: the first ones, up to that state's block. When they are not that many, or that
+  /// block is below the votes the copy keeps one by one, the ballot is not read (no count, never
+  /// a wrong one).
   void restore(QrBallotTallySnapshot s) {
     final mine = [_open, ?_next];
     _Ballot back(_Kept k) {
-      final n = k.n;
-      if (n == null) return _Ballot(k.epoch, k.live, k.read, k.head);
+      final votes = k.votes;
+      if (votes != null) return _Ballot.of(k.epoch, k.live, k.read, votes, k.floor, k.count);
       _Ballot? same;
       for (final b in mine) {
         if (b.epoch == k.epoch) same = b;
       }
-      var v = same?.head;
-      while (v != null && v.height > s.height) {
-        v = v.prev;
-      }
-      final ok = (v?.n ?? 0) == n && (same?.read ?? true);
-      return _Ballot(k.epoch, k.live, k.read && ok, ok ? v : null);
+      if (same == null) return _Ballot(k.epoch, k.live, k.read && k.count == 0);
+      final had = same.castAt(s.height);
+      if (had == null || had != k.count || !same.read) return _Ballot(k.epoch, k.live, false);
+      return same.at(s.height, k.live, k.read);
     }
 
     final keptNext = s._next, keptUnits = s._units;
@@ -319,9 +398,9 @@ class QrBallotTally {
   /// the clock says are open there, not read, and the live locks not known.
   void unread(int height, ({int epoch, int? start, bool waiting}) clock) {
     _units = null;
-    _open = _Ballot(clock.epoch, null, false, null);
+    _open = _Ballot(clock.epoch, null, false);
     // The cutoff's first block opened the next ballot when that block has been read.
-    _next = !clock.waiting && height - 1 - clock.start! >= net.voteBlocks ? _Ballot(clock.epoch + 1, null, false, null) : null;
+    _next = !clock.waiting && height - 1 - clock.start! >= net.voteBlocks ? _Ballot(clock.epoch + 1, null, false) : null;
     this.height = height;
     _view = null;
   }
@@ -341,23 +420,25 @@ class QrBallotTallySnapshot {
   /// The same state in its light form.
   QrBallotTallySnapshot lighten() => light ? this : QrBallotTallySnapshot._(true, height, _units, _open, _next);
 
-  /// The wallet file's form, an optional part of the lock book's: each ballot's votes, or in the
-  /// light form how many. A state read from a file is written as it was read.
+  /// The wallet file's form, an optional part of the lock book's: the votes each ballot keeps
+  /// (with its floor and how many votes it had, once it keeps some only as a tag's last), or in
+  /// the light form how many votes it had. A state read from a file is written as it was read.
   Map<String, Object?> toJson() {
     Map<String, Object?> one(_Kept k) {
-      final listed = !light && k.n == null;
-      final votes = <List<Object>>[];
-      if (listed) {
-        for (var v = k.head; v != null; v = v.prev) {
-          votes.add([v.tag, v.choice, v.height]);
+      final votes = light ? null : k.votes;
+      final out = <String, Object?>{'epoch': k.epoch, 'live': k.live, 'read': k.read};
+      if (votes == null) {
+        out['n'] = k.count;
+      } else {
+        out['votes'] = [
+          for (final v in votes) [v.tag, v.choice, v.height],
+        ];
+        if (k.floor > 0) {
+          out['floor'] = k.floor;
+          out['cast'] = k.count;
         }
       }
-      return {
-        'epoch': k.epoch,
-        'live': k.live,
-        'read': k.read,
-        if (listed) 'votes': votes.reversed.toList() else 'n': k.count,
-      };
+      return out;
     }
 
     final next = _next;
@@ -383,25 +464,35 @@ class QrBallotTallySnapshot {
       final epoch = b['epoch'], live = b['live'], read = b['read'], votes = b['votes'], n = b['n'];
       if (epoch is! int || epoch < 0 || (live != null && (live is! int || live < 0)) || read is! bool) shape();
       if ((votes == null) == (n == null)) shape();
+      final floor = b['floor'], cast = b['cast'];
       if (n != null) {
-        if (n is! int || n < 0) shape();
-        return _Kept(epoch, live as int?, read, null, n);
+        if (n is! int || n < 0 || floor != null || cast != null) shape();
+        return _Kept(epoch, live as int?, read, null, 0, n);
       }
       if (votes is! List) shape();
-      _Vote? head;
+      // A floor comes with how many votes the ballot had; a file without either keeps every vote.
+      if ((floor == null) != (cast == null)) shape();
+      if (floor != null && (floor is! int || floor < 1 || floor > height || cast is! int)) shape();
+      final low = (floor as int?) ?? 0;
+      final list = <_Vote>[];
+      final once = <String>{};
       for (final v in votes) {
         if (v is! List || v.length != 3) shape();
         final tag = v[0], choice = v[1], at = v[2];
         if (tag is! String || choice is! int || choice < 1 || choice > qrBallotOptions.length || at is! int || at < 1 || at > height) shape();
-        if (head != null && at < head.height) shape();
+        if (list.isNotEmpty && at < list.last.height) shape();
         try {
           if (qrHexOf(qrHexBytes(tag, qrDigestLen)) != tag) shape();
         } on QrError {
           shape();
         }
-        head = _Vote(tag, choice, at, head);
+        // At or below the floor a tag is kept once: its last choice there.
+        if (at <= low && !once.add(tag)) shape();
+        list.add(_Vote(tag, choice, at));
       }
-      return _Kept(epoch, live as int?, read, head, null);
+      final total = (cast as int?) ?? list.length;
+      if (total < list.length) shape();
+      return _Kept(epoch, live as int?, read, List.unmodifiable(list), low, total);
     }
 
     final open = one(j['open']);

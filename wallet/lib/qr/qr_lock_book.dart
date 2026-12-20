@@ -65,6 +65,10 @@ class QrOwnLock {
   /// The block that spent this leaf (a claim, a vote or a withdrawal), or null.
   int? spentAt;
 
+  /// The place in that block of the Reserve action that spent it; null while it is live, and for
+  /// a lock a wallet file written before the place was kept names as spent.
+  int? spentIn;
+
   Uint8List leaf(Uint8List nk) => qrLockLeaf(qrLockCommit(value: value, addr: qrOwnerTag(nk, d), rho: rho, r: r), id, unlock, next);
 
   Map<String, Object?> toJson() => {
@@ -85,11 +89,12 @@ class QrOwnLock {
 
 /// The lock book at one height, to go back to (a reorg) or to save.
 class QrLockBookSnapshot {
-  QrLockBookSnapshot._(this.height, this._tree, this._locks, this._spentAt, this._starts, this._frontiers, this._ballots);
+  QrLockBookSnapshot._(this.height, this._tree, this._locks, this._spentAt, this._spentIn, this._starts, this._frontiers, this._ballots);
   final int height;
   final QrTreeSnapshot _tree;
   final List<QrOwnLock> _locks;
   final List<int?> _spentAt;
+  final List<int?> _spentIn;
   final List<int> _starts;
   final Map<int, QrTreeFrontier> _frontiers;
 
@@ -97,7 +102,7 @@ class QrLockBookSnapshot {
   final QrBallotTallySnapshot? _ballots;
 
   /// The same state, its ballot counts in their light form (a state kept to go back to).
-  QrLockBookSnapshot lighten() => QrLockBookSnapshot._(height, _tree, _locks, _spentAt, _starts, _frontiers, _ballots?.lighten());
+  QrLockBookSnapshot lighten() => QrLockBookSnapshot._(height, _tree, _locks, _spentAt, _spentIn, _starts, _frontiers, _ballots?.lighten());
 
   Map<String, Object?> toJson() => {
         'height': height,
@@ -105,7 +110,10 @@ class QrLockBookSnapshot {
         'starts': _starts,
         'frontiers': {for (final e in _frontiers.entries) '${e.key}': e.value.toJson()},
         'locks': [
-          for (var i = 0; i < _locks.length; i++) (_locks[i].toJson()..['spentAt'] = _spentAt[i]),
+          for (var i = 0; i < _locks.length; i++)
+            (_locks[i].toJson()
+              ..['spentAt'] = _spentAt[i]
+              ..addAll({if (_spentIn[i] != null) 'spentIn': _spentIn[i]})),
         ],
         if (_ballots != null) 'ballot': _ballots.toJson(),
       };
@@ -134,6 +142,7 @@ class QrLockBookSnapshot {
     }
     final locks = <QrOwnLock>[];
     final spentAt = <int?>[];
+    final spentIn = <int?>[];
     for (final raw in rawLocks) {
       if (raw is! Map) throw QrError('qr_state_shape');
       final h = raw['height'], pos = raw['position'], v = raw['value'], unlock = raw['unlock'], next = raw['next'], spent = raw['spentAt'];
@@ -142,6 +151,9 @@ class QrLockBookSnapshot {
       if (value == null || '$value' != v || !qrLockUnits.contains(value)) throw QrError('qr_state_shape');
       if (h < 1 || h > height || pos < 0 || pos >= probe.size || unlock < 1 || next < 0) throw QrError('qr_state_shape');
       if (spent != null && ((spent as int) <= h || spent > height)) throw QrError('qr_state_shape');
+      // The place of the action that spent it: optional (a file written before it was kept).
+      final place = raw['spentIn'];
+      if (place != null && (place is! int || place < 0 || spent == null)) throw QrError('qr_state_shape');
       final ballot = raw['ballot'], cast = raw['cast'];
       if ((ballot != null && (ballot is! int || ballot < 1)) || cast is! List || cast.length != 2 || cast.any((x) => x is! int || x < 0 || x > 3)) throw QrError('qr_state_shape');
       final rho = qrHexBytes(raw['rho'], 48);
@@ -158,7 +170,9 @@ class QrLockBookSnapshot {
         nf: qrLockNullifier(keys.nk, rho),
         ballot: ballot as int?,
         cast: cast.cast<int>(),
-      )..spentAt = spent as int?;
+      )
+        ..spentAt = spent as int?
+        ..spentIn = place as int?;
       // A live lock is the leaf its own fields, under this wallet's key, commit to.
       if (spent == null) {
         bool reaches;
@@ -171,22 +185,26 @@ class QrLockBookSnapshot {
       }
       locks.add(lock);
       spentAt.add(lock.spentAt);
+      spentIn.add(lock.spentIn);
     }
     // The ballot counts, when the file keeps them (optional: an older file loads without them).
     final rawBallot = j['ballot'];
     final ballots = rawBallot == null ? null : QrBallotTallySnapshot.fromJson(rawBallot, height);
-    return QrLockBookSnapshot._(height, tree, locks, spentAt, starts, frontiers, ballots);
+    return QrLockBookSnapshot._(height, tree, locks, spentAt, spentIn, starts, frontiers, ballots);
   }
 }
 
 /// What a block does to the lock tree, worked out with nothing changed.
 class QrLockPlan {
-  QrLockPlan._(this.height, this.leaves, this.marks, this.made, this.spent, this.opens, this.ballot);
+  QrLockPlan._(this.height, this.leaves, this.marks, this.made, this.spent, this.spentIn, this.opens, this.ballot);
   final int height;
   final List<Uint8List> leaves;
   final Set<int> marks;
   final List<QrOwnLock> made;
   final List<QrOwnLock> spent;
+
+  /// The place in the block of the Reserve action that spends each of [spent].
+  final List<int> spentIn;
   final bool opens;
 
   /// What the block does to the ballot counts.
@@ -215,6 +233,13 @@ class QrLockBook {
 
   /// The leaves in the lock tree.
   int get size => _tree.size;
+
+  /// Every state of this wallet's locks that a block has spent (by a stake claim, a vote or a
+  /// withdrawal), with the block and the place of the action that spent it.
+  List<QrOwnLock> get spent => [
+        for (final l in _locks)
+          if (l.spentAt != null) l,
+      ];
 
   /// This wallet's locks as they stand, in tree order.
   List<QrOwnLock> get live => [
@@ -302,8 +327,10 @@ class QrLockBook {
     final marks = <int>{};
     final made = <QrOwnLock>[];
     final spent = <QrOwnLock>[];
+    final spentIn = <int>[];
     final base = _tree.size;
-    for (final raw in items) {
+    for (var at = 0; at < items.length; at++) {
+      final raw = items[at];
       if (raw is! Map) throw QrError('qr_body_item');
       final core = raw['core'];
       if (core is! Uint8List) throw QrError('qr_body_item');
@@ -342,7 +369,10 @@ class QrLockBook {
         final mode = core[4 + 7 * qrDigestLen + 16];
         final lockNf = _part(core, 2), noteNf = _part(core, 3);
         final old = _byNf[qrHexOf(lockNf)];
-        if (old != null && old.spentAt == null) spent.add(old);
+        if (old != null && old.spentAt == null) {
+          spent.add(old);
+          spentIn.add(at);
+        }
         if (mode == 1) continue;
         final newLeaf = Uint8List.fromList(_part(core, 4));
         if (old != null && old.spentAt == null) {
@@ -390,7 +420,7 @@ class QrLockBook {
         leaves.add(newLeaf);
       }
     }
-    return QrLockPlan._(height, leaves, marks, made, spent, opens, ballots.plan(height, items, before, start));
+    return QrLockPlan._(height, leaves, marks, made, spent, spentIn, opens, ballots.plan(height, items, before, start));
   }
 
   /// The lock root after the block of `plan`.
@@ -402,8 +432,10 @@ class QrLockBook {
     for (var i = 0; i < plan.leaves.length; i++) {
       _tree.append(plan.leaves[i], mark: plan.marks.contains(i));
     }
-    for (final l in plan.spent) {
-      l.spentAt = plan.height;
+    for (var i = 0; i < plan.spent.length; i++) {
+      plan.spent[i]
+        ..spentAt = plan.height
+        ..spentIn = plan.spentIn[i];
     }
     for (final l in plan.made) {
       _locks.add(l);
@@ -421,7 +453,14 @@ class QrLockBook {
   /// The lock book at this block. `light`: a state kept to go back to (its ballot counts are
   /// written in their light form).
   QrLockBookSnapshot snapshot({bool light = false}) => QrLockBookSnapshot._(
-      height, _tree.snapshot(), List.of(_locks), [for (final l in _locks) l.spentAt], List.of(_starts), Map.of(_frontiers), ballots.snapshot(light: light));
+      height,
+      _tree.snapshot(),
+      List.of(_locks),
+      [for (final l in _locks) l.spentAt],
+      [for (final l in _locks) l.spentIn],
+      List.of(_starts),
+      Map.of(_frontiers),
+      ballots.snapshot(light: light));
 
   void restore(QrLockBookSnapshot s) {
     _tree.restore(s._tree);
@@ -429,7 +468,9 @@ class QrLockBook {
       ..clear()
       ..addAll(s._locks);
     for (var i = 0; i < _locks.length; i++) {
-      _locks[i].spentAt = s._spentAt[i];
+      _locks[i]
+        ..spentAt = s._spentAt[i]
+        ..spentIn = s._spentIn[i];
     }
     _byNf
       ..clear()

@@ -50,10 +50,10 @@ void main() {
   List<QrHistoryRow> named(List<QrHistoryRow> rows, String digest) => [for (final r in rows) if (r.digest != null && qrHexOf(r.digest!) == digest) r];
 
   // What each build's row says it moved: a lock what it locked, a stake claim the locked return
-  // the chain minted, a withdrawal the lock's unit it gave back, a vote the levy it paid.
-  BigInt amountOf(Map<String, dynamic> b) {
+  // the chain minted, a withdrawal the lock's unit it gave back. A vote moves nothing: no amount.
+  BigInt? amountOf(Map<String, dynamic> b) {
     if (b['kind'] == 'lock') return qrLockUnits[b['unit'] as int] * BigInt.from(b['locks'] as int);
-    if (b['mode'] == 'vote') return BigInt.parse(b['fee'] as String);
+    if (b['mode'] == 'vote') return null;
     return BigInt.parse(b['mint'] as String);
   }
 
@@ -120,6 +120,35 @@ void main() {
       expect(r.amount, amountOf(builds[n]!.b), reason: '$n: the same amount waiting and landed');
     }
     expect(named(after, builds[names[3]]!.b['digest'] as String).single.waiting, isTrue, reason: 'the claim no block took still waits');
+  }, skip: skip);
+
+  test('a mined claim the wallet handed in is a waiting row of the mined-claim kind (item kind 3), with the note it makes', () {
+    final ledger = fresh();
+    readTo(ledger, 104);
+    // The record the controller keeps for a mined claim it hands in: kind 'mined', the value
+    // claimed (the note it makes), its levy, the note's commitment, no note or lock spent.
+    final value = BigInt.from(1250000000000), fee = BigInt.from(1000);
+    final cm = Uint8List(48)
+      ..[0] = 0x6d
+      ..[47] = 1;
+    final id = Uint8List(48)
+      ..[0] = 0x6e
+      ..[47] = 2;
+    final t = QrHandedTx(kind: 'mined', amount: value, fee: fee, change: BigInt.zero, mint: BigInt.zero, notes: [cm], digest: id, spent: const [], lock: null, at: 104, state: QrHandedState.waiting, handedAt: 104);
+    final r = qrHistoryRows(ledger, waiting: [t]).first;
+    expect(r.waiting, isTrue);
+    expect(r.kind, kQrHistoryClaim);
+    expect(r.amount, value);
+    expect(r.fee, fee);
+    expect(qrHistoryTitle(r, tip: ledger.height), '$kQrHistoryWaiting  $kQrHistoryClaim  ${sheText(value)} SHE');
+    final raw = qrHistoryRawHeader(r, tip: ledger.height);
+    expect(raw, contains('kind        $kQrHistoryClaim'));
+    expect(raw, contains('note in     ${sheText(value)} SHE  cm ${qrHexOf(cm)}'));
+    expect(raw, contains('levy        ${sheText(fee)} SHE'));
+    expect(raw, isNot(contains('lock out')));
+    // A kind the wallet does not know is no guess.
+    final odd = QrHandedTx(kind: 'other', amount: value, fee: fee, change: BigInt.zero, mint: BigInt.zero, notes: [cm], digest: id, spent: const [], lock: null, at: 104, state: QrHandedState.waiting, handedAt: 104);
+    expect(qrHistoryRows(ledger, waiting: [odd]).first.kind, kSheUnknown);
   }, skip: skip);
 
   test('a stake claim and a lock withdrawal the wallet builds are waiting rows of their own kind and amount, with the notes they spend and make', () {

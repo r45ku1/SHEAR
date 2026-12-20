@@ -9,12 +9,17 @@
 // builds of the vector are never mined (a claim of the larger lock, a withdrawal with a note in).
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shear_wallet/qr/qr_block.dart';
+import 'package:shear_wallet/qr/qr_header_check.dart';
 import 'package:shear_wallet/qr/qr_history.dart';
 import 'package:shear_wallet/qr/qr_keys.dart';
+import 'package:shear_wallet/qr/qr_note_seal.dart' show qrDeliveryKeys, qrSealNote;
 import 'package:shear_wallet/qr/qr_private_codes.dart';
 import 'package:shear_wallet/qr/qr_reserve.dart';
+import 'package:shear_wallet/qr/qr_reserve_build.dart';
 import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/qr/qr_wallet_ledger.dart';
 import 'package:shear_wallet/qr/qr_wire.dart';
@@ -46,10 +51,11 @@ void main() {
   List<QrHistoryRow> named(List<QrHistoryRow> rows, String digest) => [for (final r in rows) if (r.digest != null && qrHexOf(r.digest!) == digest) r];
 
   // What each build's row says it moved: a lock what it locked, a stake claim the locked return
-  // the chain minted, a withdrawal the lock's unit it gave back, a vote the levy it paid.
-  BigInt amountOf(Map<String, dynamic> b) {
+  // the chain minted, a withdrawal the lock's unit it gave back. A vote moves nothing: its row has
+  // no amount, and its levy is shown once, as the levy line.
+  BigInt? amountOf(Map<String, dynamic> b) {
     if (b['kind'] == 'lock') return qrLockUnits[b['unit'] as int] * BigInt.from(b['locks'] as int);
-    if (b['mode'] == 'vote') return BigInt.parse(b['fee'] as String);
+    if (b['mode'] == 'vote') return null;
     return BigInt.parse(b['mint'] as String);
   }
 
@@ -77,7 +83,20 @@ void main() {
       final title = qrHistoryTitle(r, tip: ledger.height);
       expect(title, contains('h=${r.height}'));
       expect(title, contains(kindOf(b)));
-      expect(title, contains('${sheText(amountOf(b))} SHE'));
+      final fee = sheText(BigInt.parse(b['fee'] as String));
+      final amount = amountOf(b);
+      if (amount != null) {
+        expect(title, contains('${sheText(amount)} SHE'));
+      } else {
+        // A vote: the title names no figure at all (no dash either), and the levy is its one line.
+        expect(title, endsWith('  $kQrHistoryVote'), reason: title);
+        expect(title, isNot(contains(fee)), reason: title);
+        expect(title, isNot(contains(kSheUnknown)), reason: title);
+        expect(qrHistorySubtitle(r), endsWith('levy $fee SHE'));
+        final raw = qrHistoryRawHeader(r, tip: ledger.height);
+        expect(RegExp(RegExp.escape(fee)).allMatches(raw.split('\n').where((l) => !l.startsWith('note')).join('\n')).length, 1, reason: raw);
+        expect(raw, isNot(contains('amount ')), reason: raw);
+      }
     }
     for (final name in never) {
       expect(named(rows, builds[name]!.b['digest'] as String), isEmpty, reason: '$name was never mined: no row');
@@ -98,6 +117,176 @@ void main() {
       expect(raw, contains('kind        ${kindOf(b)}'), reason: raw);
       expect(raw, contains('levy        ${sheText(BigInt.parse(b['fee'] as String))} SHE'), reason: raw);
     }
+  }, skip: skip);
+
+  test('a landing mode is refused off a Reserve item or outside 1..3', () {
+    final keys = QrWalletKeys.fromSeed(seed);
+    final ledger = fresh();
+    readTo(ledger, blocks.length);
+    final saved = jsonDecode(jsonEncode(ledger.snapshot().toJson())) as Map<String, dynamic>;
+    final landings = (saved['landings'] as List).cast<Map<String, dynamic>>();
+    final lock = landings.indexWhere((l) => l['kind'] == qrKindLock);
+    final reserve = landings.indexWhere((l) => l['kind'] == qrKindReserve);
+    expect(lock, isNonNegative);
+    expect(reserve, isNonNegative);
+    expect(landings[lock].containsKey('mode'), isFalse, reason: 'only a Reserve item has a mode');
+    expect(landings[reserve]['mode'], inInclusiveRange(1, 3));
+    expect(() => QrLedgerSnapshot.fromJson(saved, keys), returnsNormally);
+    for (final (at, mode) in [(lock, 2), (reserve, 4), (reserve, 0), (reserve, '2')]) {
+      final bent = jsonDecode(jsonEncode(saved)) as Map<String, dynamic>;
+      ((bent['landings'] as List)[at] as Map)['mode'] = mode;
+      expect(() => QrLedgerSnapshot.fromJson(bent, keys), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_state_shape')), reason: 'landing $at mode $mode');
+    }
+  }, skip: skip);
+
+  // The block after the ledger's tip, with these items, made on the ledger itself (it holds the
+  // note and lock trees the block's roots come from) and read by it. `prev` is its tip's header.
+  final g = v['genesis'] as Map<String, dynamic>;
+  final genesis = QrChainPoint(id: qrHexBytes(g['id']), height: g['height'] as int, bits: g['bits'] as int, timeMs: BigInt.parse(g['timeMs'] as String));
+  Uint8List mine(QrWalletLedger ledger, Uint8List prev, List<Map<String, Object?>> items) {
+    final height = ledger.height + 1;
+    final body = <Object?>[
+      for (final w in items) <String, Object?>{'kind': w['kind'], 'core': w['core'], 'cts': w['cts']},
+    ];
+    final empty = qrH('emptyLeaf', const <Uint8List>[]);
+    final roots = qrTierRoots(body, null, empty);
+    final template = <String, Object>{
+      'coreRoot': roots.core,
+      'deliveryRoot': roots.delivery,
+      'proofRoot': roots.proof,
+      'noteRoot': ledger.tree.rootWith([
+        for (final t in qrPrunedTxNotes(body))
+          for (final n in t) n.cm,
+      ]),
+      'claimRoot': ledger.claimTree.rootWith(const []),
+      'lockRoot': ledger.locks.rootWith(ledger.locks.plan(height, body, ledger.keys)),
+      'dagRoot': empty,
+      'nextRoot': empty,
+      'seatRoot': empty,
+      'items': BigInt.from(body.length),
+      'nullifiers': BigInt.zero,
+      'claimNullifiers': BigInt.zero,
+      'bytes': BigInt.zero,
+    };
+    final coinbase = <String, Object>{'commitment': Uint8List(qrDigestLen), 'tier': 0, 'feeBps': 0};
+    final served = <String, Object>{
+      'coinbase': coinbase,
+      'template': template,
+      'body': <String, Object>{'items': body, 'proofRoot': empty},
+      'credits': const <Object>[],
+    };
+    final p = qrDecodeHeader(prev);
+    final parent = QrChainPoint(id: qrHeaderId(prev), height: height - 1, bits: p.bits, timeMs: p.timeMs);
+    final header = Uint8List(qrHeaderLen);
+    final d = ByteData.sublistView(header);
+    d.setUint32(0, qrHeaderVersion, Endian.little);
+    header.setRange(4, 52, parent.id);
+    header.setRange(52, 100, qrBodyRootFrom(template, qrCoinbaseDigest(coinbase)));
+    d.setUint64(100, (parent.timeMs + BigInt.from(90000)).toInt(), Endian.little);
+    d.setUint32(108, qrBitsAfter(genesis, parent), Endian.little);
+    final got = ledger.addBlock(height, header, served);
+    expect(got.ok, isTrue, reason: 'block $height ${got.reason}');
+    return header;
+  }
+
+  Uint8List u64(int n) => (ByteData(8)..setUint64(0, n, Endian.little)).buffer.asUint8List();
+
+  // A note of `value` SHE for this wallet's main code, as another wallet's transaction makes it:
+  // its commitment at `rho`, and its ciphertext sealed to this wallet.
+  ({Uint8List cm, Uint8List ct}) noteFor(QrWalletKeys keys, BigInt value, Uint8List rho, int id) {
+    final own = keys.address(0);
+    final to = qrDeliveryKeys(keys.seed, 0);
+    final r = Uint8List(32)
+      ..[0] = id
+      ..[1] = 0x77;
+    return (
+      cm: qrNoteCommit(value: value, asset: qrSheAsset, addr: own.addr, rho: rho, r: r),
+      ct: qrSealNote(xPublic: to.xPublic, hqcPublic: to.hqcPublic, value: value, asset: qrSheAsset, d: own.d, r: r),
+    );
+  }
+
+  Uint8List digest(int part, int id) => Uint8List(48)
+    ..[0] = part
+    ..[1] = id
+    ..[47] = 0x3c;
+
+  // A Reserve action of another wallet (mode 1 withdraw, 2 stake claim): its lock and its note in
+  // are its own (nullifiers this wallet never made), and its note out pays `value` to this wallet.
+  Map<String, Object?> otherReserve(QrWalletKeys keys, {required int mode, required BigInt value, required int id}) {
+    final lockNf = digest(2, id), noteNf = digest(3, id);
+    final note = noteFor(keys, value, qrReserveRho(lockNf, noteNf, 1), id);
+    final core = BytesBuilder()
+      ..add('QRV1'.codeUnits)
+      ..add(digest(0, id))
+      ..add(digest(1, id))
+      ..add(lockNf)
+      ..add(noteNf)
+      ..add(mode == 1 ? Uint8List(48) : digest(4, id))
+      ..add(note.cm)
+      ..add(Uint8List(48))
+      ..add(u64(1000))
+      ..add(u64(1))
+      ..add([mode, 0, 0]);
+    return {'kind': qrKindReserve, 'core': core.toBytes(), 'cts': [note.ct]};
+  }
+
+  // A lock transaction of another wallet whose change note pays `value` to this wallet.
+  Map<String, Object?> otherLock(QrWalletKeys keys, {required BigInt value, required int id}) {
+    final nf0 = digest(1, id), nf1 = digest(2, id);
+    final note = noteFor(keys, value, qrLockOutputRho(nf0, nf1, qrLockSlotCount), id);
+    final core = BytesBuilder()
+      ..add('QLK1'.codeUnits)
+      ..add(digest(0, id))
+      ..add(nf0)
+      ..add(nf1);
+    for (var j = 0; j < qrLockSlotCount; j++) {
+      core.add(digest(0x20 + j, id));
+    }
+    core
+      ..add(note.cm)
+      ..add(u64(1000))
+      ..add([1, 0]);
+    return {'kind': qrKindLock, 'core': core.toBytes(), 'cts': [note.ct, Uint8List(qrDeliveryCtBytes)..[0] = id]};
+  }
+
+  test('a Reserve action of another wallet that pays this wallet is a payment in: the note it gets, no levy of its own; this wallet\'s own stake claim in the same block keeps its kind', () {
+    final keys = QrWalletKeys.fromSeed(seed);
+    final ledger = fresh();
+    readTo(ledger, blocks.length);
+    final tip = qrHexBytes(blocks.last['header']);
+    // This wallet's own stake claim (its note in its own dummy, as every claim the wallet builds
+    // with no coin), and in the same block another wallet's stake claim and withdrawal, each
+    // paying its note out to this wallet.
+    final due = ledger.locks.live.firstWhere(ledger.locks.claimDue);
+    final claim = qrBuildReserve(ledger: ledger, mode: 'claim', lock: due.position, fee: BigInt.from(100), book: book);
+    final five = BigInt.from(500000000000), two = BigInt.from(200000000000);
+    final next = mine(ledger, tip, [claim.wireItem(Uint8List(0)), otherReserve(keys, mode: 2, value: five, id: 1), otherReserve(keys, mode: 1, value: two, id: 2)]);
+    final h = ledger.height;
+    final rows = qrHistoryRows(ledger);
+    QrHistoryRow at(int item) => rows.singleWhere((r) => r.height == h && r.item == item);
+    final own = at(0);
+    expect(own.kind, kQrHistoryStakeClaim);
+    expect(own.amount, claim.mint);
+    expect(own.fee, BigInt.from(100));
+    for (final (item, value) in [(1, five), (2, two)]) {
+      final r = at(item);
+      expect(r.kind, kQrHistoryReceived, reason: 'item $item: another wallet\'s Reserve action that pays this wallet');
+      expect(r.amount, value, reason: 'item $item: the note this wallet gets, not a mint');
+      expect(r.fee, isNull, reason: 'item $item: the levy is not this wallet\'s');
+      expect(qrHistoryTitle(r, tip: h), contains('$kQrHistoryReceived  ${sheText(value)} SHE'));
+      expect(qrHistorySubtitle(r), isNot(contains('levy')));
+    }
+    // The same class: another wallet's lock transaction whose change pays this wallet.
+    mine(ledger, next, [otherLock(keys, value: two, id: 3)]);
+    final r = qrHistoryRows(ledger).singleWhere((r) => r.height == ledger.height);
+    expect(r.kind, kQrHistoryReceived);
+    expect(r.amount, two);
+    expect(r.fee, isNull);
+    // And the rows are the same from the saved wallet state.
+    final again = QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0), reserve: qrReserveRegtest, book: book)
+      ..restore(QrLedgerSnapshot.fromJson(jsonDecode(jsonEncode(ledger.snapshot().toJson())), keys));
+    String line(QrHistoryRow r) => '${r.kind} ${r.amount} ${r.fee}';
+    expect([for (final r in qrHistoryRows(again)) line(r)], [for (final r in qrHistoryRows(ledger)) line(r)]);
   }, skip: skip);
 
   test('the rows are the same from the saved wallet state as from the chain read', () {

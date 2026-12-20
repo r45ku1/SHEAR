@@ -35,6 +35,7 @@ import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
 import 'package:shear_wallet/qr/qr_wallet_controller.dart';
 import 'package:shear_wallet/qr/qr_wallet_ledger.dart';
+import 'package:shear_wallet/qr/qr_wallet_sync.dart';
 import 'package:shear_wallet/qr/qr_wire.dart';
 import 'package:shear_wallet/she_figure.dart';
 import 'package:shear_wallet/shear_closure.dart';
@@ -231,11 +232,49 @@ void main() {
         expect(valueOf(rows, 'continuum-height'), kSheUnknown, reason: 'a saved height is not a live one ($phase)');
         expect(valueOf(rows, 'continuum-vault'), kSheUnknown, reason: '$phase');
       }
-      // Syncing: the block read so far (as "Checking the chain: block N" says), no locks figure.
+      // Syncing with no node of the chain answered in this run: a saved height, not a live one.
       final rows = qrContinuityRows(ledger, phase: QrWalletPhase.syncing);
-      expect(valueOf(rows, 'continuum-height'), '104');
+      expect(valueOf(rows, 'continuum-height'), kSheUnknown, reason: 'no node answered in this run');
       expect(valueOf(rows, 'continuum-vault'), kSheUnknown);
+      // Syncing once a node of the chain has answered: the block read so far (as "Checking the
+      // chain: block N" says), still no locks figure.
+      final live = qrContinuityRows(ledger, phase: QrWalletPhase.syncing, nodeAnswered: true);
+      expect(valueOf(live, 'continuum-height'), '104');
+      expect(valueOf(live, 'continuum-vault'), kSheUnknown);
+      for (final phase in [QrWalletPhase.starting, QrWalletPhase.noNode]) {
+        expect(valueOf(qrContinuityRows(ledger, phase: phase, nodeAnswered: true), 'continuum-height'), kSheUnknown, reason: '$phase');
+      }
       expect(qrContinuityRowsOf(null).map((r) => r.value).toList(), [kSheUnknown, kSheUnknown]);
+    }, skip: skip);
+
+    test('Height is a dash while syncing with no node answered: a wallet on hold whose only node never answers', () async {
+      final g = v['genesis'] as Map<String, dynamic>;
+      final genesis = QrChainPoint(id: qrHexBytes(g['id']), height: g['height'] as int, bits: g['bits'] as int, timeMs: BigInt.parse(g['timeMs'] as String));
+      final ledger = fresh();
+      final sync = QrWalletSync(ledger: ledger, genesis: genesis, hash: (_) => null, nowMs: () => genesis.timeMs);
+      // The height a wallet file holds: read in an earlier run, not from a node of this run.
+      readTo(ledger, 104);
+      var dials = 0;
+      final c = QrWalletController(
+        sync: sync,
+        nodes: () => [const QrNodeAddress('only', 30604)],
+        connect: (_) async {
+          dials += 1;
+          throw const SocketException('no route');
+        },
+        save: (_) async {},
+        hold: true,
+        pickTimeout: const Duration(milliseconds: 50),
+      );
+      addTearDown(c.dispose);
+      await c.round();
+      expect(dials, greaterThan(0));
+      expect(c.phase, QrWalletPhase.syncing, reason: 'the app holds its node: syncing, not no node');
+      expect(c.nodeTip, isNull, reason: 'no node answered');
+      expect(c.sync.ledger.height, 104);
+      final rows = qrContinuityRowsOf(c);
+      expect(valueOf(rows, 'continuum-height'), kSheUnknown, reason: 'a saved height is not a live one (the top bar shows none either)');
+      expect(valueOf(rows, 'continuum-vault'), kSheUnknown);
     }, skip: skip);
 
     test('a wallet with no locks at the tip shows its true none, read from the chain', () {

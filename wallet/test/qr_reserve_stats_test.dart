@@ -27,6 +27,7 @@ import 'package:shear_wallet/qr/qr_wallet_controller.dart';
 import 'package:shear_wallet/qr/qr_wallet_ledger.dart';
 import 'package:shear_wallet/qr/qr_wallet_sync.dart';
 import 'package:shear_wallet/qr/qr_wire.dart';
+import 'package:shear_wallet/she_figure.dart';
 import 'package:shear_wallet/shear_units.dart';
 
 /// The chain the stand-in node serves: blocks of the vector chain as they are, empty blocks
@@ -60,23 +61,26 @@ class _Chain {
 
   void take(Map<String, dynamic> b) => _put(qrHexBytes(b['header']), qrWireDecode(qrHexBytes(b['served'])));
 
-  /// The next block, with nothing in it; `mark` (its nonce) tells two branches apart.
-  void add({int mark = 0}) {
+  /// The next block, with these items (none: an empty block); `mark` (its nonce) tells two
+  /// branches apart.
+  void add({int mark = 0, List<Map<String, Object?>> items = const []}) {
     final height = blocks.length + 1;
     final empty = qrH('emptyLeaf', const <Uint8List>[]);
-    final items = <Object?>[];
     final roots = qrTierRoots(items, null, empty);
     final template = <String, Object>{
       'coreRoot': roots.core,
       'deliveryRoot': roots.delivery,
       'proofRoot': roots.proof,
-      'noteRoot': maker.tree.rootWith(const []),
+      'noteRoot': maker.tree.rootWith([
+        for (final t in qrPrunedTxNotes(items))
+          for (final n in t) n.cm,
+      ]),
       'claimRoot': maker.claimTree.rootWith(const []),
       'lockRoot': maker.locks.rootWith(maker.locks.plan(height, items, maker.keys)),
       'dagRoot': empty,
       'nextRoot': empty,
       'seatRoot': empty,
-      'items': BigInt.zero,
+      'items': BigInt.from(items.length),
       'nullifiers': BigInt.zero,
       'claimNullifiers': BigInt.zero,
       'bytes': BigInt.zero,
@@ -105,6 +109,32 @@ class _Chain {
     blocks.removeRange(height, blocks.length);
     _snaps.removeWhere((h, _) => h > height);
   }
+}
+
+/// A lock transaction of another wallet (one lock of pi SHE): every field the chain fixes by a
+/// proof is a made-up digest, as the wallet reads what the block shows (qr_reserve_tally_test).
+Map<String, Object?> _otherLock(int id) {
+  Uint8List d(int part) => Uint8List(48)
+    ..[0] = part
+    ..[1] = id
+    ..[47] = 0x5a;
+  final core = BytesBuilder()
+    ..add('QLK1'.codeUnits)
+    ..add(d(1))
+    ..add(d(2))
+    ..add(d(3));
+  for (var j = 0; j < qrLockSlotCount; j++) {
+    core.add(d(0x20 + j));
+  }
+  core
+    ..add(d(4))
+    ..add((ByteData(8)..setUint64(0, 100, Endian.little)).buffer.asUint8List())
+    ..add([1, 0]);
+  return {
+    'kind': qrKindLock,
+    'core': core.toBytes(),
+    'cts': [Uint8List(qrDeliveryCtBytes)..[0] = id, Uint8List(qrDeliveryCtBytes)..[0] = id + 1],
+  };
 }
 
 class _Node implements QrWalletSource, QrWalletSubmitter {
@@ -247,6 +277,37 @@ void main() {
     expect(s.ready, bigPeriod * n(14) + piPeriod * n(27));
   }, skip: skip);
 
+  test('a lock with ended periods in two epochs: ready counts every period the stake claims in order would mint', () {
+    // The vector chain to block 488 (epoch 0 has ended, epoch 1 waits), then blocks made here:
+    // block 489 starts epoch 1 with a lock of another wallet, and the chain runs to block 579, so
+    // three periods of epoch 1 have ended (blocks 489 to 578).
+    final chain = _Chain(QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0)), genesis);
+    for (var h = 1; h <= 488; h++) {
+      chain.take(blocks[h - 1]);
+    }
+    chain.add(items: [_otherLock(1)]);
+    while (chain.height < 579) {
+      chain.add();
+    }
+    final l = chain.maker;
+    expect(l.locks.epoch.waiting, isFalse);
+    expect(l.locks.nextEpoch, 1);
+    expect(l.locks.lastEndedPeriod(1), qrReservePeriods + 2);
+    final s = qrReserveStats(l.locks);
+    // Locks 32 and 33 claimed nothing: periods 2 to 15 of epoch 0, then the three ended in epoch
+    // 1 (the claim of period 15 moves the lock's next period into epoch 1). Lock 34 claimed
+    // period 3 at block 106. Lock 35, made in the cutoff, is first held for epoch 1.
+    expect({for (final k in s.locks) k.position: k.readyPeriods}, {32: 17, 33: 17, 34: 16, 35: 3});
+    expect(s.readyClaims, 53);
+    var sum = BigInt.zero;
+    for (final k in s.locks) {
+      expect(k.ready, builderMint(l, k.position) * n(k.readyPeriods), reason: 'lock ${k.position}');
+      sum += k.ready!;
+    }
+    expect(s.ready, sum);
+    expect(s.ready, bigPeriod * n(17) + piPeriod * n(36));
+  }, skip: skip);
+
   test('a wallet read again from its file shows the same figures', () {
     final l = read(120);
     final again = QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0))
@@ -299,8 +360,9 @@ void main() {
       tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: QrReserveStatsCard(controller: c)))));
 
   String text(WidgetTester tester, String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
+  // Every line of the card, its SheText lines included.
   List<String> shown(WidgetTester tester) => [
-        for (final t in tester.widgetList<Text>(find.descendant(of: find.byKey(const Key('reserve-stats')), matching: find.byType(Text)))) t.data ?? '',
+        for (final t in tester.widgetList<Text>(find.descendant(of: find.byKey(const Key('reserve-stats')), matching: find.byWidgetPredicate((w) => w is Text)))) t.data ?? '',
       ];
 
   testWidgets('the card: no wallet or not at the tip says so, with no figure', (tester) async {
@@ -341,6 +403,12 @@ void main() {
     expect(text(tester, 'reserve-stats-ready'), 'Return ready to claim: $four SHE in 3 stake claims');
     expect(text(tester, 'reserve-stats-ends'), 'Period ends in: 16 blocks, about 23 min 30 s');
     expect(text(tester, 'reserve-stats-epoch-ends'), 'Epoch ends in: 376 blocks, about 9 h 23 min 30 s');
+    // Each SHE figure of the card is drawn as every SHE figure is (C-590: the last two decimals
+    // small): SheText, under the same keys.
+    for (final k in ['reserve-stats-locked', 'reserve-stats-building', 'reserve-stats-ready']) {
+      expect(tester.widget(find.byKey(Key(k))), isA<SheText>(), reason: k);
+    }
+    expect(find.descendant(of: find.byKey(const Key('reserve-stats')), matching: find.byType(SheText)), findsNWidgets(3));
     // Between blocks the time left counts down once a second; the blocks left do not move.
     now += BigInt.from(1000);
     await tester.pump(const Duration(seconds: 1));
@@ -395,6 +463,8 @@ void main() {
     expect(text(tester, 'reserve-stats-ready'), 'Return ready to claim: ${sheText(bigPeriod * n(14) + piPeriod * n(27))} SHE in 41 stake claims');
     expect(text(tester, 'reserve-stats-building'), 'Return building this period: none. No period runs until the next epoch starts with its first lock.');
     expect(text(tester, 'reserve-stats-ends'), 'Period ends in: no period runs now.');
+    expect(tester.widget(find.byKey(const Key('reserve-stats-locked'))), isA<SheText>());
+    expect(tester.widget(find.byKey(const Key('reserve-stats-ready'))), isA<SheText>());
     final before = text(tester, 'reserve-stats-ready');
     now += BigInt.from(5000);
     await tester.pump(const Duration(seconds: 5));

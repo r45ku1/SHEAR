@@ -4,11 +4,13 @@
 // move when a block is read or the wallet goes over to another branch, and nowhere else. Between
 // blocks only the time left moves: once a second the card writes it again from the last block's
 // time and the chain's target block time, marked as about. That is all the clock does; the
-// figures are worked out once a block.
+// figures are worked out once a block. Every SHE figure is drawn as SheText (C-590: the last two
+// decimals small), as every other SHE figure of the screen.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../she_figure.dart';
 import '../shear_units.dart';
 import 'qr_reserve_stats.dart';
 import 'qr_wallet_controller.dart';
@@ -119,9 +121,9 @@ class _QrReserveStatsCardState extends State<QrReserveStatsCard> {
           title,
           Text(why, key: const Key('reserve-stats-status')),
           const Text('Locks: $kSheUnknown', key: Key('reserve-stats-count')),
-          const Text('Locked: $kSheUnknown', key: Key('reserve-stats-locked')),
-          const Text('Return building this period: $kSheUnknown', key: Key('reserve-stats-building')),
-          const Text('Return ready to claim: $kSheUnknown', key: Key('reserve-stats-ready')),
+          const SheText('Locked: $kSheUnknown', key: Key('reserve-stats-locked')),
+          const SheText('Return building this period: $kSheUnknown', key: Key('reserve-stats-building')),
+          const SheText('Return ready to claim: $kSheUnknown', key: Key('reserve-stats-ready')),
           const Text('Period ends in: $kSheUnknown', key: Key('reserve-stats-ends')),
         ],
       );
@@ -156,10 +158,10 @@ class _QrReserveStatsCardState extends State<QrReserveStatsCard> {
       children: [
         title,
         Text('Locks: ${s.count}', key: const Key('reserve-stats-count')),
-        Text('Locked: ${sheText(s.locked)} SHE', key: const Key('reserve-stats-locked')),
-        Text(building, key: const Key('reserve-stats-building')),
+        SheText('Locked: ${sheText(s.locked)} SHE', key: const Key('reserve-stats-locked')),
+        SheText(building, key: const Key('reserve-stats-building')),
         if (!s.waiting) Text(qrStatsBuildingNote(s.buildingLocks, s.count), key: const Key('reserve-stats-building-note')),
-        Text(ready, key: const Key('reserve-stats-ready')),
+        SheText(ready, key: const Key('reserve-stats-ready')),
         Text(s.waiting ? 'Period ends in: no period runs now.' : 'Period ends in: ${left(s.periodEndsIn!)}', key: const Key('reserve-stats-ends')),
         Text(s.waiting ? 'Epoch ends in: this epoch has ended. The next starts with the first lock made.' : 'Epoch ends in: ${left(s.epochEndsIn!)}',
             key: const Key('reserve-stats-epoch-ends')),

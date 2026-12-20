@@ -8,6 +8,13 @@
 // know is a dash, never 0. A wallet file written before landings were kept still shows each of
 // its notes as a row, with a dash for what only a landing says.
 //
+// A lock transaction or a Reserve action of another wallet may pay its note out to this wallet
+// (the chain lets a note out go to any address). Such a row is a payment in: the note it gets is
+// its amount, and the levy is not this wallet's. The wallet's own: a lock transaction that spends
+// a note of this wallet, a Reserve action that spends a note or a lock of this wallet (the lock
+// book keeps the place of the action that spent each of its locks). A vote moves no SHE: its row
+// has no amount, and its levy is shown once, as the levy line.
+//
 // A transaction the wallet handed in and a node took is a row at once, waiting for its block
 // (QrWalletController.waitingTxs, [QrHandedTx]: wallet memory, gone when the app is closed, until
 // its block). Once its block is
@@ -46,10 +53,12 @@ const int _withdraw = 1, _claim = 2, _vote = 3;
 typedef QrWaitingNote = ({Uint8List cm, BigInt? value});
 
 /// The chain's item kind and Reserve mode of a transaction the wallet handed in
-/// ([QrHandedTx.kind]: 'send', 'lock', or a Reserve action's mode).
+/// ([QrHandedTx.kind]: 'send', 'lock', 'mined' (a claim of mined credit), or a Reserve action's
+/// mode).
 (int, int?) _handedKind(String kind) => switch (kind) {
       'send' => (qrKindSpend, null),
       'lock' => (qrKindLock, null),
+      'mined' => (qrKindClaim, null),
       'withdraw' => (qrKindReserve, _withdraw),
       'claim' => (qrKindReserve, _claim),
       'vote' => (qrKindReserve, _vote),
@@ -57,18 +66,20 @@ typedef QrWaitingNote = ({Uint8List cm, BigInt? value});
     };
 
 /// What the row of a transaction handed in shows it moved, by the rule of its landed row: a send
-/// what goes to the payee, a lock what it locks, a stake claim the return minted, a withdrawal
-/// the lock's unit, a vote its levy.
-BigInt _handedAmount(QrHandedTx t) => switch (t.kind) {
+/// what goes to the payee, a lock what it locks, a mined claim its note, a stake claim the return
+/// minted, a withdrawal the lock's unit; a vote none.
+BigInt? _handedAmount(QrHandedTx t) => switch (t.kind) {
       'claim' || 'withdraw' => t.mint,
-      'vote' => t.fee,
+      'vote' => null,
       _ => t.amount,
     };
 
 /// The value of the wallet's own note a transaction handed in makes: a send's or a lock's
-/// change, a vote's coin less its levy, a stake claim's or a withdrawal's mint less its levy.
+/// change, a vote's coin less its levy, a stake claim's or a withdrawal's mint less its levy, a
+/// mined claim's value (what it claims less its levy, [QrHandedTx.amount]).
 BigInt _handedNote(QrHandedTx t) => switch (t.kind) {
       'claim' || 'withdraw' => t.mint - t.fee,
+      'mined' => t.amount,
       _ => t.change,
     };
 
@@ -104,9 +115,12 @@ class QrHistoryRow {
   final String kind;
 
   /// The SHE it moved, by its kind's rule: a send what goes to the payee, a claim its note, a
-  /// lock what it locks, a stake claim the return minted, a withdrawal the lock's unit, a vote
-  /// its levy. Null: not known.
+  /// lock what it locks, a stake claim the return minted, a withdrawal the lock's unit, a payment
+  /// in the note it got. Null: not known, or a row with no amount ([hasAmount]).
   final BigInt? amount;
+
+  /// Whether the row has an amount at all: a vote moves no SHE (its levy is its levy line).
+  bool get hasAmount => kind != kQrHistoryVote;
 
   /// The levy its core names, when the wallet paid it. Null: none paid by this wallet, or not
   /// known.
@@ -158,6 +172,24 @@ String _kindOf(int kind, int? mode, {required bool spends}) {
 /// the wallet handed in; a row of its own at the top until its block is read).
 List<QrHistoryRow> qrHistoryRows(QrWalletLedger ledger, {BigInt? Function(int height)? timeAt, List<QrHandedTx> waiting = const []}) {
   final byPos = {for (final n in ledger.notes) n.position: n};
+  // The blocks and places of the Reserve actions that spent a lock of this wallet (a place null:
+  // a wallet file that did not keep it).
+  final lockSpends = <int, List<int?>>{};
+  for (final k in ledger.locks.spent) {
+    (lockSpends[k.spentAt!] ??= []).add(k.spentIn);
+  }
+  // Whether a transaction that made a note of this wallet is this wallet's own. Only this wallet
+  // can spend its notes and its locks; a lock transaction always spends a note. In a block where a
+  // lock of this wallet was spent and the wallet file did not keep by which action, a Reserve
+  // action is taken as the wallet's own, as before the place was kept.
+  bool own(QrLanding l) {
+    if (l.spent.isNotEmpty) return true;
+    if (l.kind == qrKindLock) return false;
+    if (l.kind != qrKindReserve) return true;
+    final at = lockSpends[l.height];
+    return at != null && (at.contains(l.item) || at.contains(null));
+  }
+
   final covered = <int>{};
   final landed = <String>{};
   final rows = <QrHistoryRow>[];
@@ -169,7 +201,8 @@ List<QrHistoryRow> qrHistoryRows(QrWalletLedger ledger, {BigInt? Function(int he
     final she = made.any(_she) || spent.any(_she);
     final inSum = _sum(made), outSum = _sum(spent);
     final fee = l.fee;
-    final kind = _kindOf(l.kind, l.mode, spends: spent.isNotEmpty);
+    // Another wallet's lock transaction or Reserve action that pays this wallet: a payment in.
+    final kind = own(l) ? _kindOf(l.kind, l.mode, spends: spent.isNotEmpty) : kQrHistoryReceived;
     BigInt? amount;
     // Whether the levy is the wallet's: it spent into the transaction, or the levy comes out of
     // what the transaction gives the wallet (a claim, a Reserve action).
@@ -189,7 +222,8 @@ List<QrHistoryRow> qrHistoryRows(QrWalletLedger ledger, {BigInt? Function(int he
         final mint = fee == null ? null : inSum - outSum + fee;
         amount = mint != null && !mint.isNegative ? mint : null;
       case kQrHistoryVote:
-        amount = fee;
+        // A vote moves no SHE: the row has no amount, and its levy is the levy line.
+        amount = null;
       default:
         amount = (inSum - outSum).abs();
     }
@@ -288,11 +322,12 @@ String _status(QrHistoryRow r, int tip) {
   return confs >= qrAnchorMinDepth ? 'confirmed' : 'pending $confs/$qrAnchorMinDepth';
 }
 
-/// A row's first line: height, status, kind and amount, as the old chain's rows have them; a
-/// waiting row says so in place of its height.
-String qrHistoryTitle(QrHistoryRow r, {required int tip}) => r.waiting
-    ? '$kQrHistoryWaiting  ${r.kind}  ${sheTextOrUnknown(r.amount)} SHE'
-    : 'h=${r.height}  ${_status(r, tip)}  ${r.kind}  ${sheTextOrUnknown(r.amount)} SHE';
+String _amountPart(QrHistoryRow r) => r.hasAmount ? '  ${sheTextOrUnknown(r.amount)} SHE' : '';
+
+/// A row's first line: height, status, kind and amount (a row with no amount names none), as the
+/// old chain's rows have them; a waiting row says so in place of its height.
+String qrHistoryTitle(QrHistoryRow r, {required int tip}) =>
+    r.waiting ? '$kQrHistoryWaiting  ${r.kind}${_amountPart(r)}' : 'h=${r.height}  ${_status(r, tip)}  ${r.kind}${_amountPart(r)}';
 
 /// A row's second line: the date of its block (for a waiting row, the block it was handed in
 /// after) and its snippet (the memo of a payment in, else the levy the wallet paid).
@@ -309,7 +344,7 @@ bool qrHistoryMatches(QrHistoryRow r, String query) {
   final text = [
     r.digest == null ? '' : qrHexOf(r.digest!),
     r.kind,
-    sheTextOrUnknown(r.amount),
+    if (r.hasAmount) sheTextOrUnknown(r.amount),
     if (!r.waiting) 'h=${r.height}',
     if (!r.waiting) '${r.height}',
     if (r.waiting) kQrHistoryWaiting,
@@ -336,7 +371,7 @@ String qrHistoryRawHeader(QrHistoryRow r, {required int tip}) {
     buf.writeln('item        ${r.item ?? kSheUnknown}');
     buf.writeln('date        ${_date(r.timeMs)}');
   }
-  buf.writeln('amount      ${sheTextOrUnknown(r.amount)} SHE');
+  if (r.hasAmount) buf.writeln('amount      ${sheTextOrUnknown(r.amount)} SHE');
   if (r.fee != null) buf.writeln('levy        ${sheText(r.fee!)} SHE');
   for (final n in r.made) {
     buf.writeln('note in     #${n.position}  ${_she(n) ? '${sheText(n.value)} SHE' : kSheUnknown}  cm ${qrHexOf(n.cm)}');

@@ -561,6 +561,115 @@ void main() {
     expect(() => QrLockBookSnapshot.fromJson(late, keys), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_state_shape')));
   }, skip: skip);
 
+  test('a file from before the counts, saved at the first block of the cutoff, does not show that ballot; saved at the last block of the window, it reads it in full', () {
+    final keys = keysOf(60);
+    void feed(QrLockBook b, [List<Map<String, Object?>> items = const []]) => b.apply(b.plan(b.height + 1, items, keys));
+    // The same lock book from a wallet file written before the counts were kept.
+    QrLockBook old(QrLockBook b) {
+      final j = jsonDecode(jsonEncode(b.snapshot().toJson())) as Map<String, dynamic>..remove('ballot');
+      return QrLockBook(_net)..restore(QrLockBookSnapshot.fromJson(j, keys));
+    }
+
+    final book = QrLockBook(_net);
+    feed(book, [_lock(locks: 2)]);
+    while (book.height < 24) {
+      feed(book);
+    }
+    // Saved at block 24, the last of the vote window: block 25, the first of the cutoff, opens
+    // the next epoch's ballot, and this wallet reads it from its start.
+    final at24 = old(book);
+    expect(at24.ballotView.epoch, 1);
+    expect(at24.ballotView.read, isTrue, reason: 'no vote of the next ballot can be in a file saved before its first block');
+    feed(at24, [_vote(1, _up, 2)]);
+    expect(at24.ballotView.epoch, 1);
+    expect(at24.ballotView.read, isTrue);
+    expect(at24.ballotView.counts, [1, 0, 0]);
+    // Saved at block 25, the first of the cutoff, which holds a vote on that ballot: the file
+    // never kept that vote, so the ballot shows no figure (never one short by that vote).
+    feed(book, [_vote(1, _up, 2)]);
+    final at25 = old(book);
+    expect(at25.ballotView.epoch, 1);
+    expect(at25.ballotView.read, isFalse);
+    expect(at25.ballotView.counts, isNull);
+    feed(at25);
+    expect(at25.ballotView.epoch, 1);
+    expect(at25.ballotView.read, isFalse, reason: 'the vote of block 25 is in no count: a dash, not [0, 0, 0]');
+    expect(at25.ballotView.counts, isNull);
+  }, skip: skip);
+
+  test('a tag that votes eight times is one entry beyond the reorg depth: the file keeps its last choice there and every vote a reorg can reach, and still goes back exactly', () {
+    // A long vote window, so eight votes far apart all count on one ballot.
+    const long = QrReserveNet(epochBlocks: 16000, graceBlocks: 2, cutoffBlocks: 1000, voteBlocks: 15000, rateBps: 281);
+    // The deepest state the wallet keeps to go back to (qr_wallet_sync.dart _keep).
+    const reach = qrReorgMaxDepth + 2 * qrWalletRange;
+    const apart = reach + qrWalletRange;
+    final keys = keysOf(61);
+    final book = QrLockBook(long);
+    void feed(QrLockBook b, [List<Map<String, Object?>> items = const []]) => b.apply(b.plan(b.height + 1, items, keys));
+    void feedTo(int h) {
+      while (book.height < h) {
+        feed(book);
+      }
+    }
+
+    final choices = [_up, _hold, _down, _up, _hold, _down, _up, _down];
+    feed(book, [_lock(locks: 2)]);
+    final heights = <int>[];
+    late QrLockBookSnapshot early, beforeLast;
+    for (var i = 0; i < choices.length; i++) {
+      feedTo(1 + i * apart);
+      if (i == 1) early = book.snapshot(light: true);
+      if (i == choices.length - 1) beforeLast = book.snapshot(light: true);
+      feed(book, [_vote(1, choices[i], 1)]);
+      heights.add(book.height);
+    }
+    expect(book.ballotView.epoch, 0);
+    expect(book.ballotView.counts, [0, 0, 1], reason: 'the last choice of the tag counts, once');
+    final whole = jsonDecode(jsonEncode(book.snapshot().toJson())) as Map<String, dynamic>;
+    final votes = ((whole['ballot'] as Map)['open'] as Map)['votes'] as List;
+    final within = heights.where((h) => h > book.height - reach).length;
+    expect(within, 1);
+    expect(votes.length, lessThanOrEqualTo(1 + within), reason: 'the votes kept: $votes');
+    // A reorg inside the reach goes back exactly: to the block before the last vote.
+    final after = book.snapshot();
+    book.restore(beforeLast);
+    expect(book.ballotView.read, isTrue);
+    expect(book.ballotView.counts, [1, 0, 0], reason: 'the seventh vote, up');
+    book.restore(after);
+    expect(book.ballotView.counts, [0, 0, 1]);
+    // A state older than every vote kept one by one is no count: a dash, never a wrong figure.
+    // (The wallet keeps no state that deep: qr_wallet_sync.dart drops it.)
+    final deep = QrLockBook(long)..restore(QrLockBookSnapshot.fromJson(whole, keys));
+    deep.restore(early);
+    expect(deep.ballotView.read, isFalse);
+    expect(deep.ballotView.counts, isNull);
+    // The file: written again as it was read; the wallet opened from it shows the same counts and
+    // goes back exactly from a light state the file holds.
+    expect(jsonEncode(QrLockBookSnapshot.fromJson(whole, keys).toJson()), jsonEncode(whole));
+    final loaded = QrLockBook(long)..restore(QrLockBookSnapshot.fromJson(whole, keys));
+    expect(loaded.ballotView.read, isTrue);
+    expect(loaded.ballotView.counts, [0, 0, 1]);
+    feed(loaded, [_vote(2, _hold, 1)]);
+    expect(loaded.ballotView.counts, [0, 1, 1]);
+    loaded.restore(QrLockBookSnapshot.fromJson(jsonDecode(jsonEncode(beforeLast.toJson())), keys));
+    expect(loaded.ballotView.read, isTrue);
+    expect(loaded.ballotView.counts, [1, 0, 0]);
+    // What is not the form is refused: a tag listed twice among the votes kept one a tag.
+    final open = (whole['ballot'] as Map)['open'] as Map;
+    expect(open['floor'], heights[6], reason: 'the newest vote kept only as its tag\'s last choice');
+    expect(open['cast'], 8, reason: 'how many votes the ballot had: a light state names how many it had then');
+    {
+      final twice = jsonDecode(jsonEncode(whole)) as Map<String, dynamic>;
+      final o = (twice['ballot'] as Map)['open'] as Map;
+      final first = (o['votes'] as List).first as List;
+      (o['votes'] as List).insert(0, [first[0], 1, 2]);
+      expect(() => QrLockBookSnapshot.fromJson(twice, keys), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_state_shape')));
+      final bare = jsonDecode(jsonEncode(whole)) as Map<String, dynamic>;
+      ((bare['ballot'] as Map)['open'] as Map).remove('cast');
+      expect(() => QrLockBookSnapshot.fromJson(bare, keys), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_state_shape')));
+    }
+  }, skip: skip);
+
   test('the shared vector chain, made by the builder kit: a vote up and a vote down under two tags, on a ballot four votes bound; the next ballot opens at the cutoff', () {
     final v = jsonDecode(File('../crypto/vectors/qr_wallet_lock.json').readAsStringSync()) as Map<String, dynamic>;
     final blocks = (v['blocks'] as List).cast<Map<String, dynamic>>();

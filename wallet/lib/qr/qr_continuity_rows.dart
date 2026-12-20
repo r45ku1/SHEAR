@@ -38,9 +38,12 @@ class QrContinuityRow {
 const kQrContinuityReserveLabel = 'Reserve (this wallet)';
 
 /// The rows of the card from the new-chain ledger and the follow's phase, in order, the rows left
-/// out included (value null). `ledger` null: no wallet is open yet.
-List<QrContinuityRow> qrContinuityRows(QrWalletLedger? ledger, {required QrWalletPhase? phase}) {
-  final read = ledger != null && (phase == QrWalletPhase.atTip || phase == QrWalletPhase.syncing);
+/// out included (value null). `ledger` null: no wallet is open yet. `nodeAnswered`: a node of the
+/// chain has answered in this run (the controller's [QrWalletController.nodeTip]).
+List<QrContinuityRow> qrContinuityRows(QrWalletLedger? ledger, {required QrWalletPhase? phase, bool nodeAnswered = false}) {
+  // A height is the chain's at the tip, or while syncing once a node has answered: a height read
+  // in an earlier run and saved is not a live one (the controller syncs on hold with no node).
+  final read = ledger != null && (phase == QrWalletPhase.atTip || (phase == QrWalletPhase.syncing && nodeAnswered));
   final atTip = ledger != null && phase == QrWalletPhase.atTip;
   return [
     QrContinuityRow(label: 'Height', value: read ? '${ledger.height}' : kSheUnknown, key: 'continuum-height'),
@@ -51,7 +54,7 @@ List<QrContinuityRow> qrContinuityRows(QrWalletLedger? ledger, {required QrWalle
 }
 
 /// The rows the card shows for the open wallet's controller (null: none open yet).
-List<QrContinuityRow> qrContinuityRowsOf(QrWalletController? c) => qrContinuityShown(qrContinuityRows(c?.sync.ledger, phase: c?.phase));
+List<QrContinuityRow> qrContinuityRowsOf(QrWalletController? c) => qrContinuityShown(qrContinuityRows(c?.sync.ledger, phase: c?.phase, nodeAnswered: c?.nodeTip != null));
 
 /// The rows that have a value, in order.
 List<QrContinuityRow> qrContinuityShown(List<QrContinuityRow> rows) => [
