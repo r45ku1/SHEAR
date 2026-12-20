@@ -46,6 +46,7 @@ const int kQrVpnHistoryMax = 8;
 
 const String kQrVpnCapReached = 'This month\'s cap is reached. Auto-pay waits for the next month, or a higher cap.';
 const String kQrVpnShort = 'Spendable does not cover the next top-up and its levy. Auto-pay waits.';
+const String kQrVpnChoiceNotSaved = 'That change could not be saved to this wallet, so nothing changed. Try again.';
 const String kQrVpnSpendableUnknown = 'Spendable is not known yet: the wallet is catching up with the chain. Auto-pay waits.';
 const String kQrVpnWaitReceipt = 'The last top-up is on its way: the Finland node counts it once it has enough confirmations.';
 const String kQrVpnPaying = 'Topping up 10 GiB from Spendable…';
@@ -502,8 +503,8 @@ class QrVpnBiller extends ChangeNotifier {
   /// Lets the wallet file's billing lock go (another window may pay from then on).
   final void Function()? release;
 
-  /// The plan on disk as this window last read it: what a window that does not pay shows.
-  final QrVpnPlan? Function()? onDisk;
+  /// The plan on disk, read now: what a window that does not pay shows.
+  final Future<QrVpnPlan?> Function()? onDisk;
   final DateTime Function() _now;
 
   QrVpnPlan _plan;
@@ -556,6 +557,17 @@ class QrVpnBiller extends ChangeNotifier {
     return true;
   }
 
+  int _tabs = 0;
+
+  /// A tab showing this biller opened.
+  void attach() => _tabs++;
+
+  /// A tab showing this biller closed: the last one to close lets the billing go.
+  void detach() {
+    if (_tabs > 0) _tabs--;
+    if (_tabs == 0) unawaited(letGo());
+  }
+
   /// The tab closed: once no round and no save is running, the billing is let go, so another
   /// window on this wallet pays and hands in a kept receipt from then on, instead of being
   /// told forever that this one does. The next round here claims it again if it is free.
@@ -565,7 +577,7 @@ class QrVpnBiller extends ChangeNotifier {
     }
     await _saves;
     final free = release;
-    if (!_owner || _claim == null || free == null) return;
+    if (_tabs > 0 || !_owner || _claim == null || free == null) return; // a tab opened meanwhile
     _owner = false;
     free();
     notifyListeners();
@@ -591,24 +603,31 @@ class QrVpnBiller extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> consent(QrVpnBill bill) async {
-    if (!await _ensureOwner()) return;
-    _tell(null);
-    _awaitSince = null;
-    await _update((p) => p.copy(consentedRate: bill.rate, payee: qrVpnPayee(bill.payCode), awaitingUse: false));
+  /// A choice of the user (agree, stop, a cap) that could not be saved is said, never lost
+  /// silently: the plan stays as it was, and the note asks to try again.
+  Future<void> _choose(void Function() first, QrVpnPlan Function(QrVpnPlan now) change) async {
+    try {
+      if (!await _ensureOwner()) return;
+      first();
+      await _update(change);
+    } catch (_) {
+      _tell(kQrVpnChoiceNotSaved);
+    }
   }
 
-  Future<void> stop() async {
-    if (!await _ensureOwner()) return;
-    _tell(null);
-    _awaitSince = null;
-    await _update((p) => p.copy(clearConsent: true, awaitingUse: false));
-  }
+  Future<void> consent(QrVpnBill bill) => _choose(() {
+        _tell(null);
+        _awaitSince = null;
+      }, (p) => p.copy(consentedRate: bill.rate, payee: qrVpnPayee(bill.payCode), awaitingUse: false));
+
+  Future<void> stop() => _choose(() {
+        _tell(null);
+        _awaitSince = null;
+      }, (p) => p.copy(clearConsent: true, awaitingUse: false));
 
   Future<void> setCap(BigInt cap) async {
-    if (cap > kQrVpnMaxCap || !await _ensureOwner()) return;
-    _tell(null);
-    await _update((p) => p.copy(cap: cap));
+    if (cap > kQrVpnMaxCap) return;
+    await _choose(() => _tell(null), (p) => p.copy(cap: cap));
   }
 
   /// Forgets a receipt the node has not counted for an hour; it goes to the history. What it
@@ -666,7 +685,7 @@ class QrVpnBiller extends ChangeNotifier {
     if (bill == null) return _show(const QrVpnIdle());
     if (!await _ensureOwner()) {
       // Another window pays: its figures, as on disk, not this window's stale copy.
-      final seen = onDisk?.call();
+      final seen = await onDisk?.call();
       if (seen != null) _plan = seen;
       return _show(const QrVpnOtherPayer());
     }

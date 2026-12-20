@@ -535,6 +535,43 @@ void main() {
       expect(handed, hasLength(1), reason: 'stopped after paying: the GiB bought stay usable');
     });
 
+    test('letting go waits for a payment on its way, which is kept and handed in first', () async {
+      final released = <int>[];
+      final gate = Completer<void>();
+      final handed = <String>[];
+      final b = QrVpnBiller(
+        plan: _plan(consented: _rate),
+        save: (p) async {},
+        pay: (code, amount, before) async {
+          await gate.future;
+          await before(opening(amount));
+        },
+        spendable: () => BigInt.from(10).pow(12),
+        levy: _levy,
+        now: () => _july,
+        claim: () async => _plan(consented: _rate),
+        release: () => released.add(1),
+      );
+      final round = b.round(
+        bill: _bill(state: 'empty'),
+        credit: credit,
+        receipt: (r) async {
+          handed.add('receipt');
+          return {'state': 'ok', 'bytesLeft': 1, 'reason': null};
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(b.paying, isTrue);
+      final going = b.letGo();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(released, isEmpty, reason: 'not while the payment is on its way');
+      gate.complete();
+      await round;
+      await going;
+      expect(released, [1]);
+      expect(handed, isNotEmpty, reason: 'the kept opening was handed in before the billing went');
+    });
+
     test('a closed tab lets the billing go once its round is done, and claims it again later', () async {
       var released = 0;
       var claims = 0;
@@ -571,7 +608,7 @@ void main() {
         levy: _levy,
         now: () => _july,
         claim: () async => null,
-        onDisk: () => onDisk,
+        onDisk: () async => onDisk,
       );
       await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
       expect(b.step, isA<QrVpnOtherPayer>());
@@ -685,11 +722,17 @@ void main() {
   });
 
   group('the tab', () {
-    Future<QrVpnBiller> show(WidgetTester t, BillingLink link, QrVpnPlan plan, List<QrVpnPlan> saved, {List<String>? paid, int panels = 1}) async {
+    Future<QrVpnBiller> show(WidgetTester t, BillingLink link, QrVpnPlan plan, List<QrVpnPlan> saved,
+        {List<String>? paid, int panels = 1, bool failSaves = false, BigInt? Function()? spendable, List<int>? released}) async {
       final biller = QrVpnBiller(
         plan: plan,
-        save: (p) async => saved.add(p),
-        spendable: () => BigInt.from(10).pow(12),
+        save: (p) async {
+          if (failSaves) throw StateError('disk full');
+          saved.add(p);
+        },
+        claim: released == null ? null : () async => plan,
+        release: released == null ? null : () => released.add(1),
+        spendable: spendable ?? () => BigInt.from(10).pow(12),
         levy: _levy,
         now: () => _july,
         pay: (payCode, amount, before) async {
@@ -712,6 +755,55 @@ void main() {
       }
       return biller;
     }
+
+    testWidgets('an unknown Spendable is said as such, never as too little', (t) async {
+      final link = BillingLink()..held = _plan().creditId;
+      final paid = <String>[];
+      await show(t, link, _plan(consented: _rate), [], paid: paid, spendable: () => null);
+      expect(find.text(kQrVpnSpendableUnknown), findsOneWidget);
+      expect(find.text(kQrVpnShort), findsNothing);
+      expect(paid, isEmpty);
+    });
+
+    testWidgets('a choice that cannot be saved is said, and the step stays shown beside it', (t) async {
+      final link = BillingLink()
+        ..held = _plan().creditId
+        ..billState = 'ok'
+        ..left = _gib * BigInt.from(5)
+        ..rate = _rate * BigInt.two;
+      await show(t, link, _plan(consented: _rate), [], failSaves: true);
+      expect(find.byKey(const Key('vpn-reconsent')), findsOneWidget);
+      await t.ensureVisible(find.byKey(const Key('vpn-consent')));
+      await t.tap(find.byKey(const Key('vpn-consent')));
+      await t.pump();
+      await t.pump();
+      expect(find.text(kQrVpnChoiceNotSaved), findsOneWidget, reason: 'the failed save is said');
+      expect(find.byKey(const Key('vpn-reconsent')), findsOneWidget, reason: 'the note hides no step');
+    });
+
+    testWidgets('closing the last of two tabs lets the billing go; closing one does not', (t) async {
+      final link = BillingLink()
+        ..held = _plan().creditId
+        ..billState = 'ok'
+        ..left = _gib * BigInt.from(5);
+      final released = <int>[];
+      final biller = await show(t, link, _plan(consented: _rate), [], panels: 2, released: released);
+      expect(biller.isPayer, isTrue);
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: QrPrivacyVpnPanel(code: _code, saveCode: (_) async {}, link: link, poll: const Duration(hours: 1), biller: biller),
+        ),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await t.pump();
+      }
+      expect((biller.isPayer, released), (true, <int>[]), reason: 'a tab is still open');
+      await t.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox())));
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 60));
+      }
+      expect((biller.isPayer, released), (false, [1]), reason: 'no tab: another window may pay');
+    });
 
     testWidgets('without consent it shows the rate and pays nothing; agreeing turns auto-pay on', (t) async {
       final link = BillingLink();

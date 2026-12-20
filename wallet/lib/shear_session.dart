@@ -1112,7 +1112,6 @@ class ShearSession {
   String? _lastWriteFor;
   Map<String, String> _lastWriteStealth = const {};
   Object? _lastWriteVpnPlan;
-  bool _lastWroteOwnVpnPlan = false;
 
   /// Whether this session owns the Privacy VPN plan: it holds the lock beside the wallet file
   /// ([claimPrivacyVpn]). Only the owner's saves write its plan; every other save of the file
@@ -1163,13 +1162,41 @@ class ShearSession {
     privacyVpnPlan = plan;
     try {
       await persistDurable();
-      // The write that carried it kept the disk's plan (the plan was let go meanwhile): the
-      // plan is not on disk, and the caller must not act as if it were (hand in a payment
-      // whose opening is not kept).
-      if (!_ownsVpnPlan || !_lastWroteOwnVpnPlan) throw StateError('privacy_vpn_plan_not_saved');
+      // Said from what the write carried, not from who owns the plan now: when the plan was
+      // let go before its turn, the write kept the disk's plan and this one is not on disk,
+      // so the caller must not hand in a payment whose opening is not kept. When it was let
+      // go after the write took its plan, the plan landed, and saying otherwise would strand
+      // a kept opening that is never handed in.
+      if (jsonEncode(_lastWriteVpnPlan) != jsonEncode(plan)) throw StateError('privacy_vpn_plan_not_saved');
     } catch (_) {
       if (identical(privacyVpnPlan, plan)) privacyVpnPlan = before;
       rethrow;
+    }
+  }
+
+  /// The Privacy VPN plan as the wallet file holds it now, read and opened off this isolate
+  /// with the key kept since unlock: what a window that does not pay shows, so its figures
+  /// are the payer's, not the ones this window read at unlock. Null when the file holds none
+  /// or cannot be read with this session's key.
+  Future<Map<String, dynamic>?> privacyVpnPlanOnDisk() async {
+    final password = _password;
+    final key = _keptKey(password);
+    if (password == null || key == null) return null;
+    final path = _resolvedSessionPath(store.path);
+    try {
+      final plan = await Isolate.run(() async {
+        final f = File(path);
+        if (!f.existsSync()) return null;
+        final decoded = jsonDecode(f.readAsStringSync());
+        if (decoded is! Map || decoded['kind'] != ShearLock.kind) return null;
+        final opened = await openSessionEnvelope(Map<String, dynamic>.from(decoded), password, key: key);
+        final raw = opened['plain'];
+        final pp = raw is Map ? raw['privacyVpnPlan'] : null;
+        return pp is Map ? Map<String, dynamic>.from(pp) : null;
+      });
+      return plan;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -1336,7 +1363,6 @@ class ShearSession {
           : const {};
       final plan = sealedEnv['vpnPlan'];
       _lastWriteVpnPlan = plan;
-      _lastWroteOwnVpnPlan = !keepDisk;
       // A save that does not own the plan wrote the disk's back: this session now holds that
       // one. An owner never takes it from a stale snapshot's write: its own newer plan stays.
       if (keepDisk && !_ownsVpnPlan) privacyVpnPlan = plan is Map ? Map<String, dynamic>.from(plan) : null;

@@ -186,6 +186,49 @@ void main() {
     expect(read.darkMode, w.darkMode, reason: 'the other save\'s own change landed');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('a plan whose write took it before the plan was let go is on disk and said saved', () async {
+    final path = '${_dir('vpn-plan-late-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '10'});
+    final paused = Completer<void>();
+    final go = Completer<void>();
+    debugSessionPersistWriteHook = () async {
+      if (!paused.isCompleted) paused.complete();
+      await go.future;
+    };
+    addTearDown(() => debugSessionPersistWriteHook = null);
+    final saving = a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '30', 'pending': {'value': 20}});
+    await paused.future; // sealed with this plan, not yet written
+    a.releasePrivacyVpn();
+    go.complete();
+    await saving; // it landed: said saved, so its opening is handed in, never stranded
+    debugSessionPersistWriteHook = null;
+    final read = ShearSession(store: File(path));
+    await read.loadOrCreate();
+    await read.unlock('test-pass-1');
+    expect(read.privacyVpnPlan?['spent'], '30');
+    expect(read.privacyVpnPlan?['pending'], {'value': 20});
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a window that does not pay reads the plan on disk as it is now', () async {
+    final path = '${_dir('vpn-plan-read-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    final b = ShearSession(store: File(path));
+    await b.loadOrCreate();
+    await b.unlock('test-pass-1');
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '40'});
+    expect(b.privacyVpnPlan?['spent'], isNot('40'), reason: 'b read the file before');
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('a plan whose write lands after the plan was let go is said not saved', () async {
     final path = '${_dir('vpn-plan-release-').path}/session.json';
     final a = ShearSession(store: File(path));

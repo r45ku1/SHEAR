@@ -56,6 +56,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
   void initState() {
     super.initState();
     widget.biller?.addListener(_onBill);
+    widget.biller?.attach();
     unawaited(_refresh());
     _timer = Timer.periodic(widget.poll, (_) => unawaited(_refresh()));
   }
@@ -64,7 +65,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
   void dispose() {
     _timer?.cancel();
     widget.biller?.removeListener(_onBill);
-    unawaited(widget.biller?.letGo()); // the tab closed: another window may pay from here on
+    widget.biller?.detach(); // the last tab closed lets the billing go: another window may pay
     _codeCtrl.dispose();
     _capCtrl.dispose();
     super.dispose();
