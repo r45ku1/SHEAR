@@ -1,0 +1,178 @@
+// The new-chain wallet opened after login (lib/qr/qr_open_wallet.dart): from the identity's seed and
+// the wallet file's saved state, on this network. A state of this chain opens where it stopped; a
+// state of another developer chain (same genesis id, another start time) is not opened, and the
+// wallet starts from the genesis and says why. The nodes are asked in order: this machine's node,
+// the named ones, the seeds. Against crypto/vectors/qr_wallet_notes.json.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' as c;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shear_wallet/qr/qr_keys.dart';
+import 'package:shear_wallet/qr/qr_networks.dart';
+import 'package:shear_wallet/qr/qr_open_wallet.dart';
+import 'package:shear_wallet/qr/qr_wallet_client.dart';
+import 'package:shear_wallet/qr/qr_wallet_controller.dart';
+import 'package:shear_wallet/qr/qr_wallet_sync.dart';
+import 'package:shear_wallet/qr/qr_wire.dart';
+
+Uint8List _b(Object? h) {
+  final s = h as String;
+  return Uint8List.fromList(List<int>.generate(s.length ~/ 2, (i) => int.parse(s.substring(2 * i, 2 * i + 2), radix: 16)));
+}
+
+Uint8List _sha(Uint8List header) => Uint8List.fromList(c.sha256.convert(header).bytes);
+
+class _Node implements QrWalletSource {
+  /// The chain's start the node says (PL-11 B); the vector's unless a test gives another.
+  BigInt? start;
+  bool closed = false;
+  _Node(this.blocks) : tip = blocks.length;
+  final List<Map<String, dynamic>> blocks;
+  final int tip;
+  int _end(int from) => from + qrWalletRange - 1 < tip ? from + qrWalletRange - 1 : tip;
+  @override
+  Future<QrWalletStatus> hello() async => QrWalletStatus(tip, qrWalletRange, start ?? _start);
+  @override
+  Future<List<Uint8List>> headers(int from) async => [for (var h = from; h <= _end(from); h++) _b(blocks[h - 1]['header'])];
+  @override
+  Future<List<QrWalletBlock>> scan(int from) async =>
+      [for (var h = from; h <= _end(from); h++) QrWalletBlock(h, qrWireDecode(_b(blocks[h - 1]['served'])), null)];
+  @override
+  void close([String reason = 'done']) => closed = true;
+}
+
+late BigInt _start;
+
+void main() {
+  final skip = Platform.environment['SHEAR_QR_WALLET_LIB'] == null ? 'needs the wallet native library (SHEAR_QR_WALLET_LIB)' : null;
+  final v = jsonDecode(File('../crypto/vectors/qr_wallet_notes.json').readAsStringSync()) as Map<String, dynamic>;
+  final blocks = (v['blocks'] as List).cast<Map<String, dynamic>>();
+  final g = v['genesis'] as Map<String, dynamic>;
+  _start = BigInt.parse(g['timeMs'] as String);
+  final seed = _b((v['wallets'] as Map)['bob']['seed']);
+  final view = ((v['wallets'] as Map)['bob'] as Map)['view'] as Map<String, dynamic>;
+  final timeMs = BigInt.parse(g['timeMs'] as String);
+  final now = BigInt.parse('9000000000000');
+
+  test('the vector chain is a developer chain: its genesis is the regtest network at its start time', () {
+    final net = QrNetwork.regtest(genesisTimeMs: timeMs);
+    expect(net.genesis.id, _b(g['id']));
+    expect(net.genesis.bits, g['bits']);
+  });
+
+  test('a state of this chain opens where it stopped; one of another start time starts again and says why', () async {
+    final net = QrNetwork.regtest(genesisTimeMs: timeMs);
+    final node = QrNodeAddress('127.0.0.1', net.walletPort, ownMachine: true);
+    Map<String, Object?>? kept;
+    QrOpenWallet open(Map<String, dynamic>? saved, QrNetwork n) => qrOpenWallet(
+          seed: seed,
+          network: n,
+          saved: saved,
+          nodes: () => [node],
+          save: (s) async => kept = s,
+          connect: (_) async => _Node(blocks),
+          hash: _sha,
+          nowMs: () => now,
+        );
+
+    final first = open(null, net);
+    expect(first.startedAgain, isNull);
+    await first.controller.round();
+    expect(first.controller.phase, QrWalletPhase.atTip);
+    expect(first.controller.spendable.toString(), (view['spendable'] as List).last);
+    expect(kept, isNotNull);
+    final saved = jsonDecode(jsonEncode(kept)) as Map<String, dynamic>;
+
+    final again = open(saved, net);
+    expect(again.startedAgain, isNull);
+    expect(again.controller.sync.ledger.height, blocks.length);
+    expect(again.controller.sync.ledger.spendable.toString(), (view['spendable'] as List).last);
+
+    // A vote the wallet was still to cast is in the state and comes back with it (C-1162).
+    final vote = {'lock': 'ab' * 48, 'choice': 'down', 'tags': [1], 'ballot': 1, 'fee': '1000'};
+    final withVote = open({...saved, 'votes': [vote]}, net);
+    expect(withVote.startedAgain, isNull);
+    expect(withVote.controller.votesQueued, 1);
+    expect(withVote.controller.sync.ledger.height, blocks.length);
+    // A save made for anything else keeps that vote: an import of mined shares, and a change of
+    // the private codes (C-1163 item 1). The wallet is opened again from what each one wrote.
+    String hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+    final tag = qrClaimKeyTag(qrClaimKeySecret(withVote.keys.sk));
+    final secret = Uint8List(32)..[0] = 9;
+    final commitment = qrShareCommit(tag, secret);
+    kept = null;
+    await withVote.controller.importMinedShares('${jsonEncode({'s': hex(secret), 'commitment': hex(commitment)})}\n');
+    expect(kept!['votes'], hasLength(1));
+    final afterImport = open(jsonDecode(jsonEncode(kept)) as Map<String, dynamic>, net);
+    expect(afterImport.startedAgain, isNull);
+    expect(afterImport.controller.votesQueued, 1, reason: 'the queued vote is in what the import saved');
+    expect(afterImport.controller.sync.ledger.shareSecret(commitment), isNotNull);
+    kept = null;
+    await afterImport.controller.saveState();
+    expect(kept!['votes'], hasLength(1));
+    expect(open(jsonDecode(jsonEncode(kept)) as Map<String, dynamic>, net).controller.votesQueued, 1);
+    // What is not a vote is left out, and the wallet opens all the same.
+    final odd = open({
+      ...saved,
+      'votes': [
+        7,
+        {...vote, 'lock': 'zz'},
+        {...vote, 'choice': 'sideways'},
+        {...vote, 'tags': <int>[]},
+        {...vote, 'tags': [1, 1]},
+        {...vote, 'tags': [2]},
+        {...vote, 'ballot': '1'},
+        {...vote, 'fee': '-1'},
+      ],
+    }, net);
+    expect(odd.startedAgain, isNull);
+    expect(odd.controller.votesQueued, 0);
+
+    final other = open(saved, QrNetwork.regtest(genesisTimeMs: timeMs + BigInt.from(1000)));
+    expect(other.startedAgain, 'qr_state_chain');
+    expect(other.controller.sync.ledger.height, 0);
+  }, skip: skip);
+
+  test('a wallet joins the pinned testnet without asking a node, and the developer chain only while the pin is empty', () async {
+    final node = QrNodeAddress('127.0.0.1', 30604, ownMachine: true);
+    final at = _Node(blocks)..start = timeMs + BigInt.from(7);
+    final live = await qrJoinNetwork([node], (_) async => at);
+    expect(live!.name, 'shear-testnet-q1');
+    expect(live.genesis.timeMs, BigInt.parse('1797726300000'));
+    expect(at.closed, isFalse);
+    final emptyPin = <String, QrGenesisPin?>{'testnet': null, 'mainnet': null};
+    final joined = await qrJoinNetwork([node], (_) async => at, pinned: emptyPin);
+    expect(joined!.genesis.timeMs, timeMs + BigInt.from(7));
+    expect(joined.genesis.id, QrNetwork.regtest(genesisTimeMs: timeMs).genesis.id);
+    expect(at.closed, isTrue);
+    expect(await qrJoinNetwork([node], (_) async => throw const SocketException('refused'), pinned: emptyPin), isNull);
+    final refused = await qrJoinNetwork([node], (_) async => throw const SocketException('refused'));
+    expect(refused!.name, 'shear-testnet-q1');
+    expect(refused.genesis.timeMs, BigInt.parse('1797726300000'));
+  });
+
+  test('the nodes are asked in order: this machine, the named ones, the seeds; each once', () {
+    final net = QrNetwork.regtest(genesisTimeMs: timeMs);
+    final seeds = [const QrNodeAddress('seed.example', 30604)];
+    final list = qrWalletNodes(net, ownMachine: true, named: ['10.1.2.3:30604', 'nowhere', '[::1]:30604', '10.1.2.3:30604', 'seed.example:30604'], seeds: seeds);
+    expect([for (final a in list) '${a.host}:${a.port}:${a.ownMachine}'], ['127.0.0.1:${net.walletPort}:true', '10.1.2.3:30604:false', '::1:30604:false', 'seed.example:30604:false']);
+    expect(qrWalletNodes(net, ownMachine: false).isEmpty, isTrue);
+    for (final bad in ['', 'host', 'host:0', 'host:70000', 'a b:1']) {
+      expect(qrParseNode(bad), isNull, reason: bad);
+    }
+  });
+
+  // Lanes C-1163 item 1 (PSA P3-1, CA F1). A save of the chain state alone writes the queued
+  // votes out of the wallet file. The controller is the one place that puts the state together.
+  test('no code saves the chain state without the votes still to cast', () {
+    final files = Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'));
+    final alone = RegExp(r'save\(\s*[A-Za-z_.!?]*sync\.toJson\(\)');
+    for (final f in files) {
+      expect(alone.hasMatch(f.readAsStringSync()), isFalse, reason: f.path);
+    }
+    final controller = File('lib/qr/qr_wallet_controller.dart').readAsStringSync();
+    expect('save(_state())'.allMatches(controller), hasLength(1), reason: 'one place writes the state');
+  });
+}

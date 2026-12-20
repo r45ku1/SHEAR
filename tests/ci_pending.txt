@@ -1,0 +1,13 @@
+# Test files that cannot pass yet, or must move, and the PR that fixes each one.
+# Format: <path> <PR2|PR3|PRHASH|SCOPE> [track] <reason>
+# PR2 = "book magic everywhere", PR3 = "real-data fixtures", PRHASH = native ShearHash
+# thread safety. All land before v12.
+# tests/ci_shard.js --check fails on a missing PR, a missing reason, a
+# duplicate, or a path that is not a test file. No test file skips itself.
+
+# Pending: held out of the full suite until the named PR lands.
+
+# Skipped by a scope ruling (SCOPE): not run, and not owed by a PR. Each names its ruling.
+
+# Tracked: files PR 3 must move to the shared regtest mining module. They pass
+# today and stay in the full suite; a track row only keeps them from being lost.

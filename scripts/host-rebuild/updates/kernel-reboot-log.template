@@ -1,0 +1,7 @@
+kind: kernel-reboot-log
+date:
+operator:
+from:
+to:
+reason:
+performed-by: operator

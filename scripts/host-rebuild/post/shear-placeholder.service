@@ -1,0 +1,11 @@
+[Unit]
+Description=Shear host-rebuild placeholder
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/true
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

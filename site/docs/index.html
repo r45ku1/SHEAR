@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="description" content="Shear documentation: wallet, mining, Vortex, vort1, The Reserve, node, pool, consensus."/>
+  <script>
+    (function () {
+      var KEY = 'shear-theme';
+      function readCookie() {
+        var found = '';
+        var parts = String(document.cookie || '').split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (p.indexOf(KEY + '=') !== 0) continue;
+          try {
+            var v = decodeURIComponent(p.slice(KEY.length + 1));
+            if (v === 'dark' || v === 'light') found = v;
+          } catch (e1) {}
+        }
+        return found;
+      }
+      function writeCookie(t) {
+        var clear = KEY + '=; Path=/; Max-Age=0; SameSite=Lax';
+        document.cookie = clear;
+        if (location.protocol === 'https:') document.cookie = clear + '; Secure';
+        var bits = KEY + '=' + encodeURIComponent(t) + '; Path=/; Max-Age=31536000; SameSite=Lax';
+        if (/(^|\.)shear\.digital$/.test(location.hostname || '')) bits += '; Domain=.shear.digital';
+        if (location.protocol === 'https:') bits += '; Secure';
+        document.cookie = bits;
+      }
+      try {
+        var t = readCookie();
+        if (t !== 'dark' && t !== 'light') {
+          try { t = localStorage.getItem(KEY); } catch (e2) { t = ''; }
+        }
+        if (t === 'dark' || t === 'light') {
+          try { localStorage.setItem(KEY, t); } catch (e3) {}
+          if (readCookie() !== t) writeCookie(t);
+        } else {
+          t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <title>Shear documentation</title>
+  <link rel="icon" href="../brand/favicon.ico" sizes="any"/>
+  <link rel="icon" type="image/png" href="../brand/favicon-32.png" sizes="32x32"/>
+  <link rel="stylesheet" href="../css/site.css"/>
+  <link rel="stylesheet" href="../shared/shear-chrome.css"/>
+  <link rel="stylesheet" href="../css/saas-dark.css"/>
+  <style>
+    html, body { height:100%; max-width:100%; overflow-x:hidden; }
+    .docs-shell {
+      display:grid; grid-template-columns: 19rem minmax(0,1fr);
+      min-height: calc(100vh - 52px);
+    }
+    .tree-pane {
+      border-right:1px solid var(--hairline);
+      background: var(--bg-elev);
+      padding: 12px 10px 32px;
+      overflow:auto;
+    }
+    .tree-pane h2 {
+      font-size:.72rem; letter-spacing:.08em; text-transform:uppercase;
+      color:var(--text-mute); margin: 4px 8px 10px; font-weight:800;
+    }
+    .tree-search {
+      width:100%; margin:0 0 10px; padding:.4rem .5rem;
+      background:var(--surface); color:var(--text); border:1px solid var(--hairline-strong);
+      border-radius:8px; font-size:16px;
+    }
+    .tree details.tree-folder { margin: 0 0 2px; }
+    .tree summary {
+      display:flex; align-items:center; gap:6px;
+      cursor:pointer; list-style:none; padding:6px 8px; font-weight:750; font-size:.82rem;
+      letter-spacing:.03em; color:var(--text); user-select:none;
+    }
+    .tree summary::-webkit-details-marker { display:none; }
+    .tree summary::marker { content:""; }
+    .tree summary::before {
+      content:"+"; display:inline-flex; width:1rem; justify-content:center;
+      color:var(--text-mute); font-family: var(--mono); font-weight:800;
+    }
+    .tree details[open] > summary::before { content:"–"; }
+    .tree .tree-kids { padding: 0 0 4px; }
+    .tree a {
+      display:block; padding:4px 8px 4px 22px; text-decoration:none; color:var(--accent);
+      font-size:.84rem; font-weight:650;
+    }
+    .tree a.is-on { color: var(--warn); background: var(--accent-dim); border-radius:6px; }
+    .tree a:hover { color: var(--warn); }
+    .read { padding: 18px 22px 64px; max-width: 48rem; }
+    .read h1 { font-size:1.28rem; font-weight:800; margin:0 0 10px; }
+    .read h2 { font-size:1.05rem; font-weight:800; margin:18px 0 8px; }
+    .read h3 {
+      font-size:.78rem; letter-spacing:.05em; text-transform:uppercase;
+      color:var(--accent); margin:14px 0 6px; font-weight:800;
+    }
+    .read p, .read li { line-height:1.55; margin:0 0 10px; color:var(--text); }
+    .read ul, .read ol { margin:0 0 12px; padding-left:1.2rem; }
+    .read code {
+      font-family: var(--mono); font-size:.9em;
+      background:var(--surface-2); padding:.12em .35em; color:var(--accent); border-radius:4px;
+    }
+    .read pre {
+      margin:0 0 12px; padding:10px 12px; overflow:auto;
+      background:var(--bg-elev); color:var(--text);
+      font:12px/1.45 var(--mono); white-space:pre-wrap; word-break:break-word;
+      border:1px solid var(--hairline); border-radius:var(--radius);
+    }
+    .read table { width:100%; border-collapse:collapse; margin: 4px 0 14px; font-size:.9rem; }
+    .read th, .read td {
+      text-align:left; padding:.45rem .2rem; vertical-align:top;
+      border-bottom:1px solid var(--hairline);
+    }
+    .read th { color:var(--text-mute); font-size:.7rem; letter-spacing:.05em; text-transform:uppercase; width:34%; }
+    .crumb { color:var(--text-mute); font-size:.78rem; margin:0 0 8px; }
+    @media (max-width: 860px) {
+      .docs-shell { grid-template-columns: 1fr; }
+      .tree-pane { border-right:0; border-bottom:1px solid var(--hairline); max-height: 42vh; }
+      .read { padding: 16px 12px 48px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="shear-chrome-root" data-active="DOCS" data-brand-base="../brand/"></div>
+  <script src="../shared/shear-chrome.js"></script>
+  <div class="banner" role="status">
+    <strong>Docs preview.</strong> Full tip tree from shear-tip · pin Continuum 0.72 · ShearK 3.1 · node Shear Sentinel v19 · book shear-testnet-v12 · start at Pages and builds
+  </div>
+  <div class="docs-shell">
+    <aside class="tree-pane" id="tree-pane">
+      <h2>File tree</h2>
+      <input class="tree-search" id="tree-search" type="search" placeholder="Filter pages" aria-label="Filter documentation"/>
+      <nav class="tree" id="docs-tree"></nav>
+    </aside>
+    <article class="read" id="docs-read"></article>
+  </div>
+  <p class="wrap">
+    Continuum 0.72. ShearK 3.1. Shear Sentinel v19. Book shear-testnet-v12.
+    Git tag v16 stays on the same commit as tag 0.66.
+  </p>
+  <script src="content.js?v=35"></script>
+  <script src="app.js"></script>
+</body>
+</html>

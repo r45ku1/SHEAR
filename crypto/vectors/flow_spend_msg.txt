@@ -1,0 +1,11 @@
+# Flow send signed message. JS spendMessage and Dart spendMessage.
+# message = sha256("shear-spend-v2" || u32le(len(book)) || book || genesis || packDigest)
+# Lines are "key value". Both languages read book, genesis and message here.
+# kind send
+# vin 0: prev 32 bytes of 0x05, index 0, noteCommit 32 bytes of 0x06
+# vout 0: kind send, commit 32 bytes of 0x03, noteCommit 32 bytes of 0x04, amtCt 0a0b0c0d
+# vout 1: kind send, commit 32 bytes of 0x08, noteCommit 32 bytes of 0x09, no amtCt
+# no from, no fee, no memo
+book shear-regtest
+genesis 1111111111111111111111111111111111111111111111111111111111111111
+message 24f6bd70f3ae2c58145e7529786de01c9885117cebcbcc38ab2cdbe9f1e678e8

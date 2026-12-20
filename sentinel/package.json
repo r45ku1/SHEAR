@@ -1,0 +1,9 @@
+{
+  "name": "shear-sentinel",
+  "version": "11.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shear Sentinel: a full node of Shear's Quantum-Immune Ledger Locks",
+  "bin": { "shear-sentinel": "bin/shear-sentinel.js" },
+  "license": "MIT"
+}

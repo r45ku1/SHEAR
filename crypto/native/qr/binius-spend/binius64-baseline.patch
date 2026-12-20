@@ -1,0 +1,53 @@
+diff --git a/crates/field/src/arch/x86_64/m128.rs b/crates/field/src/arch/x86_64/m128.rs
+index 7f1b74a..3b8ad17 100644
+--- a/crates/field/src/arch/x86_64/m128.rs
++++ b/crates/field/src/arch/x86_64/m128.rs
+@@ -269,8 +269,9 @@ impl Shl<usize> for M128 {
+ impl PartialEq for M128 {
+ 	fn eq(&self, other: &Self) -> bool {
+ 		unsafe {
+-			let neq = _mm_xor_si128(self.0, other.0);
+-			_mm_test_all_zeros(neq, neq) == 1
++			// SSE2 only: the x86-64 baseline has no SSE4.1 PTEST.
++			let eq = _mm_cmpeq_epi8(self.0, other.0);
++			_mm_movemask_epi8(eq) == 0xffff
+ 		}
+ 	}
+ }
+@@ -381,25 +382,27 @@ unsafe fn interleave_bits(a: __m128i, b: __m128i, log_block_len: usize) -> (__m1
+ 			interleave_bits_imm::<4>(a, b, mask)
+ 		},
+ 		3 => unsafe {
+-			let shuffle = _mm_set_epi8(15, 13, 11, 9, 7, 5, 3, 1, 14, 12, 10, 8, 6, 4, 2, 0);
+-			let a = _mm_shuffle_epi8(a, shuffle);
+-			let b = _mm_shuffle_epi8(b, shuffle);
++			// SSE2 only (the x86-64 baseline has no SSSE3 PSHUFB): the even bytes into the
++			// low half and the odd bytes into the high half.
++			let even = _mm_set1_epi16(0x00ff);
++			let a = _mm_packus_epi16(_mm_and_si128(a, even), _mm_srli_epi16::<8>(a));
++			let b = _mm_packus_epi16(_mm_and_si128(b, even), _mm_srli_epi16::<8>(b));
+ 			let a_prime = _mm_unpacklo_epi8(a, b);
+ 			let b_prime = _mm_unpackhi_epi8(a, b);
+ 			(a_prime, b_prime)
+ 		},
+ 		4 => unsafe {
+-			let shuffle = _mm_set_epi8(15, 14, 11, 10, 7, 6, 3, 2, 13, 12, 9, 8, 5, 4, 1, 0);
+-			let a = _mm_shuffle_epi8(a, shuffle);
+-			let b = _mm_shuffle_epi8(b, shuffle);
++			// SSE2 only: the even 16-bit words into the low half, the odd ones into the high.
++			let a = _mm_shuffle_epi32::<0xd8>(_mm_shufflehi_epi16::<0xd8>(_mm_shufflelo_epi16::<0xd8>(a)));
++			let b = _mm_shuffle_epi32::<0xd8>(_mm_shufflehi_epi16::<0xd8>(_mm_shufflelo_epi16::<0xd8>(b)));
+ 			let a_prime = _mm_unpacklo_epi16(a, b);
+ 			let b_prime = _mm_unpackhi_epi16(a, b);
+ 			(a_prime, b_prime)
+ 		},
+ 		5 => unsafe {
+-			let shuffle = _mm_set_epi8(15, 14, 13, 12, 7, 6, 5, 4, 11, 10, 9, 8, 3, 2, 1, 0);
+-			let a = _mm_shuffle_epi8(a, shuffle);
+-			let b = _mm_shuffle_epi8(b, shuffle);
++			// SSE2 only: the even 32-bit words into the low half, the odd ones into the high.
++			let a = _mm_shuffle_epi32::<0xd8>(a);
++			let b = _mm_shuffle_epi32::<0xd8>(b);
+ 			let a_prime = _mm_unpacklo_epi32(a, b);
+ 			let b_prime = _mm_unpackhi_epi32(a, b);
+ 			(a_prime, b_prime)

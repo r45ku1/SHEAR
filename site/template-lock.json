@@ -1,0 +1,129 @@
+{
+  "pages": {
+    "site/b2b/index.html": {
+      "skeleton": "afcd825c1a4729af92c0de0a0499bd42fb8606b483e87b04902260a81914854e",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "site/boot/index.html": {
+      "skeleton": "abfedb65509d1b00a146406cd873051f1a90df5d744f106c7a97669505f1a0b6",
+      "style": "fd03a6f669054017d3388c29242d336c0d017096bce274b4ea35e36d3bad3bee"
+    },
+    "dag/index.html": {
+      "skeleton": "ae6aaa975f9cdd717a335a565f1bd43c9814720d13300578541f94e9f5419bc1",
+      "style": "2a57247adec7cb275fac74d69ed94441e34b2af9a012cc47f71065dc9a595976"
+    },
+    "explorer/explorer.html": {
+      "skeleton": "4e6315f7b052bbbdb9b01bdc90d59070b328dc21a08a8dbcc7479c593c1fec34",
+      "style": "b9a95530c8cdda6293c7cace426b68e86af4c6d4f97dc4839de6c308ae5bb9b1"
+    },
+    "mempool/index.html": {
+      "skeleton": "916aa9aed5b9e4814ece08510aabbbc0498b8279c955633fc91dfc5379e1c9e0",
+      "style": "b3eacbaed8011e9d4b4b55d98ba48c17fc91eaafde6d4550bc2ee0f3357273ff"
+    },
+    "site/p2p/index.html": {
+      "skeleton": "afcd825c1a4729af92c0de0a0499bd42fb8606b483e87b04902260a81914854e",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "pool/public/index.html": {
+      "skeleton": "f02fb8d7a27af44f765592b29d2390a5ed1065d530da287d0f78e9df04ade290",
+      "style": "f83e61a7e7ca4b7471def5dffc870c355a960ea1a15c479f093df4a6e67fb705"
+    },
+    "pool/public/explorer.html": {
+      "skeleton": "a714c21a28d7d6daf4ac65d5d9d97e4c0ed6b7255928eae0a225426e92bb14a6",
+      "style": "177e4abe348422ec84d814a959d99d6829e070d961f8ce8b1f598b034d0cb2be"
+    },
+    "pool/public/miner.html": {
+      "skeleton": "88f09b83cf539e35d5334d426b38c4e088b409a09b05e5898a0b5b073a7fb291",
+      "style": "0e974e41ab2086b6b50b1ca5389aec75d4d765b6d03e25cdbacde20800ed33da"
+    },
+    "site/r2r/index.html": {
+      "skeleton": "afcd825c1a4729af92c0de0a0499bd42fb8606b483e87b04902260a81914854e",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "site/index.html": {
+      "skeleton": "96f3a23b8137e5501e725e63d3eb74700d7eabcc4c1c9bc94406eecebee19f67",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "site/docs/index.html": {
+      "skeleton": "702802d0a8a851077b8cc2c0705a7f07063a44235fc79a8f92023ec0a0732245",
+      "style": "99e0b7f1f1e516a861f1a34caefc57d2584ebc358bfaa42e4b467d1869edbdbe"
+    },
+    "site/get-started.html": {
+      "skeleton": "015797bf754c9019247ddac9b3a050f04b36a969d39ecc80f2bf02779c1c20d7",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "site/governance.html": {
+      "skeleton": "dd099ba4c41fe0c0020762ae63157bb1633172f997911ac8c423d3b2af3e50d7",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "site/mine.html": {
+      "skeleton": "13a8ba62d9fff2aaa4af7802269bcfa14992672069b7bcde715c88664009a3ad",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "site/miner/index.html": {
+      "skeleton": "b4a99d65d99f31fcc34644e5202145c90b424f3b953c634bf29b0a9e6c1ae621",
+      "style": "0d1a9c3299687be627ef57bdd5c37f7194f42a757440d2a782d80353834e429a"
+    },
+    "site/network.html": {
+      "skeleton": "b9893376b64b5b7880f9b71ca17abf5dd00ff8a884ce18f945decb4e0cb25a4c",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "site/node/index.html": {
+      "skeleton": "e7bf885c93a10bb4904d50e70aafab81002d3c200b01fb6ac21e48d00415bc80",
+      "style": "5aae7de3b4d1515b536ef53d3bf66676a1ae9230dc5f9c773e7754d56e2d2fcc"
+    },
+    "site/wallet/index.html": {
+      "skeleton": "4b7059b82a1fcabcf540382aa68c54d683dea3cc83c6a263d6b3ea18e491d8c9",
+      "style": "4a410ccd78e0094693bde09c7fc8dcf9472c96fa67b4dbd3141e1ef411503ba7"
+    },
+    "site/whitepaper/index.html": {
+      "skeleton": "adaa368dd6a36a2677495e6186af1d240fa52376f547caab82f3503fde28da4f",
+      "style": "f94512feb33795b0bbb7d81897f6619b337b585dad32aa507bd89e124ce48a0b"
+    },
+    "vortices/index.html": {
+      "skeleton": "b6196ddb38d5b32a2a292acf69b5585e73de1c6fc0f92e8b2f14c85aafe3c40c",
+      "style": "15e367088125e2b7b0abb15005e614c5ff4ba287fbe1a921ef05a505265c1ead"
+    }
+  },
+  "css": {
+    "explorer/brand/nevia.css": "0d6ded3ec8184e6c08ca56e0a74036505e2b77acc8c2f9965345d3054e7ce32a",
+    "explorer/brand/theme.css": "34c670fe1025ee63e998ce82c928e8e78587c3e0284217411c8d802483a661b9",
+    "explorer/brand/urema.css": "e26d154e6a1ea2e659b4854cf16412274d8a267fa1b87d808258b5eb6896e7e0",
+    "explorer/css/saas-dark.css": "7d632fa40150c5ac288e298cc18a1c5c49ac0e4b8849e30a4dd6e343b249b459",
+    "explorer/css/site.css": "514cbbe925b41a52c0d4136dbb272924d3dad0d5accb132a73c8ea74d4e965ab",
+    "explorer/shared/shear-chrome.css": "b3d2c9287341f0925a0bd360c461e864a65f7e8cb896ac43798344a532901802",
+    "mempool/brand/nevia.css": "0d6ded3ec8184e6c08ca56e0a74036505e2b77acc8c2f9965345d3054e7ce32a",
+    "mempool/brand/theme.css": "34c670fe1025ee63e998ce82c928e8e78587c3e0284217411c8d802483a661b9",
+    "mempool/brand/urema.css": "e26d154e6a1ea2e659b4854cf16412274d8a267fa1b87d808258b5eb6896e7e0",
+    "mempool/css/saas-dark.css": "7d632fa40150c5ac288e298cc18a1c5c49ac0e4b8849e30a4dd6e343b249b459",
+    "mempool/css/site.css": "514cbbe925b41a52c0d4136dbb272924d3dad0d5accb132a73c8ea74d4e965ab",
+    "mempool/shared/shear-chrome.css": "b3d2c9287341f0925a0bd360c461e864a65f7e8cb896ac43798344a532901802",
+    "pool/public/brand/nevia.css": "0d6ded3ec8184e6c08ca56e0a74036505e2b77acc8c2f9965345d3054e7ce32a",
+    "pool/public/brand/theme.css": "c2f1feaeea84640b4ea0ba27990435efe0bc3e7ecc058334645eb966711a5aa6",
+    "pool/public/brand/urema.css": "e26d154e6a1ea2e659b4854cf16412274d8a267fa1b87d808258b5eb6896e7e0",
+    "pool/public/css/saas-dark.css": "7d632fa40150c5ac288e298cc18a1c5c49ac0e4b8849e30a4dd6e343b249b459",
+    "pool/public/css/site.css": "514cbbe925b41a52c0d4136dbb272924d3dad0d5accb132a73c8ea74d4e965ab",
+    "pool/public/pool-theme.css": "768a71e9b88da4cb904095fe835409942561b8e3e925e6d68a84094fc4e4a671",
+    "pool/public/shared/shear-chrome.css": "b3d2c9287341f0925a0bd360c461e864a65f7e8cb896ac43798344a532901802",
+    "site/boot/brand/nevia.css": "0d6ded3ec8184e6c08ca56e0a74036505e2b77acc8c2f9965345d3054e7ce32a",
+    "site/boot/brand/theme.css": "34c670fe1025ee63e998ce82c928e8e78587c3e0284217411c8d802483a661b9",
+    "site/boot/brand/urema.css": "e26d154e6a1ea2e659b4854cf16412274d8a267fa1b87d808258b5eb6896e7e0",
+    "site/brand/nevia.css": "0d6ded3ec8184e6c08ca56e0a74036505e2b77acc8c2f9965345d3054e7ce32a",
+    "site/brand/theme.css": "34c670fe1025ee63e998ce82c928e8e78587c3e0284217411c8d802483a661b9",
+    "site/brand/urema.css": "e26d154e6a1ea2e659b4854cf16412274d8a267fa1b87d808258b5eb6896e7e0",
+    "site/css/saas-dark.css": "7d632fa40150c5ac288e298cc18a1c5c49ac0e4b8849e30a4dd6e343b249b459",
+    "site/css/site.css": "514cbbe925b41a52c0d4136dbb272924d3dad0d5accb132a73c8ea74d4e965ab",
+    "site/shared/shear-chrome.css": "b3d2c9287341f0925a0bd360c461e864a65f7e8cb896ac43798344a532901802"
+  },
+  "chrome": {
+    "explorer/brand/theme.js": "b3fc0980c1dd22e2376bf6fecab38847cf0c91593659fb8fb87e44ca5cd19327",
+    "explorer/shared/shear-chrome.js": "dfd2044943994c6ce51d1553229761c0f43818d57b77861f85dfbbeec74f8975",
+    "mempool/brand/theme.js": "b3fc0980c1dd22e2376bf6fecab38847cf0c91593659fb8fb87e44ca5cd19327",
+    "mempool/shared/shear-chrome.js": "dfd2044943994c6ce51d1553229761c0f43818d57b77861f85dfbbeec74f8975",
+    "pool/public/brand/theme.js": "b3fc0980c1dd22e2376bf6fecab38847cf0c91593659fb8fb87e44ca5cd19327",
+    "pool/public/shared/shear-chrome.js": "dfd2044943994c6ce51d1553229761c0f43818d57b77861f85dfbbeec74f8975",
+    "site/boot/brand/theme.js": "b3fc0980c1dd22e2376bf6fecab38847cf0c91593659fb8fb87e44ca5cd19327",
+    "site/brand/theme.js": "b3fc0980c1dd22e2376bf6fecab38847cf0c91593659fb8fb87e44ca5cd19327",
+    "site/shared/shear-chrome.js": "dfd2044943994c6ce51d1553229761c0f43818d57b77861f85dfbbeec74f8975"
+  }
+}

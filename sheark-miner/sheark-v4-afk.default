@@ -1,0 +1,3 @@
+# shear-regtest-q1. The pool listens on this machine.
+# Login is a worker name.
+SHEARK_BACKEND=jit

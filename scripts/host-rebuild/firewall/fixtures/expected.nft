@@ -1,0 +1,16 @@
+# shear host-rebuild firewall template
+# named service ports only; every other port stays closed
+table inet shear_rebuild {
+	chain input {
+		type filter hook input priority 0; policy drop;
+		ct state established,related accept
+		iif "lo" accept
+		meta l4proto icmp icmp type echo-request accept
+		meta l4proto icmp icmp type destination-unreachable icmp code frag-needed accept
+		meta l4proto ipv6-icmp icmpv6 type nd-neighbor-solicit accept
+		meta l4proto ipv6-icmp icmpv6 type nd-neighbor-advert accept
+		meta l4proto ipv6-icmp icmpv6 type nd-router-advert accept
+		tcp dport 22 accept comment "ssh"
+		tcp dport 30303 accept comment "p2p"
+	}
+}

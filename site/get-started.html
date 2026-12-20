@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    (function () {
+      var KEY = 'shear-theme';
+      function readCookie() {
+        var found = '';
+        var parts = String(document.cookie || '').split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (p.indexOf(KEY + '=') !== 0) continue;
+          try {
+            var v = decodeURIComponent(p.slice(KEY.length + 1));
+            if (v === 'dark' || v === 'light') found = v;
+          } catch (e1) {}
+        }
+        return found;
+      }
+      function writeCookie(t) {
+        var clear = KEY + '=; Path=/; Max-Age=0; SameSite=Lax';
+        document.cookie = clear;
+        if (location.protocol === 'https:') document.cookie = clear + '; Secure';
+        var bits = KEY + '=' + encodeURIComponent(t) + '; Path=/; Max-Age=31536000; SameSite=Lax';
+        if (/(^|\.)shear\.digital$/.test(location.hostname || '')) bits += '; Domain=.shear.digital';
+        if (location.protocol === 'https:') bits += '; Secure';
+        document.cookie = bits;
+      }
+      try {
+        var t = readCookie();
+        if (t !== 'dark' && t !== 'light') {
+          try { t = localStorage.getItem(KEY); } catch (e2) { t = ''; }
+        }
+        if (t === 'dark' || t === 'light') {
+          try { localStorage.setItem(KEY, t); } catch (e3) {}
+          if (readCookie() !== t) writeCookie(t);
+        } else {
+          t = 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <title>Get started — Shear</title>
+  <meta name="description" content="High-level Shear wallet steps on testnet. Mining is separate (ShearK)." />
+  <link rel="icon" href="brand/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="brand/favicon-32.png" sizes="32x32" />
+  <link rel="stylesheet" href="css/site.css" />
+  <link rel="stylesheet" href="shared/shear-chrome.css" />
+  <link rel="stylesheet" href="css/saas-dark.css" />
+</head>
+<body>
+  <div id="shear-chrome-root" data-active="MAIN" data-brand-base="brand/"></div>
+  <script src="shared/shear-chrome.js"></script>
+
+<div class="banner" role="status">
+    <strong>Testnet only.</strong> Mainnet is not live · countdown to 21st December 2026 at 1400hrs UK time
+    <span class="sep">·</span>
+    Continuum pin <strong>0.72</strong>
+  </div>
+
+  <main>
+    <div class="wrap page-hero">
+      <p class="section-label">Wallet</p>
+      <h1>Get started</h1>
+      <p class="lede">Build Continuum 0.72 from source, keep shewall.bin, then let a node fill Shearview. Deep OS notes live in the docs. The node pin is Shear Sentinel v19.</p>
+    </div>
+
+    <section class="wrap section">
+      <div class="grid-2">
+        <div class="panel">
+          <h3>Continuum steps</h3>
+          <ol class="steps">
+            <li><strong>Build Continuum 0.72</strong> from <code>wallet/</code> in this tree (Windows, Linux, Arch, Fedora, Android) for shear-testnet-v12. The 0.72 prebuilt is not published yet; build from source. Android has no full node: stay on Connect Bare. A desktop node is Shear Sentinel v19, built from source.</li>
+            <li><strong>Set a password</strong> and store it offline. There is no recovery email. shear restore opens a password-sealed shewall.bin. It does not import a raw spend seed.</li>
+            <li><strong>Create or restore</strong>, then note your <code>she1</code>. Connect Bare is the default. A local node is the same read: the node walks the book and returns only notes sealed to your dest, through the tip. Payments to anyone else stay out. Empty blocks do not appear.</li>
+            <li><strong>Export backup</strong> as <code>shewall.bin</code> from Closure and keep it offline. On Android, export before you uninstall an older install, then sideload this Continuum wallet.</li>
+            <li><strong>Wait for Continuity</strong>. Spendable is opened coins with 9 confirmations. Younger seals stay pending. A pool balance does not become Spendable. Mine with ShearK 3.1 and Copy dest; seals made while the wallet was closed show up when you open it.</li>
+          </ol>
+          <div class="note">Mining is <strong>not</strong> inside Continuum. Use ShearK separately — see Mine.</div>
+        </div>
+        <div class="panel">
+          <h3>Address cheat-sheet</h3>
+          <ul class="addr-list">
+            <li><span class="tag">she1</span> share to receive</li>
+            <li><span class="tag">ssa1</span> pool / dest copy</li>
+            <li><span class="tag warn-line">shear1</span> Closure — never share</li>
+          </ul>
+          <div class="note" style="margin-top:1rem">
+            Tip pin: Continuum <strong>0.72</strong> · network <strong data-shear-network>shear-testnet-v12</strong> · algo <strong>ShearHash-v3</strong>
+          </div>
+          <div class="cta-row" style="margin-top:1.25rem">
+            <a class="btn btn-primary" href="mine.html">Next: Mine</a>
+            <a class="btn btn-ghost" href="/docs/">Docs →</a>
+            <a class="btn btn-soft" href="/wallet/">Continuum hub →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+      <section class="wrap section-sm">
+      <div class="panel">
+        <h3>Build from source</h3>
+        <p>The 0.72 prebuilt is not published yet; build from source. The 3.1 prebuilt is not published yet; build from source. Wallet hub for Continuum 0.72. Build Shear Sentinel v19 from the node page and ShearK 3.1 from the miner page. The how-to for explorer, mempool, pool, and the share lattice is in the docs under Pages and builds.</p>
+        <div class="cta-row" style="margin-top:0.85rem">
+          <a class="btn btn-primary" href="/wallet/">Open Continuum hub →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div data-shear-foot data-wallet-fallback="0.72" data-network-fallback="shear-testnet-v12">Shear · … · Continuum … · …</div>
+      <nav>
+        <a href="index.html">Home</a>
+        <a href="mine.html">Mine</a>
+        <a href="/docs/">Docs</a>
+      </nav>
+    </div>
+  </footer>
+  <script src="js/site.js"></script>
+  <script src="shared/site-identity.js"></script>
+</body>
+</html>

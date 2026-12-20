@@ -1,0 +1,45 @@
+[Unit]
+Description=Shear testnet-v13 pool (stratum 1111)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/shear
+# Pool owns stratum :1111 and HTTP loopback :8088. It does not bind :30303.
+# shear-p2p.service owns P2P and feeds verified blocks on 127.0.0.1:30313.
+Environment=SHEAR_DATA=/var/lib/shear/testnet-v13-pool
+Environment=SHEAR_NETWORK=shear-testnet-v13
+Environment=SHEAR_P2P_IPC=127.0.0.1:30313
+Environment=SHEAR_STRATUM=1111
+# Prod example: bind loopback and terminate TLS on nginx/Caddy. Testnet may set 0.0.0.0.
+Environment=SHEAR_STRATUM_BIND=127.0.0.1
+Environment=SHEAR_STRATUM_AUTH=1
+# Q1: the stream edge (nginx-stratum-edge.conf) sends the PROXY protocol header
+# to the TLS listener; the pool takes the miner's address from it (loopback only).
+Environment=SHEAR_STRATUM_PROXY_PROTOCOL=tls
+# The TLS listener the edge feeds (127.0.0.1:1113). The operator places the certificate and key
+# here; this tree ships none. With PROXY_PROTOCOL=tls and no cert or key set the pool refuses to
+# start (exit 2, stratum_proxy_no_tls). With a cert or key file it cannot read (absent, no access)
+# it refuses too (exit 2, stratum_tls_unreadable), and with a pair that does not load as TLS
+# (exit 2, stratum_tls_unusable): never a pool with no TLS listener, and never a restart loop.
+Environment=SHEAR_STRATUM_TLS_PORT=1113
+Environment=SHEAR_STRATUM_TLS_CERT=/etc/shear/stratum-tls/fullchain.pem
+Environment=SHEAR_STRATUM_TLS_KEY=/etc/shear/stratum-tls/privkey.pem
+Environment=SHEAR_HTTP=8088
+# The public host wallets reach this pool at. A wallet's signed miner stats
+# answer is checked against it; unset, the wallet stats routes are closed.
+Environment=SHEAR_POOL_PUBLIC_HOST=pool.shear.digital
+Environment=SHEAR_SHARE_BITS=8
+Environment=SHEAR_RPC_BIND=127.0.0.1
+ExecStart=/usr/bin/node pool/src/main.js
+Restart=always
+RestartSec=2
+# A boot refusal (exit 2: no network, an unserved book, a bad flag) is a config error: stop, do not loop.
+RestartPreventExitStatus=2
+MemoryAccounting=yes
+MemoryHigh=1024M
+MemoryMax=1536M
+OOMPolicy=kill
+
+[Install]
+WantedBy=multi-user.target

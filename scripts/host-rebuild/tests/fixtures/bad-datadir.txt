@@ -1,0 +1,1 @@
+rsync -a /var/lib/chain/datadir /backup/datadir

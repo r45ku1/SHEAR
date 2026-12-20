@@ -1,0 +1,25 @@
+diff --git a/crates/iop/src/fri/common.rs b/crates/iop/src/fri/common.rs
+index 252a722..1b9afd4 100644
+--- a/crates/iop/src/fri/common.rs
++++ b/crates/iop/src/fri/common.rs
+@@ -454,9 +454,17 @@ where
+ ///
+ /// [DP24]: <https://eprint.iacr.org/2024/504>
+ pub fn calculate_n_test_queries(security_bits: usize, log_inv_rate: usize) -> usize {
+-	let rate = 2.0f64.powi(-(log_inv_rate as i32));
+-	let per_query_err = 0.5 * (1f64 + rate);
+-	(security_bits as f64 / -per_query_err.log2()).ceil() as usize
++	// Shear: the counts are a fixed table, not worked out in floating point, so the number of
++	// queries (a rule every verifier must agree on) does not rest on a platform's maths
++	// library and the binary links none of it. Each count is the least n with
++	// ((1 + 2^-rate) / 2)^n <= 2^-bits, which is what the formula here gave.
++	match (security_bits, log_inv_rate) {
++		(128, 1) => 309,
++		(128, 2) => 189,
++		(128, 3) => 155,
++		(128, 4) => 141,
++		_ => panic!("no test query count is fixed for {security_bits} bits at log_inv_rate {log_inv_rate}"),
++	}
+ }
+ 
+ #[derive(Debug)]

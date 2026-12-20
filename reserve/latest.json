@@ -1,0 +1,108 @@
+{
+  "version": "shear-reserve-oracle-v1",
+  "asOf": "2026-10-15",
+  "observedAt": "2026-10-15T21:42:00Z",
+  "consensusBps": 281,
+  "consensusScale": "basis_point",
+  "changed": true,
+  "changedBanks": [
+    "FED",
+    "ECB",
+    "BOJ",
+    "BOC",
+    "RBA",
+    "RBNZ",
+    "RIKSBANK",
+    "NORGES",
+    "DNBANK",
+    "BOK",
+    "BOI",
+    "CNB"
+  ],
+  "components": [
+    {
+      "id": "FED",
+      "raw": "3.75-4.00",
+      "normalisedPercent": 3.875,
+      "normalisedInteger": 3875
+    },
+    {
+      "id": "BOE",
+      "raw": "3.75",
+      "normalisedPercent": 3.75,
+      "normalisedInteger": 3750
+    },
+    {
+      "id": "ECB",
+      "raw": "2.50-2.65",
+      "normalisedPercent": 2.575,
+      "normalisedInteger": 2575
+    },
+    {
+      "id": "BOJ",
+      "raw": "1.25",
+      "normalisedPercent": 1.25,
+      "normalisedInteger": 1250
+    },
+    {
+      "id": "BOC",
+      "raw": "2.25",
+      "normalisedPercent": 2.25,
+      "normalisedInteger": 2250
+    },
+    {
+      "id": "RBA",
+      "raw": "4.60",
+      "normalisedPercent": 4.6,
+      "normalisedInteger": 4600
+    },
+    {
+      "id": "RBNZ",
+      "raw": "2.75",
+      "normalisedPercent": 2.75,
+      "normalisedInteger": 2750
+    },
+    {
+      "id": "SNB",
+      "raw": "0.00",
+      "normalisedPercent": 0.0,
+      "normalisedInteger": 0
+    },
+    {
+      "id": "RIKSBANK",
+      "raw": "1.75",
+      "normalisedPercent": 1.75,
+      "normalisedInteger": 1750
+    },
+    {
+      "id": "NORGES",
+      "raw": "4.50",
+      "normalisedPercent": 4.5,
+      "normalisedInteger": 4500
+    },
+    {
+      "id": "DNBANK",
+      "raw": "2.10",
+      "normalisedPercent": 2.1,
+      "normalisedInteger": 2100
+    },
+    {
+      "id": "BOK",
+      "raw": "3.00",
+      "normalisedPercent": 3.0,
+      "normalisedInteger": 3000
+    },
+    {
+      "id": "BOI",
+      "raw": "3.25",
+      "normalisedPercent": 3.25,
+      "normalisedInteger": 3250
+    },
+    {
+      "id": "CNB",
+      "raw": "3.75",
+      "normalisedPercent": 3.75,
+      "normalisedInteger": 3750
+    }
+  ]
+}

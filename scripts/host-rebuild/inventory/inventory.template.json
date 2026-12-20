@@ -1,0 +1,32 @@
+{
+  "kind": "host-rebuild-inventory-template",
+  "live_probe": false,
+  "dns_name": "seed.example.invalid",
+  "bind_address": "127.0.0.1",
+  "services": [],
+  "timers": [],
+  "cron_jobs": [],
+  "users": [],
+  "ports": [],
+  "disk": [],
+  "record_these": [
+    "services",
+    "timers",
+    "cron jobs",
+    "users",
+    "ports",
+    "disk"
+  ],
+  "keep_out_of_band": [
+    "remote access is re-established by the operator; private keys are not in the backup set",
+    "certificate private keys are not in the backup set",
+    "name service records stay with the operator; this template stores a DNS placeholder only",
+    "firewall rules are rendered from the port config"
+  ],
+  "backup_refuses": [
+    "tip.json",
+    "datadir",
+    "wallets",
+    "private keys"
+  ]
+}

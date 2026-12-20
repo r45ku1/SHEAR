@@ -1,0 +1,9 @@
+{
+  "name": "shear-k",
+  "version": "11.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node",
+  "bin": { "shear-k": "main.js" },
+  "license": "MIT"
+}

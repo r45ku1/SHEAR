@@ -1,0 +1,8 @@
+[package]
+name = "spend_sha384"
+type = "bin"
+authors = ["Shear"]
+compiler_version = ">=1.0.0"
+
+[dependencies]
+sha512 = { git = "https://github.com/noir-lang/sha512", rev = "991e6b5" }

@@ -1,0 +1,4 @@
+The layout of this crate (one compression per row, a and e chains, stored-carry additions, bit-plane
+trace generation) follows the binary SHA-256 circuit of Plonky3 (crate p3-sha256-air, MIT OR
+Apache-2.0, https://github.com/Plonky3/Plonky3, commit 0d803737b681774186cd283b1fd2d8e493655c82),
+ported to 64-bit words and the SHA-512 constants of FIPS 180-4.

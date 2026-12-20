@@ -1,0 +1,18 @@
+#!/bin/sh
+# Shear Sentinel. Starts the node with the Node.js runtime this pack carries, and with no other:
+# runtime/node must be there and must be the version runtime/PIN names. It sets nothing in the
+# environment and adds no option: what you pass is what the node gets (see --help).
+set -eu
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+NODE="$ROOT/runtime/node"
+if [ ! -x "$NODE" ] || [ ! -f "$ROOT/runtime/PIN" ]; then
+  echo "shear-sentinel: this pack has no runtime/node or runtime/PIN; unpack the whole pack again" >&2
+  exit 1
+fi
+want=$(tr -d '[:space:]' < "$ROOT/runtime/PIN")
+got=$("$NODE" -v 2>/dev/null || true)
+if [ "$got" != "$want" ]; then
+  echo "shear-sentinel: runtime/node is '$got', and this pack is pinned to '$want'" >&2
+  exit 1
+fi
+exec "$NODE" "$ROOT/sentinel/bin/shear-sentinel.js" "$@"

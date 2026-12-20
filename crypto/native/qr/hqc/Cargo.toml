@@ -1,0 +1,29 @@
+# HQC-1 for the node: the code-based half of the hybrid key exchange (roadmap R164; rulings
+# C-851, C-852). A thin C interface over the RustCrypto `hqc-kem` crate (FIPS 207 draft, HQC
+# specification v5), pinned to one exact version by this file and by Cargo.lock.
+# Not part of the qr workspace: it has its own lock file.
+#
+# Build: make (cargo build --release --locked, then the Node module shearhqc.node).
+[package]
+name = "shear-qr-hqc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+hqc-kem = { version = "=0.1.0-rc.2", default-features = false, features = ["kgen", "ecap", "dcap"] }
+# Secrets held here are wiped when they go out of scope. Already in the tree (hqc-kem pulls it
+# in): the same version, by the same lock.
+zeroize = { version = "=1.9.2", default-features = false }
+
+[dev-dependencies]
+shake = "0.1"
+
+[profile.release]
+opt-level = 3

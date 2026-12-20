@@ -1,0 +1,10 @@
+[Unit]
+Description=Fixture with a restart policy the rebuild check refuses
+
+[Service]
+Type=oneshot
+ExecStart=/bin/true
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

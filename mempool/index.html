@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <script>
+    (function () {
+      var KEY = 'shear-theme';
+      function readCookie() {
+        var found = '';
+        var parts = String(document.cookie || '').split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (p.indexOf(KEY + '=') !== 0) continue;
+          try {
+            var v = decodeURIComponent(p.slice(KEY.length + 1));
+            if (v === 'dark' || v === 'light') found = v;
+          } catch (e1) {}
+        }
+        return found;
+      }
+      function writeCookie(t) {
+        var clear = KEY + '=; Path=/; Max-Age=0; SameSite=Lax';
+        document.cookie = clear;
+        if (location.protocol === 'https:') document.cookie = clear + '; Secure';
+        var bits = KEY + '=' + encodeURIComponent(t) + '; Path=/; Max-Age=31536000; SameSite=Lax';
+        if (/(^|\.)shear\.digital$/.test(location.hostname || '')) bits += '; Domain=.shear.digital';
+        if (location.protocol === 'https:') bits += '; Secure';
+        document.cookie = bits;
+      }
+      try {
+        var t = readCookie();
+        if (t !== 'dark' && t !== 'light') {
+          try { t = localStorage.getItem(KEY); } catch (e2) { t = ''; }
+        }
+        if (t === 'dark' || t === 'light') {
+          try { localStorage.setItem(KEY, t); } catch (e3) {}
+          if (readCookie() !== t) writeCookie(t);
+        } else {
+          t = 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <title>Shear mempool · logarithmic lattice</title>
+  <link rel="icon" href="/brand/favicon.ico" sizes="any"/>
+  <link rel="icon" type="image/png" href="/brand/favicon-32.png" sizes="32x32"/>
+  <link rel="stylesheet" href="/css/site.css"/>
+  <link rel="stylesheet" href="/shared/shear-chrome.css"/>
+  <style>
+
+    /* Bridge: original mempool used brand theme.css vars; map to site tokens */
+    :root, html[data-theme="dark"] {
+      --bg: #07090c; --ink: #e8eef4; --muted: #8b9aab; --banner: rgba(7,9,12,.92);
+      --green: #5dcc7a; --cyan: #5eead4; --blue: #5eead4;
+    }
+    html[data-theme="dark"] {
+      --bg: #f4f7fa; --ink: #0f172a; --muted: #475569; --banner: rgba(255,255,255,.92);
+      --green: #15803d; --cyan: #0f766e; --blue: #0f766e;
+    }
+    body { margin:0; }
+
+
+    :root, html[data-theme="light"] {
+      --lattice-bg: #eef2f6;
+      --lattice-core: #f4f7fa;
+      --lattice-grid: rgba(15, 23, 42, .08);
+      --lattice-rail: rgba(15, 23, 42, .28);
+      --lattice-link: rgba(109, 24, 168, .62);
+      --lattice-gold: #c48a00;
+      --lattice-cyan: #007a96;
+      --lattice-tip: #00d85a;
+      --card-fill: rgba(255, 255, 255, .92);
+      --card-line: rgba(26, 111, 181, .28);
+      --card-ink: #0d2137;
+      --card-muted: #3d5670;
+      --eq: #633c00;
+      --pick: #003d52;
+      --pick-bg: #e6eef5;
+      --title: #0d2137;
+      --title-glow: rgba(26, 111, 181, .18);
+      --nav-fill-a: #ffffff;
+      --nav-fill-b: #eef5fb;
+    }
+    html[data-theme="dark"] {
+      /* Continuum Receive charcoal — not navy void */
+      --lattice-bg: #07090c;
+      --lattice-core: #0a0c10;
+      --lattice-grid: rgba(168, 176, 186, .18);
+      --lattice-rail: rgba(200, 208, 216, .16);
+      --lattice-link: rgba(196, 107, 255, .55);
+      --lattice-gold: #ffd24a;
+      --lattice-cyan: #4fd8e8;
+      --lattice-tip: #39ff6a;
+      --card-fill: rgba(10, 12, 16, .90);
+      --card-line: rgba(160, 170, 180, .22);
+      --card-ink: #e2e8f0;
+      --card-muted: #9aa7b5;
+      --eq: #f0d27a;
+      --pick: #a8e6cf;
+      --pick-bg: #0a0c10;
+      --title: #f4f7fb;
+      --title-glow: rgba(93, 204, 122, .16);
+      --nav-fill-a: #12151a;
+      --nav-fill-b: #0a0c10;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --lattice-bg: #07090c;
+        --lattice-core: #0a0c10;
+        --lattice-grid: rgba(168, 176, 186, .18);
+        --lattice-rail: rgba(200, 208, 216, .16);
+        --lattice-link: rgba(196, 107, 255, .55);
+        --lattice-gold: #ffd24a;
+        --lattice-cyan: #4fd8e8;
+        --lattice-tip: #39ff6a;
+        --card-fill: rgba(10, 12, 16, .90);
+        --card-line: rgba(160, 170, 180, .22);
+        --card-ink: #e2e8f0;
+        --card-muted: #9aa7b5;
+        --eq: #f0d27a;
+        --pick: #a8e6cf;
+        --pick-bg: #0a0c10;
+        --title: #f4f7fb;
+        --title-glow: rgba(93, 204, 122, .16);
+        --nav-fill-a: #12151a;
+        --nav-fill-b: #0a0c10;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin:0; height:100%; background:var(--bg); color:var(--ink);
+      font:15px/1.4 "Segoe UI",system-ui,sans-serif; overflow:hidden;
+      display:flex; flex-direction:column;
+    }
+    header.top-banner {
+      flex:0 0 auto;
+      display:grid;
+      grid-template-columns: 1fr auto 1fr;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--banner);
+    }
+    .stage { position:relative; flex:1 1 auto; min-height:0; overflow:hidden; background:var(--lattice-bg); }
+    canvas { display:block; width:100%; height:100%; cursor:crosshair; background:var(--lattice-bg); }
+    canvas:active { cursor:grabbing; }
+    .hud {
+      position:absolute; inset:0; pointer-events:none; display:grid;
+      grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr) minmax(14rem, 18rem);
+      padding:18px 12px 12px; gap:10px;
+      min-width:0;
+    }
+    .col {
+      display:flex; flex-direction:column; gap:10px; min-width:0; min-height:0;
+      max-width:100%;
+      overflow-y:auto; overflow-x:hidden; max-height:100%; pointer-events:auto;
+      padding-bottom:16px;
+      align-items:stretch;
+    }
+    .col.mid {
+      justify-content:flex-start; align-items:center; text-align:center;
+      overflow-x:hidden; overflow-y:auto; pointer-events:none; height:100%;
+      padding-top:8px; padding-bottom:10px;
+      min-width:0; max-width:100%;
+      gap:12px;
+    }
+    .col.mid .card { pointer-events:auto; }
+    .card {
+      pointer-events:auto; padding:10px 12px; color:var(--card-ink);
+      background:var(--card-fill); border:1px solid var(--card-line);
+      backdrop-filter: blur(6px);
+      min-width:0; max-width:100%;
+      width:100%;
+      height:auto;
+      max-height:none;
+      flex:0 0 auto; /* never shrink — full text depth */
+      box-sizing:border-box;
+      overflow-x:hidden; /* no sideways spill */
+      overflow-y:visible; /* grow with content; never truncate by depth */
+      overflow-wrap:anywhere;
+      word-break:break-word;
+      line-height:1.4;
+    }
+    .card > * { max-width:100%; min-width:0; }
+    .card h2, .title { margin:0 0 6px; font-weight:800; letter-spacing:.02em; line-height:1.25; max-width:100%; }
+    .title {
+      font-family: Georgia, "Times New Roman", serif; font-size:1.35rem;
+      color:var(--title); text-shadow:0 0 18px var(--title-glow);
+      overflow-wrap:anywhere; word-break:break-word;
+    }
+    .sub { font-style:italic; color:var(--card-muted); margin:0 0 8px; font-size:.95rem; max-width:100%; overflow-wrap:anywhere; }
+    .label {
+      color:var(--muted); font-size:.72rem; letter-spacing:.06em;
+      text-transform:uppercase; font-weight:700; line-height:1.35; margin-bottom:4px;
+      max-width:100%; overflow-wrap:anywhere;
+    }
+    .card p, .card li {
+      margin:0 0 6px; font-size:.85rem; color:var(--card-ink);
+      line-height:1.45; max-width:100%;
+      overflow-wrap:anywhere; word-break:break-word;
+    }
+    .card ul { margin:0; padding-left:1.1rem; max-width:100%; }
+    .eq, .card p .eq, .card li .eq {
+      font-family: ui-monospace, Consolas, monospace; color:var(--eq); font-size:.85rem;
+      white-space:normal; overflow-wrap:anywhere; word-break:break-all;
+    }
+    .legend { display:flex; flex-direction:column; gap:4px; font-size:.82rem; color:var(--card-ink); max-width:100%; overflow-wrap:anywhere; }
+    .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; flex-shrink:0; }
+    .foot { color:var(--card-muted); font-size:.8rem; max-width:100%; overflow-wrap:anywhere; }
+    #pulse { color:var(--green); font-size:.8rem; max-width:100%; overflow-wrap:anywhere; }
+    #pulse.stale { color:#b42318; }
+    html[data-theme="dark"] #pulse.stale { color:#e24b4b; }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) #pulse.stale { color:#e24b4b; }
+    }
+    #pick, pre#pick {
+      min-height:4.2rem; font-family: ui-monospace, Consolas, monospace; font-size:.82rem;
+      color:var(--pick); background:var(--pick-bg); padding:.35rem .5rem;
+      border:1px solid var(--card-line); margin:0; white-space:pre-wrap;
+      line-height:1.4; overflow-wrap:anywhere; word-break:break-word;
+      max-width:100%; overflow-x:hidden; box-sizing:border-box;
+    }
+    @media (max-width: 1024px) {
+      .hud { grid-template-columns:1fr; overflow:hidden; min-width:0; }
+      .col { max-height: min(48vh, 100%); min-width:0; }
+      .col.mid { order:-1; max-height: none; }
+    }
+    .full-btn {
+      pointer-events: auto; cursor: pointer; font: inherit; font-weight: 700;
+      letter-spacing: .04em; text-transform: uppercase; padding: 8px 10px;
+      color: var(--card-ink); background: transparent; border: 1px solid var(--card-line);
+    }
+    html.lattice-full header.top-banner,
+    html.lattice-full .hud { display: none !important; }
+    html.lattice-full, html.lattice-full body { height: 100%; overflow: hidden; }
+    html.lattice-full .stage { position: fixed; inset: 0; height: 100%; }
+  
+    /* Preview: allow page scroll if needed; keep stage flex */
+    html, body { height:100%; }
+  </style>
+  <link rel="stylesheet" href="https://shear.digital/css/saas-dark.css" />
+</head>
+<body>
+
+  <div id="shear-chrome-root" data-active="MEMPOOL" data-brand-base="/brand/" data-testnet-pill="1"></div>
+  <script src="/shared/shear-chrome.js"></script>
+
+
+  
+  <div class="stage">
+    <canvas id="lattice"></canvas>
+    <div class="hud">
+      <div class="col">
+        <section class="card">
+          <div class="label">Logarithmic spiral of txs</div>
+          <p>Sealed heights fall on <span class="eq">r = ln(1 + n)</span>. Pending rings sit above them as counts and kinds, not dest+amount pairs. The gold hoop is in-flight Flow sends. The cyan hoop is miners on the network working the open round. Sealed hash-bonus vouts stay off the spiral so it stays readable; they still mint on-chain. This page reads the <strong>network</strong> mempool from every equal node — any pool or solo — not only the official pool. While this book has fewer than 10,000 notes the membership set is thin. Hover a node to read it, drag to orbit, scroll to zoom. Full screen hides this panel and leaves the lattice. Your coins are not on this page: Continuum reads them from a node. Wallet: https://shear.digital/wallet/ (Continuum 0.72). Node: https://shear.digital/node/ (Shear Sentinel v19). How-to: https://shear.digital/docs/#/surfaces.</p>
+        </section>
+        <section class="card">
+          <div class="label">Visual legend</div>
+          <div class="legend">
+            <div><span class="dot" style="background:var(--lattice-tip)"></span>Tip — neon green apex</div>
+            <div><span class="dot" style="background:var(--lattice-cyan)"></span>Forming — neon cyan hoop: the open round's summed valid hashes; it widens with the number of miners. No miner is named. Not sealed hash-bonus vouts.</div>
+            <div><span class="dot" style="background:var(--lattice-gold)"></span>Gold hoop — pending Flow sends. Weight sets the level: heavier / nearer inclusion sits closer to the miners</div>
+            <div><span class="dot" style="background:var(--lattice-link)"></span>Confirming rings — purple, below the tip. Each purple hub is a sealed block with its tx count</div>
+            <div><span class="dot" style="background:var(--lattice-link)"></span>σ-flow filaments — links on the Continuum-style grid</div>
+            <div><span class="dot" style="background:var(--lattice-grid)"></span>Field — fine charcoal QR grid · gentle auto-orbit · hover spyglass</div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="label">Hover glass</div>
+          <p>Move the pointer over a node to read it in the pick box. Drag orbits the camera; scroll zooms. The field is a Continuum-style grid with a slow auto-orbit; drag to take over, scroll to zoom.</p>
+        </section>
+        <section class="card">
+          <div class="label">Commission</div>
+          <p>When the gold hoop is empty it rests at the base of the lattice, wide around the circumference. Each pending send sits on a level set by its weight × levy: heavier work climbs toward the tip.</p>
+          <p>Filaments link those gold seats to the cyan miners packing the next block. Committed sends leave gold and appear under purple confirming rings, then as recovered blocks on the spiral. Sealed hash-bonus vouts stay off the spiral so a busy book does not pack it.</p>
+          <p>The charcoal field is a static fine square grid — Continuum Receive look. Data dots update from the live book; the camera slowly auto-orbits when you are not dragging.</p>
+          <p>Consensus spendable at <strong>9 confirmations</strong>. Third-party <span class="eq">min_confirms</span> default 12.</p>
+        </section>
+      </div>
+      <div class="col mid">
+        <div>
+          <h1 class="title">Shear Mempool — Logarithmic Lattice from Tip</h1>
+          <p class="sub">Network-wide pending rings breathe, lean, and converge as they commission into the next block.</p>
+          <p id="pulse">waiting · lattice</p>
+        </div>
+        <p class="foot">Continuum grid · slow auto-orbit · gold climbs to tip · purple rings confirm · last ring is 9 confirmations. Hover · drag · scroll. Open in full screen for the lattice alone.</p>
+      </div>
+      <div class="col">
+        <section class="card">
+          <div class="label">Hierarchy descendancy law</div>
+          <p class="eq">continuity_root = H(rootA ∥ rootB)</p>
+          <p>A-leaves: dest20 + count. B-leaves: opt-in extras. B-spend only after the committing block is accepted.</p>
+          <p>Open-round miners paint the cyan hoop. Pending Flow sends stay on gold. Sealed hash-bonus vouts are omitted from confirming rings.</p>
+        </section>
+        <section class="card">
+          <div class="label">Live book</div>
+          <p>Tip height <span class="eq" id="h-tip">—</span> · Scope <span class="eq" id="h-scope">—</span></p>
+          <p>Nodes online <span class="eq" id="h-nodes">—</span></p>
+          <p>Pending sends <span class="eq" id="h-pend">—</span> · Forming hashes <span class="eq" id="h-hashes">—</span></p>
+          <p>Forming block <span class="eq" id="h-form">—</span> · Forming miners <span class="eq" id="h-miners">—</span></p>
+          <p>Rings <span class="eq" id="h-rings">—</span> · Forming weight <span class="eq" id="h-weight">—</span></p>
+          <p>Levy in flight <span class="eq" id="h-levy">—</span> · Next in <span class="eq" id="h-next">—</span></p>
+          <p>Base fee <span class="eq" id="h-fee">—</span> · Mature depth <span class="eq">6 conf</span></p>
+          <p><button type="button" class="full-btn" id="lattice-full-open">Open in full screen</button></p>
+          <pre id="pick">select a node</pre>
+        </section>
+        <section class="card">
+          <div class="label">Interpretation</div>
+          <ul>
+            <li>Tip is the neon-green apex. The forming block is the inner cyan hoop.</li>
+            <li>Empty gold hoop sits wide at the base. Tx weight lifts each send toward the tip.</li>
+            <li>Committed sends burst into the tip, then the purple confirming rings. Each purple hub shows that block’s tx count.</li>
+            <li>Mature blocks sit on the curling lattice as recovered hubs. Hash-bonus vouts are not painted.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+  <script>
+    const canvas = document.getElementById('lattice');
+    const ctx = canvas.getContext('2d');
+    const latticeFull = new URLSearchParams(location.search).get('full') === '1'
+      || new URLSearchParams(location.search).get('fullscreen') === '1';
+    if (latticeFull) document.documentElement.classList.add('lattice-full');
+    const state = {
+      yaw: 0.55, pitch: 0.72, zoom: 1.05, nodes: [], links: [], rails: [],
+      pendRings: [], nextIn: null, t: 0, loupe: null, snap: null, zaps: [], tipH: 0,
+      dragging: false, lx: 0, ly: 0, hover: null, live: false, seq: 0,
+      tipAt: 0, blockIntervalMs: 90000, commits: [], cascades: [],
+      goldIds: new Set(), goldPos: {}, confIds: new Set(), confPos: {},
+    };
+
+    let rafPending = false;
+    let animating = true;
+    function requestRedraw() {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(function (t) {
+        rafPending = false;
+        state.t = t;
+        draw(t);
+      });
+    }
+
+    function tick(t) {
+      state.t = t;
+      if (!state.dragging) state.yaw += 0.00115;
+      draw(t);
+      if (animating) if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      animating = false;
+      requestRedraw();
+    } else {
+      requestAnimationFrame(tick);
+    }
+    }
+
+    function resize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = canvas.clientWidth * dpr;
+      canvas.height = canvas.clientHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!animating) requestRedraw();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+    requestAnimationFrame(tick);
+
+    function isDark() {
+      const t = document.documentElement.getAttribute('data-theme');
+      if (t === 'light') return false;
+      if (t === 'dark') return true;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    function cssVar(name, fallback) {
+      const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return v || fallback;
+    }
+    function palette() {
+      const dark = isDark();
+      return {
+        bg: cssVar('--lattice-bg', dark ? '#07090c' : '#eef2f6'),
+        core: cssVar('--lattice-core', dark ? '#0a0c10' : '#f4f7fa'),
+        grid: cssVar('--lattice-grid', dark ? 'rgba(168,176,186,.18)' : 'rgba(15,23,42,.08)'),
+        rail: cssVar('--lattice-rail', dark ? 'rgba(200,208,216,.16)' : 'rgba(15,23,42,.28)'),
+        link: cssVar('--lattice-link', dark ? 'rgba(196,107,255,.55)' : 'rgba(109,24,168,.62)'),
+        gold: cssVar('--lattice-gold', dark ? '#ffd24a' : '#c48a00'),
+        cyan: cssVar('--lattice-cyan', dark ? '#4fd8e8' : '#007a96'),
+        tip: cssVar('--lattice-tip', dark ? '#39ff6a' : '#00d85a'),
+        stroke: dark ? 'rgba(255,255,255,.7)' : 'rgba(13,33,55,.55)',
+        glow: dark ? 0.16 : 0.22,
+      };
+    }
+    function recoverColor(t) {
+      const x = Math.max(0, Math.min(1, t));
+      const h = 140 - x * 140;
+      const dark = isDark();
+      const s = dark ? 90 : 78;
+      const l = dark ? (58 - x * 12) : (38 - x * 8);
+      return `hsl(${h} ${s}% ${l}%)`;
+    }
+    function project(x, y, z) {
+      const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+      const cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+      const x1 = x * cy - z * sy;
+      const z1 = x * sy + z * cy;
+      const y1 = y * cp - z1 * sp;
+      const z2 = y * sp + z1 * cp;
+      const f = 520 / (520 + z2 + 18);
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      return { x: w * 0.5 + x1 * f * 42 * state.zoom, y: h * 0.64 - y1 * f * 38 * state.zoom, s: f, z: z2 };
+    }
+    function isHashBonus(tx) {
+      return String((tx && tx.kind) || '') === 'hash';
+    }
+    function latticeTxs(list) {
+      return (list || []).filter((tx) => !isHashBonus(tx) && String((tx && tx.kind) || '') !== 'dummy');
+    }
+    function formingHashSeats(block) {
+      return (Array.isArray(block && block.txs) ? block.txs : []).filter(function (tx) {
+        if (!isHashBonus(tx)) return false;
+        const n = Math.floor(Number(tx.roundHashes != null ? tx.roundHashes : tx.count) || 0);
+        return n > 0;
+      });
+    }
+    function massOf(tx) {
+      if (!tx) return 1;
+      if (isHashBonus(tx)) return Math.max(1, Number(tx.count) || 1);
+      const w = Math.max(1, Number(tx.weight) || 1);
+      const fee = Math.max(0, Number(tx.fee) || 0);
+      return w * (1 + Math.log1p(fee));
+    }
+    function txWeightLevel(tx) {
+      if (!tx || isHashBonus(tx)) return 0;
+      const included = tx.included ? 1 : 0.42;
+      return Math.max(0, Math.min(1, Math.tanh(massOf(tx) / 5.5) * (0.22 + 0.78 * included)));
+    }
+    function bandSends(sends) {
+      const sorted = (sends || []).slice().sort((a, b) => txWeightLevel(b) - txWeightLevel(a) || massOf(b) - massOf(a));
+      if (!sorted.length) return [];
+      const high = [], mid = [], low = [];
+      for (const tx of sorted) {
+        const lv = txWeightLevel(tx);
+        if (lv >= 0.66) high.push(tx);
+        else if (lv >= 0.33) mid.push(tx);
+        else low.push(tx);
+      }
+      const bands = [high, mid, low].filter((b) => b.length);
+      return bands.length ? bands : [sorted];
+    }
+
+    function layout(data) {
+      const nodes = [];
+      const links = [];
+      const rails = [];
+      const gens = data.generations || [];
+      const pending = latticeTxs(data.pending || []);
+      const tipRaw = data.tip && data.tip.height != null ? Number(data.tip.height) : NaN;
+      const tipH = Number.isFinite(tipRaw) ? tipRaw : null;
+      const tipHNum = tipH != null ? tipH : 0;
+      const tipLabel = tipH != null ? String(tipH) : '—';
+      const prevCyan = (state.pendRings || []).find((r) => r.kind === 'block');
+      const origins = [];
+      if (prevCyan) {
+        if (prevCyan.hubNode) origins.push({ x: prevCyan.hubNode.x, y: prevCyan.hubNode.y, z: prevCyan.hubNode.z, kind: 'hub' });
+        (prevCyan.nodes || []).forEach((n) => {
+          if (n.kind === 'hash' || n.role === 'form' || n.role === 'cyan') origins.push({ x: n.x, y: n.y, z: n.z, kind: 'miner' });
+        });
+      }
+      const Y_TIP = 11.2;
+      nodes.push({
+        id: 'tip', label: 'TIP ' + tipLabel, kind: 'tip', prime: true,
+        gen: -0.15, x: 0, y: Y_TIP, z: 0, role: 'tip', r: 8.2, meta: data.tip || {},
+      });
+      const block = data.pendingBlock || { height: tipH != null ? tipH + 1 : null, hashes: 0, txs: [] };
+      const hashTxs = formingHashSeats(block);
+      const bands = bandSends(pending);
+      const rings = [];
+      function addRing({ kind, y, baseRad, items, label, color, hub, tilt, expand }) {
+        const sorted = (items || []).slice().sort((a, b) => massOf(b) - massOf(a));
+        const mass = sorted.reduce((a, t) => a + massOf(t), 0) + (hub ? 8 : 0);
+        const grow = expand == null
+          ? (color === 'gold' ? 1 : (0.66 + 0.5 * Math.tanh(Math.log1p(mass) / 3.1)))
+          : expand;
+        const tiltAmt = tilt != null
+          ? tilt
+          : ((0.16 + 0.28 * Math.tanh(mass / 10)) * (kind === 'block' || kind === 'send0' ? 1 : 0.45));
+        rings.push({
+          kind, y, baseRad: baseRad * grow, tilt: tiltAmt, peak: 0, mass, label, color,
+          ox: 0, oz: 0, items: sorted, hub: !!hub, nodes: [], hubNode: null,
+        });
+      }
+      // N5: one summed hash row; the miner count is a total from the pool.
+      const minerN = hashTxs.length ? Math.max(1, Math.floor(Number(block.miners) || 0)) : 0;
+      const cyanRad = 1.22 + 2.55 * Math.tanh(Math.max(minerN, 0) / 5.2) + 0.1 * Math.min(minerN, 20);
+      const formH = block.height != null ? block.height : (tipH != null ? tipH + 1 : null);
+      /* No cyan hoop / hub when nobody is hashing — avoids empty blue ring on the void */
+      if (minerN > 0) {
+        addRing({
+          kind: 'block', y: Y_TIP - 0.88, baseRad: cyanRad, expand: 1,
+          items: hashTxs,
+          label: 'forming' + (formH != null ? (' #' + formH) : '') + ' · ' + hashTxs.length + ' miners',
+          color: 'cyan', hub: true, tilt: 0.1,
+        });
+        const cyan = rings[rings.length - 1];
+        cyan.yRest = Y_TIP - 0.88;
+        cyan.yKiss = Y_TIP - 0.55;
+        cyan.tiltRest = 0.1;
+        cyan.tiltKiss = 0.5;
+        cyan.radRest = cyanRad;
+        cyan.radKiss = cyanRad * 0.96;
+      }
+      const Y_BASE = -1.55;
+      const Y_GOLD_TOP = Y_TIP - 1.08;
+      const RAD_WIDE = 7.2;
+      const RAD_TIGHT = 1.52;
+      function goldPose(items) {
+        if (!items.length) return { y: Y_BASE, baseRad: RAD_WIDE, tilt: 0.04, prox: 0 };
+        const prox = items.reduce((a, t) => a + txWeightLevel(t), 0) / items.length;
+        return {
+          y: Y_BASE + (Y_GOLD_TOP - Y_BASE) * prox,
+          baseRad: RAD_WIDE + (RAD_TIGHT - RAD_WIDE) * prox,
+          tilt: 0.05 + 0.42 * prox,
+          prox,
+        };
+      }
+      if (!bands.length) {
+        const pose = goldPose([]);
+        addRing({ kind: 'send0', y: pose.y, baseRad: pose.baseRad, tilt: pose.tilt, expand: 1, items: [], label: 'pending  0', color: 'gold', hub: false });
+      } else {
+        bands.forEach((items, i) => {
+          const pose = goldPose(items);
+          addRing({
+            kind: i === 0 ? 'send0' : 'send', y: pose.y, baseRad: pose.baseRad, tilt: pose.tilt, expand: 1,
+            items, label: i === 0 ? 'next in' : ('pending  ' + (i + 1)), color: 'gold', hub: false,
+          });
+        });
+      }
+      rings.forEach((ring) => {
+        if (ring.hub) {
+          const hub = {
+            id: 'pend-block', label: ring.label, kind: 'pending-block', prime: true, gen: 0,
+            pending: true, role: 'form', r: 6.6, x: 0, y: ring.y + 0.28, z: 0, meta: block,
+          };
+          ring.hubNode = hub;
+          nodes.push(hub);
+          links.push({ a: 'tip', b: hub.id, flow: true });
+        }
+        ring.items.forEach((tx, i) => {
+          const n = Math.max(ring.items.length, 1);
+          const th = (i / n) * Math.PI * 2;
+          const id = String(tx.id || (ring.kind + '-' + i));
+          const hash = isHashBonus(tx);
+          const node = {
+            id, label: (tx.kind || 'send') + ' ' + id.slice(0, 8),
+            kind: tx.kind || 'send', prime: !!tx.prime || !hash, gen: 0, pending: true, nextIn: false,
+            role: hash || ring.kind === 'block' ? 'form' : 'gold', r: 3.3 + 2.6 * Math.tanh(massOf(tx) / 8),
+            _theta: th, x: 0, y: ring.y, z: 0, meta: tx,
+          };
+          if (ring.kind === 'send0' && i === 0) {
+            node.nextIn = true;
+          }
+          ring.nodes.push(node);
+          nodes.push(node);
+          if (ring.kind === 'block' && ring.hubNode) {
+            links.push({ a: ring.hubNode.id, b: id });
+          }
+        });
+      });
+      const minerNodes = (rings.find((r) => r.kind === 'block') || { nodes: [] }).nodes || [];
+      const goldNodes = rings.filter((r) => r.color === 'gold').flatMap((r) => r.nodes);
+      goldNodes.forEach((gn, i) => {
+        const lv = txWeightLevel(gn.meta);
+        if (!minerNodes.length) {
+          const hub = rings[0] && rings[0].hubNode;
+          if (hub) links.push({ a: gn.id, b: hub.id, flow: true });
+          return;
+        }
+        const nLinks = Math.max(1, Math.min(minerNodes.length, 1 + Math.round(lv * Math.min(2, minerNodes.length - 1))));
+        for (let k = 0; k < nLinks; k += 1) {
+          const miner = minerNodes[(i + k) % minerNodes.length];
+          links.push({ a: gn.id, b: miner.id, flow: true });
+        }
+      });
+      const nextIn = rings.flatMap((r) => r.nodes).find((n) => n.nextIn) || null;
+      if (nextIn) nextIn.nextIn = true;
+      state.pendRings = rings;
+      state.nextIn = nextIn;
+      state.pendRing = rings.find((r) => r.color === 'gold') || rings[0] || null;
+      state.tipAt = Number(data.tip?.timestamp) || 0;
+      state.blockIntervalMs = Number(data.targetBlockIntervalMs) || 90_000;
+      const confirming = gens.filter((g) => g.confirming || (Number(g.confirmations) >= 1 && !g.spendable));
+      const recovered = gens.filter((g) => !(g.confirming || (Number(g.confirmations) >= 1 && !g.spendable)));
+      const newGoldIds = new Set(goldNodes.map((n) => n.id));
+      const committed = [...(state.goldIds || [])].filter((id) => !newGoldIds.has(id));
+      /* Static Continuum grid: no firework / commit-burst / cascade motion */
+      if (state.tipH && tipH != null && tipH > state.tipH) {
+        /* tip advanced — data updates only; no particle FX */
+      }
+      const newConfIds = new Set(confirming.map((g) => Number(g.height)));
+      [...(state.confIds || [])].forEach((h) => {
+        if (newConfIds.has(h)) return;
+        /* confirming → recovered: no cascade animation */
+      });
+      state.goldIds = newGoldIds;
+      state.confIds = newConfIds;
+      state.tipH = tipHNum;
+      confirming.forEach((g, ci) => {
+        const raw = (g.txs || []).filter((tx) => String(tx.kind || '') !== 'dummy');
+        const txs = latticeTxs(raw);
+        const txCount = raw.length;
+        addRing({
+          kind: 'confirm',
+          y: Y_TIP - 1.72 - ci * 0.52,
+          baseRad: 2.1 + 0.18 * Math.min(Math.max(txCount, 1), 12),
+          items: txs.length ? txs : [],
+          label: 'confirming #' + g.height + ' · ' + txCount + ' txs · ' + (g.confirmations || 0) + '/6',
+          color: 'link',
+          hub: true,
+          tilt: 0.08,
+          expand: 1,
+        });
+        const ring = rings[rings.length - 1];
+        if (ring.hub) {
+          const hub = {
+            id: 'conf-' + g.height, label: txCount + ' txs', kind: 'block', prime: true, gen: 0,
+            pending: false, role: 'confirm', r: 5.2 + Math.min(3, txCount * 0.15),
+            x: 0, y: ring.y + 0.22, z: 0, meta: { ...g, txCount },
+          };
+          ring.hubNode = hub;
+          nodes.push(hub);
+        }
+        ring.items.forEach((tx, i) => {
+          const n = Math.max(ring.items.length, 1);
+          const th = (i / n) * Math.PI * 2;
+          const id = String(tx.id || ('conf-' + g.height + '-' + i));
+          const node = {
+            id, label: (tx.kind || 'tx') + ' ' + id.slice(0, 8),
+            kind: tx.kind || 'tx', prime: !!tx.prime, gen: 0, pending: false,
+            role: 'confirm', r: 2.8 + 1.4 * Math.tanh(massOf(tx) / 8),
+            _theta: th, x: 0, y: ring.y, z: 0, meta: { ...tx, height: g.height },
+          };
+          ring.nodes.push(node);
+          nodes.push(node);
+          if (ring.hubNode) links.push({ a: ring.hubNode.id, b: id });
+        });
+      });
+      recovered.forEach((g, gi) => {
+        const n = gi + 1;
+        const y = 9.2 - n * 0.72;
+        const rad = Math.log(1 + n) * 2.15;
+        const theta0 = n * 0.46;
+        const raw = (g.txs || []).filter((tx) => String(tx.kind || '') !== 'dummy');
+        const txs = latticeTxs(raw);
+        const txCount = raw.length;
+        const blockId = 'h-' + g.height;
+        const bx = rad * Math.cos(theta0), bz = rad * Math.sin(theta0);
+        nodes.push({
+          id: blockId, label: '#' + g.height + ' · ' + txCount + ' txs', kind: 'block', prime: true, gen: n,
+          x: bx, y, z: bz, role: 'recover', r: 5.4, meta: { ...g, txCount },
+        });
+        rails.push({ x: bx, y, z: bz });
+        const lastConf = confirming[confirming.length - 1];
+        const parent = n === 1
+          ? (lastConf ? ('conf-' + lastConf.height) : 'tip')
+          : 'h-' + recovered[gi - 1].height;
+        links.push({ a: parent, b: blockId });
+        txs.forEach((tx, i) => {
+          const th = theta0 + (i + 1) * 0.31;
+          const rr = rad + 0.35 + (i % 5) * 0.12;
+          const id = tx.id || (blockId + '-' + i);
+          nodes.push({
+            id, label: (tx.kind || 'tx') + ' ' + String(id).slice(0, 8),
+            kind: tx.kind || 'tx', prime: !!tx.prime, gen: n,
+            x: rr * Math.cos(th), y: y - 0.12, z: rr * Math.sin(th),
+            role: 'recover',
+            r: tx.prime ? 3.4 : 2.2, meta: { ...tx, height: g.height },
+          });
+          links.push({ a: blockId, b: id });
+        });
+      });
+      /* no synthetic rails — empty book stays empty */
+      state.nodes = nodes;
+      state.links = links;
+      state.rails = rails;
+    }
+
+    function emptyLattice() {
+      return {
+        ok: true,
+        live: false,
+        tip: null,
+        pending: [],
+        pendingBlock: { height: null, hashes: 0, weight: 0, fee: 0, txs: [] },
+        targetBlockIntervalMs: 90_000,
+        scope: null,
+        nodesOnline: null,
+        generations: [],
+        spendableConfirmations: 9,
+        minConfirmsPolicy: 12,
+        policy: null,
+      };
+    }
+
+    function hash32(n) {
+      let x = (n | 0) + 0x9e3779b9;
+      x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+      x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+      return (x ^ (x >>> 16)) >>> 0;
+    }
+    function rng(seed) {
+      let s = hash32(seed) || 1;
+      return function () {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    }
+    function spawnFireworks(origins, tip, height) {
+      const t0 = performance.now();
+      const src = (origins && origins.length) ? origins : [{ x: 0, y: 10.3, z: 0, kind: 'hub' }];
+      const bursts = src.map((o, i) => {
+        const rand = rng(height * 997 + i * 131 + (t0 | 0));
+        const sparks = [];
+        const n = o.kind === 'hub' ? 28 : 16;
+        for (let k = 0; k < n; k += 1) {
+          const th = rand() * Math.PI * 2;
+          const ph = rand() * Math.PI;
+          const spd = 0.9 + rand() * 2.4;
+          sparks.push({
+            vx: Math.cos(th) * Math.sin(ph) * spd,
+            vy: Math.cos(ph) * spd * 0.85 + 0.35,
+            vz: Math.sin(th) * Math.sin(ph) * spd,
+            hue: 175 + rand() * 28,
+          });
+        }
+        return { x: o.x, y: o.y, z: o.z, kind: o.kind, sparks };
+      });
+      state.zaps.push({ t0, life: 1100, height, tip, bursts });
+    }
+    function spawnCommitBursts(origins, tip, fall, height) {
+      const t0 = performance.now();
+      state.commits.push({
+        t0, life: 1400, height,
+        tip: tip || { x: 0, y: 11.2, z: 0 },
+        fall: fall || { x: 0, y: 9.5, z: 0 },
+        origins: (origins && origins.length) ? origins : [{ x: 0, y: -1.55, z: 0 }],
+      });
+    }
+    function spawnCascade(from, index, height) {
+      const t0 = performance.now();
+      const n = Math.max(1, Number(index) || 1);
+      const rad = Math.log(1 + n) * 2.15;
+      const th = n * 0.46;
+      state.cascades.push({
+        t0, life: 1600, height,
+        from: from || { x: 0, y: 9.5, z: 0 },
+        to: { x: rad * Math.cos(th), y: 9.2 - n * 0.72, z: rad * Math.sin(th) },
+      });
+    }
+    function drawCommits(t) {
+      const pal = palette();
+      const live = [];
+      for (const c of state.commits || []) {
+        const age = t - c.t0;
+        if (age < 0 || age > c.life) continue;
+        live.push(c);
+        const u = age / c.life;
+        const fade = u < 0.12 ? u / 0.12 : Math.max(0, 1 - (u - 0.12) / 0.88);
+        const tip = project(c.tip.x, c.tip.y, c.tip.z);
+        const fall = project(c.fall.x, c.fall.y, c.fall.z);
+        for (const o of c.origins) {
+          const origin = project(o.x, o.y, o.z);
+          const up = Math.min(1, u / 0.45);
+          const down = u < 0.45 ? 0 : (u - 0.45) / 0.55;
+          const ax = origin.x + (tip.x - origin.x) * up;
+          const ay = origin.y + (tip.y - origin.y) * up;
+          const px = ax + (fall.x - ax) * down;
+          const py = ay + (fall.y - ay) * down;
+          ctx.beginPath();
+          ctx.moveTo(origin.x, origin.y);
+          ctx.lineTo(px, py);
+          ctx.strokeStyle = u < 0.45 ? pal.gold : pal.link;
+          ctx.globalAlpha = 0.55 * fade;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(px, py, 3.2 * (1 - u * 0.4), 0, Math.PI * 2);
+          ctx.fillStyle = u < 0.45 ? pal.gold : pal.link;
+          ctx.globalAlpha = fade;
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+      state.commits = live;
+    }
+    function drawCascades(t) {
+      const pal = palette();
+      const live = [];
+      for (const c of state.cascades || []) {
+        const age = t - c.t0;
+        if (age < 0 || age > c.life) continue;
+        live.push(c);
+        const u = age / c.life;
+        const fade = u < 0.15 ? u / 0.15 : Math.max(0, 1 - (u - 0.15) / 0.85);
+        const a = project(c.from.x, c.from.y, c.from.z);
+        const b = project(c.to.x, c.to.y, c.to.z);
+        const px = a.x + (b.x - a.x) * u;
+        const py = a.y + (b.y - a.y) * u + 28 * u * u;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(px, py - 24, b.x, b.y);
+        ctx.strokeStyle = pal.link;
+        ctx.globalAlpha = 0.5 * fade;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(px, py, 4.2 * (1 - u * 0.35), 0, Math.PI * 2);
+        ctx.fillStyle = pal.link;
+        ctx.globalAlpha = fade;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      state.cascades = live;
+    }
+    function drawFireworks(t) {
+      const pal = palette();
+      const live = [];
+      for (const zap of state.zaps || []) {
+        const age = t - zap.t0;
+        if (age < 0 || age > zap.life) continue;
+        live.push(zap);
+        const u = age / zap.life;
+        const fade = u < 0.18 ? u / 0.18 : Math.max(0, 1 - (u - 0.18) / 0.82);
+        const dest = project(zap.tip.x, zap.tip.y, zap.tip.z);
+        for (const burst of zap.bursts) {
+          const origin = project(burst.x, burst.y, burst.z);
+          const pull = Math.min(1, u * 1.35);
+          const bx = origin.x + (dest.x - origin.x) * pull;
+          const by = origin.y + (dest.y - origin.y) * pull;
+          ctx.beginPath();
+          ctx.moveTo(origin.x, origin.y);
+          ctx.lineTo(bx, by);
+          ctx.strokeStyle = pal.cyan;
+          ctx.globalAlpha = 0.35 * fade;
+          ctx.lineWidth = burst.kind === 'hub' ? 2.2 : 1.3;
+          ctx.stroke();
+          for (const sp of burst.sparks) {
+            const px = bx + sp.vx * 38 * u;
+            const py = by - sp.vy * 38 * u + 42 * u * u * 0.62;
+            const pr = (burst.kind === 'hub' ? 2.6 : 2.1) * (1 - u * 0.7);
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(0.6, pr), 0, Math.PI * 2);
+            ctx.fillStyle = `hsl(${sp.hue} 92% ${isDark() ? 62 : 48}%)`;
+            ctx.globalAlpha = fade;
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(px, py, pr * 2.4, 0, Math.PI * 2);
+            ctx.globalAlpha = fade * 0.22;
+            ctx.fill();
+          }
+        }
+        ctx.globalAlpha = 1;
+        const bloom = ctx.createRadialGradient(dest.x, dest.y, 4, dest.x, dest.y, 70 + 40 * (1 - u));
+        bloom.addColorStop(0, isDark() ? `rgba(57,255,106,${0.32 * fade})` : `rgba(0,216,90,${0.24 * fade})`);
+        bloom.addColorStop(0.55, isDark() ? `rgba(57,255,106,${0.08 * fade})` : `rgba(0,216,90,${0.06 * fade})`);
+        bloom.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = bloom;
+        ctx.beginPath();
+        ctx.arc(dest.x, dest.y, 90, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      state.zaps = live;
+    }
+    function nodeFill(n) {
+      const p = palette();
+      if (n.kind === 'tip' || n.role === 'tip') return p.tip;
+      if (n.kind === 'pending-block' || n.kind === 'hash' || n.role === 'form' || n.role === 'cyan') return p.cyan;
+      if (n.role === 'gold') return p.gold;
+      if (n.role === 'confirm') return p.link;
+      return recoverColor((Number(n.gen) || 0) / 18);
+    }
+    function blockDue() {
+      const interval = Number(state.blockIntervalMs) || 90_000;
+      const ts = Number(state.tipAt) || 0;
+      if (!ts) return 0;
+      return Math.max(0, Math.min(1.08, (Date.now() - ts) / interval));
+    }
+    function poseRings(_t) {
+      /* Static poses only — no kiss/tilt animation, no breath, no hub bob */
+      for (const ring of state.pendRings || []) {
+        if (ring.kind === 'block') {
+          ring.y = ring.yRest ?? ring.y;
+          ring.tilt = ring.tiltRest ?? ring.tilt;
+          ring.baseRad = ring.radRest ?? ring.baseRad;
+        }
+        const rad = ring.baseRad;
+        ring.rad = rad;
+        const n = Math.max(ring.items.length, 1);
+        ring.nodes.forEach((node, i) => {
+          const th = (i / n) * Math.PI * 2;
+          node._theta = th;
+          const lift = node.role === 'gold' ? 0.62 * txWeightLevel(node.meta) : 0;
+          node.x = ring.ox + rad * Math.cos(th);
+          node.z = ring.oz + rad * Math.sin(th);
+          node.y = ring.y + ring.tilt * Math.cos(th - ring.peak) + lift;
+        });
+        if (ring.hubNode) {
+          ring.hubNode.x = ring.ox;
+          ring.hubNode.z = ring.oz;
+          ring.hubNode.y = ring.y + 0.3;
+          if (ring.kind === 'confirm' && ring.hubNode.meta && ring.hubNode.meta.height != null) {
+            state.confPos[Number(ring.hubNode.meta.height)] = {
+              x: ring.hubNode.x, y: ring.hubNode.y, z: ring.hubNode.z,
+            };
+          }
+        }
+        if (ring.color === 'gold') {
+          ring.nodes.forEach((node) => {
+            state.goldPos[node.id] = { x: node.x, y: node.y, z: node.z };
+          });
+        }
+      }
+    }
+    function strokeHoop(ring, color) {
+      const rad = ring.rad || ring.baseRad;
+      ctx.beginPath();
+      const steps = 96;
+      for (let i = 0; i <= steps; i += 1) {
+        const th = (i / steps) * Math.PI * 2;
+        const p = project(
+          ring.ox + rad * Math.cos(th),
+          ring.y + ring.tilt * Math.cos(th - ring.peak),
+          ring.oz + rad * Math.sin(th),
+        );
+        if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      }
+      ctx.setLineDash(ring.kind === 'block' ? [2, 6] : [6, 5]);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 1.35;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      const lab = project(ring.ox, ring.y + ring.tilt, ring.oz - rad);
+      ctx.font = '700 12.5px "Segoe UI",system-ui,sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = color;
+      const n = ring.items.length;
+      ctx.fillText(ring.label + (ring.kind === 'block' ? '' : ('  ' + n)), lab.x, lab.y - 10);
+    }
+    function drawQrField(w, h, pal) {
+      /* Continuum Receive: flat charcoal fill only — QR/square bg grid removed 2026-09-25 */
+      ctx.fillStyle = pal.bg;
+      ctx.fillRect(0, 0, w, h);
+    }
+    function draw(t) {
+      const now = t == null ? state.t : t;
+      poseRings(now);
+      const pal = palette();
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+      drawQrField(w, h, pal);
+      /* No tip/cyan wash — flat charcoal field (no bg grid) */
+      const byId = Object.fromEntries(state.nodes.map((n) => [n.id, n]));
+      const rail = state.rails.map((p) => project(p.x, p.y, p.z)).sort((a, b) => a.z - b.z);
+      if (rail.length >= 2) {
+        ctx.beginPath();
+        rail.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+        ctx.strokeStyle = pal.rail;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      for (const ring of state.pendRings || []) {
+        strokeHoop(ring, ring.color === 'cyan' ? pal.cyan : (ring.color === 'gold' ? pal.gold : pal.link));
+      }
+      const drawnLinks = state.links.map((l) => {
+        const A = byId[l.a], B = byId[l.b];
+        if (!A || !B) return null;
+        return { A, B, flow: !!l.flow, z: (project(A.x, A.y, A.z).z + project(B.x, B.y, B.z).z) / 2 };
+      }).filter(Boolean).sort((a, b) => a.z - b.z);
+      for (const l of drawnLinks) {
+        const a = project(l.A.x, l.A.y, l.A.z);
+        const b = project(l.B.x, l.B.y, l.B.z);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        if (l.flow) {
+          const mid = project((l.A.x + l.B.x) * 0.5, Math.max(l.A.y, l.B.y) + 0.55, (l.A.z + l.B.z) * 0.5);
+          ctx.quadraticCurveTo(mid.x, mid.y, b.x, b.y);
+          ctx.strokeStyle = pal.link;
+          ctx.globalAlpha = 0.42;
+          ctx.lineWidth = 1.35;
+        } else {
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = pal.link;
+          ctx.globalAlpha = 0.7;
+          ctx.lineWidth = 1;
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      const pts = state.nodes.map((n) => ({ n, p: project(n.x, n.y, n.z) })).sort((a, b) => a.p.z - b.p.z);
+      for (const { n, p } of pts) {
+        const fill = nodeFill(n);
+        const neon = n.kind === 'tip' || n.kind === 'pending-block' || n.kind === 'hash' || n.role === 'form' || n.role === 'tip';
+        /* Small static dots — no pulse / breath */
+        const r = Math.max(1.6, n.r * p.s * 0.72 * (n.id === state.hover ? 1.35 : 1));
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (n.prime || n.nextIn || neon) {
+          ctx.strokeStyle = n.kind === 'tip' ? pal.tip : (neon ? pal.cyan : (n.nextIn ? pal.gold : pal.stroke));
+          ctx.lineWidth = neon || n.nextIn ? 1.2 : 0.7;
+          ctx.shadowBlur = 0;
+          ctx.stroke();
+        }
+        if (n.kind === 'tip' || n.kind === 'pending-block' || n.nextIn || n.role === 'confirm' || (n.role === 'recover' && n.kind === 'block')) {
+          ctx.font = (n.nextIn ? '800 12px' : '650 11.5px') + ' "Segoe UI",system-ui,sans-serif';
+          ctx.fillStyle = n.kind === 'tip' ? pal.tip
+            : (n.role === 'confirm' || (n.role === 'recover' && n.kind === 'block') ? pal.link
+              : (n.kind === 'pending-block' || n.role === 'form' ? pal.cyan : pal.gold));
+          ctx.shadowBlur = 0;
+          ctx.textAlign = 'left';
+          ctx.fillText(n.nextIn ? ('NEXT IN  ' + n.label) : n.label, p.x + r + 5, p.y + 4);
+        }
+        n._sx = p.x; n._sy = p.y; n._sr = r;
+      }
+      drawLoupe();
+    }
+    function drawLoupe() {
+      if (state.dragging || !state.loupe) return;
+      const pal = palette();
+      const mx = state.loupe.x, my = state.loupe.y;
+      const src = 52;
+      const dest = 98;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!state.snap) state.snap = document.createElement('canvas');
+      const snap = state.snap;
+      if (snap.width !== canvas.width || snap.height !== canvas.height) {
+        snap.width = canvas.width;
+        snap.height = canvas.height;
+      }
+      snap.getContext('2d').drawImage(canvas, 0, 0);
+      let lx = mx + 18;
+      let ly = my - dest * 2 - 18;
+      if (lx + dest * 2 > w - 8) lx = mx - dest * 2 - 18;
+      if (ly < 8) ly = my + 18;
+      if (ly + dest * 2 > h - 8) ly = Math.max(8, h - dest * 2 - 8);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(lx + dest, ly + dest, dest, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(snap, (mx - src) * dpr, (my - src) * dpr, src * 2 * dpr, src * 2 * dpr, lx, ly, dest * 2, dest * 2);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(lx + dest, ly + dest, dest, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.gold;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(lx + dest, ly + dest, dest - 5, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.cyan;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(mx, my, src, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.cyan;
+      ctx.globalAlpha = 0.4;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      const near = [];
+      for (const n of state.nodes) {
+        if (n._sx == null) continue;
+        const d = Math.hypot(n._sx - mx, n._sy - my);
+        if (d <= src + (n._sr || 0) + 6) near.push({ n, d });
+      }
+      near.sort((a, b) => a.d - b.d);
+      const lines = near.slice(0, 4).map(({ n }) => {
+        const m = n.meta || {};
+        return [n.nextIn ? 'NEXT IN' : '', n.label, m.kind || n.kind, m.count != null ? m.count + ' hashes' : '', m.fee != null ? 'levy ' + m.fee : ''].filter(Boolean).join(' · ');
+      });
+      if (!lines.length) lines.push('empty neighbourhood');
+      const boxY = ly + dest * 2 + 8;
+      ctx.font = '650 12.5px "Segoe UI",system-ui,sans-serif';
+      const textW = Math.min(w - 16, Math.max(dest * 2, ...lines.map((s) => ctx.measureText(s).width + 16)));
+      const boxH = 22 + lines.length * 18;
+      let bx = lx;
+      if (bx + textW > w - 8) bx = w - textW - 8;
+      if (bx < 8) bx = 8;
+      let by = boxY;
+      if (by + boxH > h - 8) by = ly - boxH - 8;
+      ctx.fillStyle = isDark() ? 'rgba(6,20,31,.88)' : 'rgba(255,255,255,.92)';
+      ctx.strokeStyle = pal.gold;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.rect(bx, by, textW, boxH);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.gold;
+      ctx.textAlign = 'left';
+      ctx.fillText('glass ×2.8', bx + 8, by + 16);
+      ctx.fillStyle = isDark() ? '#d6e6f5' : '#0d2137';
+      lines.forEach((line, i) => ctx.fillText(line, bx + 8, by + 36 + i * 18));
+    }
+    /* Auto-orbit via tick(); requestRedraw kept for one-shot data/pointer updates if animating paused */
+    canvas.addEventListener('pointerdown', (e) => {
+      state.dragging = true; state.loupe = null; state.lx = e.clientX; state.ly = e.clientY; canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointerup', () => { state.dragging = false; requestRedraw(); });
+    canvas.addEventListener('pointerleave', () => { state.loupe = null; state.hover = null; requestRedraw(); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (state.dragging) {
+        state.yaw += (e.clientX - state.lx) * 0.005;
+        state.pitch = Math.max(0.2, Math.min(1.25, state.pitch + (e.clientY - state.ly) * 0.004));
+        state.lx = e.clientX; state.ly = e.clientY;
+        state.loupe = null;
+        requestRedraw();
+      }
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      if (!state.dragging) state.loupe = { x, y };
+      let hit = null, best = 12;
+      for (const n of state.nodes) {
+        if (n._sx == null) continue;
+        const d = Math.hypot(x - n._sx, y - n._sy);
+        if (d < n._sr + 6 && d < best) { best = d; hit = n; }
+      }
+      state.hover = hit ? hit.id : null;
+      const pick = document.getElementById('pick');
+      if (hit) {
+        const m = hit.meta || {};
+        pick.textContent = [
+          hit.nextIn ? 'NEXT IN' : '', hit.label,
+          m.height != null ? 'height ' + m.height : '',
+          m.kind ? 'kind ' + m.kind : '',
+          m.count != null ? 'hashes ' + m.count : '',
+          m.weight != null ? 'weight ' + m.weight : '',
+          m.fee != null ? 'levy ' + m.fee : '',
+          m.included === true ? 'in forming block' : '',
+          m.source ? 'source ' + m.source : '',
+          m.confirmations != null ? 'conf ' + m.confirmations : '',
+          m.txCount != null ? m.txCount + ' txs' : '',
+          m.spendable === true ? 'spendable' : (m.spendable === false ? 'immature' : ''),
+        ].filter(Boolean).join('\n');
+      }
+      requestRedraw();
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      state.zoom = Math.max(0.55, Math.min(2.2, state.zoom * (e.deltaY > 0 ? 0.94 : 1.06)));
+      requestRedraw();
+    }, { passive: false });
+    function paintHud(data) {
+      const pb = data.pendingBlock || {};
+      const pending = latticeTxs(data.pending || []);
+      const next = pending[0];
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      const live = !!data.live;
+      set('h-tip', data.tip && data.tip.height != null ? String(data.tip.height) : '—');
+      set('h-scope', data.scope != null && data.scope !== '' ? String(data.scope) : (live ? 'network' : '—'));
+      set('h-nodes', data.nodesOnline != null ? String(data.nodesOnline) : '—');
+      set('h-pend', live || data.pending ? String(pending.length) : '—');
+      set('h-hashes', pb.hashes != null ? String(pb.hashes) : (live ? '0' : '—'));
+      set('h-form', pb.height != null ? ('#' + pb.height) : '—');
+      set('h-miners', live || pb.txs ? String(formingHashSeats(pb).length) : '—');
+      set('h-rings', String((state.pendRings || []).length));
+      set('h-weight', pb.weight != null ? String(pb.weight) : (live ? '0' : '—'));
+      // Levy in flight = pending Flow send fees only (not forming-block fee; avoid `0 ||` coerce)
+      const levyPend = pending.reduce((a, t) => a + (Number(t.fee) || 0), 0);
+      set('h-levy', (live || data.pending) ? String(levyPend) : '—');
+      set('h-next', next ? ((next.kind || 'send') + ' ' + String(next.id || '').slice(0, 8)) : '—');
+      set('h-fee', data.tip && data.tip.baseFee != null ? String(data.tip.baseFee) : '—');
+      const pulse = document.getElementById('pulse');
+      if (live) {
+        pulse.textContent = 'live · network · forming #' + (pb.height ?? '—')
+          + ' · ' + (data.spendableConfirmations ?? 9) + ' conf spendable · policy '
+          + (data.policy && data.policy.merchant_default != null ? data.policy.merchant_default : (data.minConfirmsPolicy ?? 12));
+        pulse.className = '';
+      } else if (data.tip && data.tip.height != null) {
+        pulse.textContent = 'paused · tip #' + data.tip.height + ' · empty/stale lattice (no demo)';
+        pulse.className = 'stale';
+      } else {
+        pulse.textContent = 'offline · empty lattice · /api/mempool unreachable';
+        pulse.className = 'stale';
+      }
+    }
+    async function pull() {
+      try {
+        const r = await fetch('/api/mempool', { cache: 'no-store' });
+        if (!r.ok) throw new Error('api');
+        const data = await r.json();
+        if (!data || data.ok === false) throw new Error('empty');
+        if (data.live == null) data.live = true;
+        layout(data);
+        paintHud(data);
+        state.live = !!data.live;
+        requestRedraw();
+      } catch {
+        const data = emptyLattice();
+        layout(data);
+        paintHud(data);
+        state.live = false;
+        requestRedraw();
+      }
+    }
+    document.documentElement.addEventListener('shear-theme', function () { requestRedraw(); });
+    new MutationObserver(function () { requestRedraw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    document.getElementById('lattice-full-open')?.addEventListener('click', () => {
+      const u = new URL(location.href);
+      u.searchParams.set('full', '1');
+      window.open(u.toString(), '_blank', 'noopener');
+    });
+    layout(emptyLattice());
+    paintHud(emptyLattice());
+    requestRedraw();
+    pull();
+    setInterval(pull, 2500);
+  </script>
+
+</body>
+</html>

@@ -1,0 +1,36 @@
+diff --git a/crates/alloc/src/buffer_pool.rs b/crates/alloc/src/buffer_pool.rs
+index aac06d0..847cb70 100644
+--- a/crates/alloc/src/buffer_pool.rs
++++ b/crates/alloc/src/buffer_pool.rs
+@@ -78,15 +78,13 @@ impl BufferPool {
+ 				mem::align_of::<T>() <= BUFFER_ALIGN,
+ 				"element alignment exceeds the pool's buffer alignment"
+ 			);
+-			assert!(
+-				mem::size_of::<T>().is_power_of_two() || mem::size_of::<T>() == 0,
+-				"element size must be a power of two for byte-size-keyed reuse"
+-			);
+ 		}
+ 
+ 		// A zero-sized type never allocates, and a zero-capacity request need not; in both cases
+-		// there is no block to pool, so hand back a plain `Vec`.
+-		if mem::size_of::<T>() == 0 || capacity == 0 {
++		// there is no block to pool, so hand back a plain `Vec`. An element whose size is not a
++		// power of two (a 48-byte SHA-384 digest) does not divide a block, so it is not pooled
++		// either: it gets a plain `Vec`, which `Drop` below lets drop as one.
++		if !mem::size_of::<T>().is_power_of_two() || capacity == 0 {
+ 			return Vec::with_capacity(capacity);
+ 		}
+ 
+@@ -212,8 +210,9 @@ impl<T> Drop for PoolVec<'_, T> {
+ 	fn drop(&mut self) {
+ 		let mut data = mem::take(&mut self.data);
+ 		let elem_cap = data.capacity();
+-		if mem::size_of::<T>() == 0 || elem_cap == 0 {
+-			// Nothing was allocated (zero-sized `T` or an empty buffer); let the `Vec` drop.
++		if !mem::size_of::<T>().is_power_of_two() || elem_cap == 0 {
++			// Nothing came from the pool (zero-sized `T`, an empty buffer, or an element size
++			// that is not a power of two, which is never pooled); let the `Vec` drop.
+ 			return;
+ 		}
+ 		let byte_len = elem_cap * mem::size_of::<T>();

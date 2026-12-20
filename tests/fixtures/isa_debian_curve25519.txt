@@ -1,0 +1,17 @@
+# Symbols from the Debian 13 rustc 1.85.1 scan of crypto/native/shearadmit.node.
+# allow: curve25519-dalek backend::vector, in the spellings that compiler emits.
+# refuse: another crate, the scalar backend, an avx2extra segment, an unrelated AVX2 name.
+allow	_ZN16curve25519_dalek7backend6vector4avx25field17h0123456789abcdefE
+allow	_RNvNtNtNtCs1_16curve25519_dalek7backend6vector4avx24mulx
+allow	_ZN91_$LT$curve25519_dalek..backend..vector..avx2..field..FieldElement51$u20$as$u20$core..ops..arith..Add$GT$3add17h0123456789abcdefE
+allow	_ZN80_$LT$curve25519_dalek..backend..vector..ifma..edwards..EdwardsPoint$u20$as$u20$Add$GT$3add17h0123456789abcdefE
+allow	_ZN96_$LT$$RF$curve25519_dalek..backend..vector..avx2..edwards..ExtendedPoint$u20$as$u20$core..ops..arith..Add$GT$3add17h0123456789abcdefE
+allow	_ZN140_$LT$curve25519_dalek..backend..vector..scalar_mul..straus..spec_avx2..Straus$u20$as$u20$curve25519_dalek..traits..MultiscalarMul$GT$15multiscalar_mul17h0123456789abcdefE
+allow	_ZN145_$LT$curve25519_dalek..backend..vector..scalar_mul..straus..spec_avx512ifma..Straus$u20$as$u20$curve25519_dalek..traits..MultiscalarMul$GT$15multiscalar_mul17h0123456789abcdefE
+allow	_ZN118_$LT$curve25519_dalek..backend..vector..scalar_mul..variable_base..spec_avx2..$u20$as$u20$curve25519_dalek..traits..Identity$GT$8identity17h0123456789abcdefE
+allow	_ZN124_$LT$curve25519_dalek..backend..vector..scalar_mul..vartime_double_base..spec_avx2..$u20$as$u20$curve25519_dalek..traits..Identity$GT$8identity17h0123456789abcdefE
+refuse	_ZN9other_crate4avx24mulx17h0123456789abcdefE
+refuse	_ZN55_$LT$other_crate..backend..vector..avx2..Foo$u20$as$u20$Bar$GT$3add17h0123456789abcdefE
+refuse	_ZN70_$LT$curve25519_dalek..scalar..Scalar$u20$as$u20$core..ops..arith..Add$GT$3add17h0123456789abcdefE
+refuse	_ZN80_$LT$curve25519_dalek..backend..vector..avx2extra..Foo$u20$as$u20$Bar$GT$3add17h0123456789abcdefE
+refuse	_ZN99_$LT$$RF$other_crate..backend..vector..avx2..Foo$u20$as$u20$Bar$GT$3add17h0123456789abcdefE

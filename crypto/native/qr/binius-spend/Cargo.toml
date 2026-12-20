@@ -1,0 +1,67 @@
+# The coin rules' statements (spend, lock, batch, claim) as Binius64 circuits over SHA-384.
+# Not part of the qr workspace: it follows the Binius64 pin and its own lock file.
+#
+# Build: sh fetch-binius64.sh, then cargo build --release. The pin ships a 96-bit query target as
+# one constant and has no 128-bit revision; the owner ruled 128 bits (Q10). The pin's prover
+# holds its tree nodes in a pool that takes no 48-byte element; the owner ruled SHA-384 for the
+# proof's own hashes (C-888). The pin's 128-bit field word uses SSSE3 and SSE4.1 with no CPU
+# check; shipped natives hold to the x86-64 baseline. fetch-binius64.sh fetches the pin and
+# applies binius64-128bit.patch, binius64-digest48.patch, binius64-baseline.patch and
+# binius64-queries.patch (the number of FRI test queries as a fixed table, C-1184), and the
+# [patch] table below routes every Binius64 crate to that tree. Without the tree the build stops; at any other level, or without the second patch,
+# src/main.rs does not compile.
+[package]
+name = "shear-qr-binius-spend"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+# The proof's own hashes over SHA-384 (src/main.rs): the versions the Binius64 pin takes.
+digest = "0.11"
+sha2 = "0.11"
+rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
+binius-circuits = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-core = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-frontend = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-hash = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-hash-prover = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-field = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-prover = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-recursion = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-transcript = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-utils = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+binius-verifier = { git = "https://github.com/binius-zk/binius64", rev = "487127b4af96f5d0c0bf2c960fcd0c706ef13b11" }
+
+[profile.release]
+opt-level = 3
+debug-assertions = false
+
+[patch."https://github.com/binius-zk/binius64"]
+binius-alloc = { path = "../binius64-s128/crates/alloc" }
+binius-arith-bench = { path = "../binius64-s128/crates/arith-bench" }
+binius-circuits = { path = "../binius64-s128/crates/circuits" }
+binius-core = { path = "../binius64-s128/crates/core" }
+binius-field = { path = "../binius64-s128/crates/field" }
+binius-frontend = { path = "../binius64-s128/crates/frontend" }
+binius-hash = { path = "../binius64-s128/crates/hash" }
+binius-hash-prover = { path = "../binius64-s128/crates/hash-prover" }
+binius-iop = { path = "../binius64-s128/crates/iop" }
+binius-iop-prover = { path = "../binius64-s128/crates/iop-prover" }
+binius-ip = { path = "../binius64-s128/crates/ip" }
+binius-ip-prover = { path = "../binius64-s128/crates/ip-prover" }
+binius-m4-prover = { path = "../binius64-s128/crates/m4-prover" }
+binius-m4-verifier = { path = "../binius64-s128/crates/m4-verifier" }
+binius-math = { path = "../binius64-s128/crates/math" }
+binius-prover = { path = "../binius64-s128/crates/prover" }
+binius-recursion = { path = "../binius64-s128/crates/recursion" }
+binius-spartan-frontend = { path = "../binius64-s128/crates/spartan-frontend" }
+binius-spartan-prover = { path = "../binius64-s128/crates/spartan-prover" }
+binius-spartan-verifier = { path = "../binius64-s128/crates/spartan-verifier" }
+binius-transcript = { path = "../binius64-s128/crates/transcript" }
+binius-utils = { path = "../binius64-s128/crates/utils" }
+binius-verifier = { path = "../binius64-s128/crates/verifier" }

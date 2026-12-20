@@ -1,0 +1,6 @@
+# Relative paths the backup set will accept. One path per line.
+inventory/record.json
+firewall/ports.conf
+units/shear-placeholder.service
+launch-log/entry.txt
+updates/kernel-reboot-log.txt

@@ -1,0 +1,33 @@
+# The wallet's native library on the new chain: note delivery (owner ruling C-1069). Delivery
+# keys from the seed, sealing a note to its owner and opening it: X25519 and HQC-1 together, the
+# key SHA-384 under the wallet-only domain noteKey, ChaCha20-Poly1305. The Dart wallet calls it
+# through its C interface (wallet/lib/qr/qr_wallet_ffi.dart); crypto/qr/note_seal.js is the same
+# rule in JavaScript, and crypto/vectors/qr_note_seal.json holds both to the same bytes.
+# Also the primitives of the wallet's end of the peer link (wallet/lib/qr/qr_link.dart, the same
+# link as crypto/qr/link.js): X25519 keys and shared secrets and ChaCha20-Poly1305, from the crates
+# above; HQC-1 is the HQC crate's own C interface.
+# Not part of the qr workspace: it has its own lock file.
+#
+# Build: sh build.sh (cargo build --release --locked; the shared library for the wallet).
+[package]
+name = "shear-qr-wallet"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+shear-qr-hqc = { path = "../hqc" }
+curve25519-dalek = { version = "4.1", default-features = false, features = ["zeroize"] }
+chacha20poly1305 = { version = "0.10", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false }
+
+[profile.release]
+opt-level = 3
+panic = "unwind"

@@ -1,0 +1,181 @@
+{
+  "words": {
+    "count": 2048,
+    "sha384": "9fecafcd7ebb9051b6a6c663e5fc2756cb06c3863a49fa17641fe4085df230dd09d34469483e4b243c42ea2bd1717260"
+  },
+  "sheAsset": "fa4995aa89c7597465d2743d56e56df7212edad009414078abd8b6d25e18c4172d73277bb3378959b2cf3381e40ed644",
+  "phrases": [
+    {
+      "bytes": "0000000000000000000000000000000000000000000000000000000000000000",
+      "phrase": "abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey abbey apron",
+      "secret": "8b7b181bc8a9a2d99378081f4128c75df000eefa0a3c161aca50fc43c08121dd0b60b278d0384e6b945a33cb49259e0d"
+    },
+    {
+      "bytes": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "phrase": "zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom zoom walk",
+      "secret": "cba256fa8755cd1e5c642ae36d28b0da306b44f9aa75017d616f91ae1eb92a297a092fe9b8428957a07927d19ee0dfc2"
+    },
+    {
+      "bytes": "5a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c33",
+      "phrase": "giant attach brown upright studio engine fabric cyan place karate infant manage prepare uphill lettuce tandem wagon stroll live canteen jackal begin purse helium",
+      "secret": "3cb331883aad8550db701a31da3f6242783d583fffebd14663866109716f7d899a36f03e0d477ac388b48935b33185ec"
+    }
+  ],
+  "phraseCases": [
+    {
+      "text": "  GIAN   ATTA   BROW   UPRI   STUD   ENGI   FABR   CYAN   PLAC   KARA   INFA   MANA   PREP   UPHI   LETT   TAND   WAGO   STRO   LIVE   CANT   JACK   BEGI   PURS   HELI\n",
+      "bytes": "5a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c33",
+      "fault": null
+    },
+    {
+      "text": "giant attach brown upright studio engine fabric cyan place karate infant manage prepare uphill lettuce tandem wagon stroll live canteen jackal begin purse",
+      "fault": "phrase_words"
+    },
+    {
+      "text": "giant attach brown upright studio engine fabric cyan place karate infant manage prepare uphill lettuce tandem wagon stroll live canteen jackal begin purse helium giant",
+      "fault": "phrase_words"
+    },
+    {
+      "text": "giant attach brown upright studio engine fabric cyan place karate infant manage prepare uphill lettuce tandem wagon stroll live canteen jackal begin purse qqqq",
+      "fault": "phrase_word"
+    },
+    {
+      "text": "giant attach brown upright studio engine fabric cyan place karate infant manage prepare uphill lettuce tandem wagon stroll live canteen jackal begin purse hel",
+      "fault": "phrase_word"
+    },
+    {
+      "text": "giant attach brown upright studio engine fabric cyan place karate infant manage prepare uphill lettuce tandem wagon stroll live canteen jackal begin purse heliumx",
+      "fault": "phrase_word"
+    },
+    {
+      "text": "giant attach brown upright studio engine fabric cyan place karate infant manage prepare uphill lettuce tandem wagon stroll live canteen jackal begin purse abbey",
+      "fault": "phrase_checksum"
+    }
+  ],
+  "names": [
+    {
+      "name": "A-B",
+      "fault": null
+    },
+    {
+      "name": "TOKEN1",
+      "fault": null
+    },
+    {
+      "name": "ABCDEFGHIJKL",
+      "fault": null
+    },
+    {
+      "name": "SHE",
+      "fault": "token_name_reserved"
+    },
+    {
+      "name": "RHO",
+      "fault": "token_name_reserved"
+    },
+    {
+      "name": "she",
+      "fault": "token_name"
+    },
+    {
+      "name": "Rho",
+      "fault": "token_name"
+    },
+    {
+      "name": "AB",
+      "fault": "token_name"
+    },
+    {
+      "name": "ABCDEFGHIJKLM",
+      "fault": "token_name"
+    },
+    {
+      "name": "-AB",
+      "fault": "token_name"
+    },
+    {
+      "name": "AB-",
+      "fault": "token_name"
+    },
+    {
+      "name": "A B",
+      "fault": "token_name"
+    },
+    {
+      "name": "A_B",
+      "fault": "token_name"
+    },
+    {
+      "name": "ÀBC",
+      "fault": "token_name"
+    },
+    {
+      "name": "SHΕ",
+      "fault": "token_name"
+    },
+    {
+      "name": "A--B",
+      "fault": null
+    },
+    {
+      "name": "123",
+      "fault": null
+    }
+  ],
+  "tokens": [
+    {
+      "secret": "8b7b181bc8a9a2d99378081f4128c75df000eefa0a3c161aca50fc43c08121dd0b60b278d0384e6b945a33cb49259e0d",
+      "name": "A-B",
+      "fingerprint": "a8bd0d57c0a7c2361b2320f67c8ecb39cfb29aa6f1d85dc7f3306fdf8d2920efe0147fd6905ca0421d6261bb32c12066",
+      "tag": "b9874f201c84dd80d4032b6e9de93aad1b76db04772a76980f8ada65c53628ef33590d9cd9e3e978c23399a3dfb8f9f4"
+    },
+    {
+      "secret": "8b7b181bc8a9a2d99378081f4128c75df000eefa0a3c161aca50fc43c08121dd0b60b278d0384e6b945a33cb49259e0d",
+      "name": "TOKEN1",
+      "fingerprint": "5d517453274e2c27ec69b6fb9530643667063da99f4a5fa3ac77b98f250b24f1ab0d9e2d23b253fb0edd7f252aca58aa",
+      "tag": "5d61762a8f5ea2f25c71d1ddee1a458f33e04084aa4c02337846238e1c016ea1b4a00685957fb83e242e325b1ff9c0e4"
+    },
+    {
+      "secret": "8b7b181bc8a9a2d99378081f4128c75df000eefa0a3c161aca50fc43c08121dd0b60b278d0384e6b945a33cb49259e0d",
+      "name": "ABCDEFGHIJKL",
+      "fingerprint": "7bc60adc2592af28c2398b41e8a196b336b30c4a13d23b03c32aff97ce0b18570546b6e8c1d41dcded0f2603c7727756",
+      "tag": "daf03c05ed950f7fbeb0dff5ab4bfba114c29fe9d4c8221fe3ec1a0f4785c789ba681def564afdc5e483da540da94217"
+    },
+    {
+      "secret": "cba256fa8755cd1e5c642ae36d28b0da306b44f9aa75017d616f91ae1eb92a297a092fe9b8428957a07927d19ee0dfc2",
+      "name": "A-B",
+      "fingerprint": "7960f01ed47d5deff8219326aa8aaa48eee4abdad972da1b5e0a15a11f339cebf5fd3234442c353768fce1237f769143",
+      "tag": "78ca4964c283cb4aae0dacc7509ed1e8812dbdecf2f7353fac48f8810b78363da9c8bf5267e8bbd9e324add597372e05"
+    },
+    {
+      "secret": "cba256fa8755cd1e5c642ae36d28b0da306b44f9aa75017d616f91ae1eb92a297a092fe9b8428957a07927d19ee0dfc2",
+      "name": "TOKEN1",
+      "fingerprint": "f6e4ab594c4a5c51fd65a490da35985967d94a438c85165a5f15948f08425b54f23bf0d60a10a9ea3664352d039f6910",
+      "tag": "2af3a245773746bc1676a3652dc50df1399685e9e3dd743f8dfb80d7bce8916d77bee90ff8a002fe13f4c9c47526b09a"
+    },
+    {
+      "secret": "cba256fa8755cd1e5c642ae36d28b0da306b44f9aa75017d616f91ae1eb92a297a092fe9b8428957a07927d19ee0dfc2",
+      "name": "ABCDEFGHIJKL",
+      "fingerprint": "6367f56d80b5592bcfdef5b97e2ad81b78f78d05ec6cd9bc783dbff0a619b78e9fa3fc6312e13b89ceef2a43601375d3",
+      "tag": "d0e145c56f544d9f33937a3f2c2afbaa37ddabdc651ef7cd739aa7fcba21584d7028fdf5d11d11430e9ffab73698f0fa"
+    },
+    {
+      "secret": "3cb331883aad8550db701a31da3f6242783d583fffebd14663866109716f7d899a36f03e0d477ac388b48935b33185ec",
+      "name": "A-B",
+      "fingerprint": "26ddb6e0e2c842daa163e6c5ddb2a1c4388f1a3e67019c62118e021dfbd1c8c74c8ce320dad7f5fa7d2713c0b6102a22",
+      "tag": "ccd046ceaaa39c1719e811145b8afab516f7a051dc8e8ef650e4f5110e1b248f09413b9c49deb2a7fe595f7f6a5e39d0"
+    },
+    {
+      "secret": "3cb331883aad8550db701a31da3f6242783d583fffebd14663866109716f7d899a36f03e0d477ac388b48935b33185ec",
+      "name": "TOKEN1",
+      "fingerprint": "aa1ed80dd31215ea006af5bb0e236b308f67b4924fe11379997a189c3697d231865aaec6efc4075dbae1308e87d3f634",
+      "tag": "5f0509bc87699259e6c437104db719803a956f6e284005dfb4c24c814a6a96faa9669580bdce496ddabb141418317a0b"
+    },
+    {
+      "secret": "3cb331883aad8550db701a31da3f6242783d583fffebd14663866109716f7d899a36f03e0d477ac388b48935b33185ec",
+      "name": "ABCDEFGHIJKL",
+      "fingerprint": "722265b8a5cb0f67d359c8ed80cafe41f0f8efc31b214cf3de4e75f3f88f9d124de5118581277f30fac7fd005e713003",
+      "tag": "3a862431ccdea9e31f62a5e123e046e8de0b8cb2b6ab482553d2eae8be6193328a736ac5706db4f8efe88db1893c527a"
+    }
+  ]
+}

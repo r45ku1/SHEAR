@@ -1,0 +1,14 @@
+[package]
+name = "shear-qr-measure"
+description = "Measurement tool: proves SHA-512 compressions with the Plonky3 binary-field example harness."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+shear-sha512-air = { path = "../sha512-air", features = ["parallel"] }
+p3-binary-field.workspace = true
+p3-examples = { workspace = true, features = ["parallel"] }
+p3-sumcheck.workspace = true
+rand = { workspace = true, features = ["std_rng"] }

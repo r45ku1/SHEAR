@@ -1,0 +1,41 @@
+{
+ "about": "The networks a wallet joins: made by crypto/vectors/qr_networks.mjs from crypto/qr/params.js and sentinel/src/config.js, checked by crypto/qr_networks_vectors.test.js and wallet/test/qr_networks_test.dart.",
+ "regtest": {
+  "name": "shear-regtest-q1",
+  "book": "d1530f3b1a4bb328aa5fd1cf8309f3ee732679b39b932bbb13a47c0ba6ba2e82939d4fccff12535840918ca4e9be9367",
+  "genesisId": "ec664e889ed6c1b2763cacf7899d95b7f347373eb982e523419feea3aa362d891b3bf025f292267a5854049091789c3e",
+  "genesisBits": 393216,
+  "walletPort": 30604
+ },
+ "testnet": {
+  "name": "shear-testnet-q1",
+  "genesisBits": 1114112,
+  "walletPort": 30404,
+  "genesisId": "f39e539f915c74e6949a7aa16730d373c4781bc823ebc2863c027015356a1eec01d2645b5d108d555b6a261b2eafeabb",
+  "genesisTimeMs": "1797726300000",
+  "genesisNote": "d64c7c80545f8dcc95c8d32246d3e73f5e0702bfa22ea36e2e5ada0647fb7ccf777ebeb89c5308a58ed5fc28d2a99d9d",
+  "book": "2a78981f19c7443c457b635d75236c2dd81176ffed23e4fc45c194cb96a9a914c64edf4a70d4e4a37d94bcdf41d3323a"
+ },
+ "mainnet": {
+  "name": "shear-mainnet-q1",
+  "genesisBits": 1114112,
+  "walletPort": 30504
+ },
+ "books": [
+  {
+   "name": "a",
+   "genesis": "ec664e889ed6c1b2763cacf7899d95b7f347373eb982e523419feea3aa362d891b3bf025f292267a5854049091789c3e",
+   "book": "5a538fce70752ce20763a385c70df5dbbd2fa073f9ba7186a35ee037b94132d1df5796a149d1ca00d0b0ebd2baa5823a"
+  },
+  {
+   "name": "shear-testnet-q1",
+   "genesis": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+   "book": "e0da39ff707bccc7f6cd54e402f2be6a0a8d06887baf6c4e03f3d51072e5226b944bab662db46a79b429ed92e7edb90b"
+  },
+  {
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "genesis": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "book": "d1c4b295e324fa4a8f580a22428e667f0b8b524abdfd32f38816377cc820613f8123589027c672daf6e8d5d7576e21a6"
+  }
+ ]
+}

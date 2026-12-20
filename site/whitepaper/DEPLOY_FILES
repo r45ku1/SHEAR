@@ -1,0 +1,7 @@
+# The files published at shear.digital/whitepaper/.
+# A deploy copies exactly the files listed here to shear.digital/whitepaper/, and nothing else.
+# test_build_pdf.py and other test files stay in the repo.
+index.html
+shear-whitepaper.pdf
+whitepaper.md
+build_pdf.py

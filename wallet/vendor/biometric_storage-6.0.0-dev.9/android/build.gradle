@@ -1,0 +1,95 @@
+group 'design.codeux.biometric_storage'
+version '1.0-SNAPSHOT'
+
+buildscript {
+    ext.kotlin_version = '2.2.20'
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.2'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    namespace "design.codeux.biometric_storage"
+    compileSdk 36
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+    // No consumerProguardFiles: this plugin references nothing R8 cannot find,
+    // so it has no rules to hand its consumers. Declaring the mechanism against
+    // an empty file is what the previous state was, and an empty rules file
+    // reads as "considered, nothing needed" when in fact it had never been
+    // filled in. Add it back with the rule when there is a rule.
+    defaultConfig {
+        minSdkVersion 23
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildFeatures {
+        // PluginLog reads BuildConfig.DEBUG to decide whether debug and trace
+        // logging is on by default. AGP 8 stopped generating BuildConfig for
+        // library modules unless asked.
+        buildConfig true
+    }
+    lint {
+        disable 'InvalidPackage'
+    }
+}
+
+// This plugin deliberately does not apply the Kotlin Gradle Plugin itself: AGP 9
+// brings its own Kotlin support and Flutter warns that plugins applying KGP will
+// stop building, while on AGP 8 Flutter's Gradle plugin applies `kotlin-android`
+// on our behalf. Either way it arrives after this file has been evaluated, so
+// the JVM target has to be configured once Kotlin actually shows up.
+// https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-plugin-authors
+//
+// Two things to know when that landscape moves:
+//  - AGP's own built-in Kotlin does not register this plugin id, so the block
+//    below will silently stop running once `android.builtInKotlin=true` becomes
+//    usable. It is unreachable today, because every AGP from 9.1 to 9.3 bundles
+//    KGP 2.2.10 and Flutter hard-errors below 2.2.20. Recheck the jvmTarget then.
+//  - Kotlin only reaches this project because Flutter applies KGP per-subproject
+//    for us. An app with no KGP visible anywhere gets a logged warning from
+//    Flutter and our .kt sources are then never compiled.
+pluginManager.withPlugin('org.jetbrains.kotlin.android') {
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
+    }
+}
+
+dependencies {
+    // Not alpha06/07: those declare minCompileMinorSdk=1, which forces every
+    // consumer to compileSdk 36.1. AGP 9.1 silently ignores the minor, AGP 9.3
+    // enforces it. alpha05 is the newest that asks only for compileSdk 35.
+    def biometric_version = "1.4.0-alpha05"
+
+    // 1.19.0 would require compileSdk 37, which AGP 9.1 does not support yet.
+    api "androidx.core:core-ktx:1.18.0"
+    api "androidx.fragment:fragment-ktx:1.9.0"
+
+    // No logging framework: see PluginLog.kt. slf4j-api and kotlin-logging were
+    // both here, both facades, and neither had a provider — so every call was
+    // discarded, and R8 failed on the logback classes kotlin-logging names.
+    implementation "androidx.biometric:biometric:$biometric_version"
+}

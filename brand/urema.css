@@ -1,0 +1,3 @@
+/* Licensed Urema WOFF2 is not in git.
+   deploy/install_fonts.sh copies it to brand/fonts/urema/woff2/ at deploy time.
+   Pages use Segoe UI and do not load this sheet. */

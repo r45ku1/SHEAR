@@ -1,0 +1,13 @@
+name: public-copy
+on:
+  push:
+  pull_request:
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The whitepaper build stops on an unread line or block and prints the md version in its header (python, no fpdf)
+        run: python3 site/whitepaper/test_build_pdf.py
+      - name: Docs and public copy follow the live pins; no host address in the repo text
+        run: node --test site/tests/test_docs.js tests/test_public_copy.js tests/test_no_host_addresses.js

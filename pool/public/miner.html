@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="referrer" content="no-referrer"/>
+  <script src="/brand/theme.js?v=15"></script>
+  <title>Shear miner · ShearHash-v3</title>
+  <link rel="icon" href="/brand/favicon-32.png" sizes="32x32"/>
+  <link rel="icon" href="/brand/favicon.ico"/>
+  <link rel="stylesheet" href="/brand/theme.css?v=30"/>
+  <link rel="stylesheet" href="/shared/shear-chrome.css?v=20260926dag"/>
+  <style>
+    :root, html[data-theme="dark"] {
+      --bg: #07090c; --card: #11161f; --ink: #e8eef4; --muted: #8b9aab;
+      --cyan: #5eead4; --blue: #5eead4; --green: #5dcc7a; --radius: 0px;
+      --banner: rgba(7,9,12,.92); --input: #0c1016; --code: #0c1016; --gold: #f0b429;
+    }
+    html[data-theme="light"] {
+      --bg: #f4f7fa; --card: #ffffff; --ink: #0f172a; --muted: #475569;
+      --cyan: #0f766e; --blue: #0f766e; --green: #15803d; --radius: 0px;
+      --banner: rgba(255,255,255,.92); --input: #ffffff; --code: #eef2f6; --gold: #b45309;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin:0; font:15px/1.4 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+    .wrap { width:100%; max-width:72rem; margin:0 auto; padding:16px 12px 48px; }
+    h1, h2, .label { font-family:"Segoe UI",system-ui,sans-serif; }
+    h1 { font-size:1.28rem; font-weight:800; margin:0 0 8px; }
+    h2 { font-size:1.12rem; font-weight:800; margin:0 0 8px; }
+    p { margin:0 0 8px; overflow-wrap:anywhere; }
+    .panel-card {
+      border: 1px solid rgba(94,234,212,.22); border-radius: var(--radius); padding: 10px 12px; margin: 8px 0;
+      background: var(--card);
+    }
+    html[data-theme="light"] .panel-card { border-color: rgba(15,118,110,.28); }
+    .grid { display:grid; gap:8px; width:100%; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 8px 0 16px; }
+    .grid .panel-card { margin:0; padding:7px 8px; }
+    .grid .split-card { gap: 0; }
+    .split-stat {
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      width: 100%;
+      align-items: stretch;
+    }
+    .split-col {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      align-items: center;
+      text-align: center;
+      min-width: 0;
+    }
+    .split-rule { width: 1px; background: rgba(94,234,212,.28); }
+    html[data-theme="light"] .split-rule { background: rgba(15,118,110,.28); }
+    .pay-banner {
+      display:grid; gap:8px; width:100%;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin: 8px 0 16px; align-items: stretch;
+    }
+    .pay-banner .panel-card { margin:0; padding:7px 8px; min-width:0; }
+    .pay-banner .hint { color:var(--muted); font-size:.75rem; margin:.35rem 0 0; font-weight:500; }
+    .label { color:var(--muted); font-size:.75rem; letter-spacing:.05em; text-transform:uppercase; }
+    .payout-err { color:var(--muted); font-size:.75rem; margin:.35rem 0 0; font-weight:500; }
+    .value { font-size:.9rem; font-weight:650; margin-top:2px; color:var(--cyan); overflow-wrap:anywhere; }
+    .value.yellow { color:var(--gold); }
+    .hid { display:none !important; }
+    .err { color:#b42318; font-size:.85rem; min-height:1.1em; margin:6px 0 0; }
+    .err.sent { color:var(--green); font-weight:750; }
+    a { color:var(--cyan); }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size:.88rem; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:left; padding:.35rem .45rem; border-bottom:1px solid rgba(26,111,181,.2); font-size:.88rem; overflow-wrap:anywhere; }
+    .table-wrap { width:100%; max-width:100%; overflow-x:auto; }
+    #back-pool-box .back-pool {
+      display: inline-block; margin: 2px 0 0; text-align: left;
+      color: #1558c0; font-size: .9rem; font-weight: 750;
+      text-decoration: underline; text-underline-offset: 3px;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    #back-pool-box .back-pool:hover,
+    #back-pool-box .back-pool:focus {
+      color: #0a3d86; text-decoration: underline;
+    }
+    html[data-theme="dark"] #back-pool-box .back-pool { color: #7eb6ff; }
+    html[data-theme="dark"] #back-pool-box .back-pool:hover,
+    html[data-theme="dark"] #back-pool-box .back-pool:focus { color: #c5e0ff; }
+    .pulse { color:var(--green); font-size:.8rem; }
+    #freeze-banner {
+      text-align:center; margin:4px 0 8px; padding:10px 12px;
+      font-size:.95rem; font-weight:750; color:#7a3b00;
+      background:#fff6e0; border:1px solid #e0a84a;
+    }
+    #freeze-banner[hidden] { display:none !important; }
+    html[data-theme="dark"] #freeze-banner {
+      color:#ffe14a; background:#2a1a08; border-color:#e08a4c;
+    }
+    .top-banner {
+      display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; width:100%; min-height:44px; padding:6px 12px;
+      border-bottom:1px solid rgba(26,111,181,.25); background:var(--banner);
+      position:sticky; top:0; z-index:40;
+    }
+
+    @media (max-width: 1024px) {
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pay-banner { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <p>Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)</p>
+  <div id="shear-chrome-root" data-active="POOL" data-brand-base="/brand/" data-testnet-pill="1"></div>
+  <script src="/shared/shear-chrome.js?v=20260926dag"></script>
+  <div class="wrap">
+    <section class="panel-card">
+      <h1>Miner stats · <span class="mono" id="miner-tag">—</span></h1>
+      <p id="payout-note">Live work for this miner: hashrate, shares, and blocks found.</p>
+      <p class="pulse" id="live-pulse">live · testnet</p>
+      <p id="freeze-banner" role="status" hidden></p>
+    </section>
+    <div class="pay-banner" id="pay-banner">
+      <article class="panel-card">
+        <div class="label">Ongoing hashbonus</div>
+        <div class="value yellow" id="m-hashbonus">Shear Privacy</div>
+        <p class="hint">The amount stays on your notes.</p>
+      </article>
+      <article class="panel-card">
+        <div class="label">Pending confirmed</div>
+        <div class="value yellow" id="m-pending">Shear Privacy</div>
+        <p class="hint">Sealed coins under 9 confirmations stay on your notes.</p>
+      </article>
+      <article class="panel-card">
+        <div class="label" id="m-sent-label">Confirmed sent</div>
+        <div class="value yellow" id="m-confirmed">Shear Privacy</div>
+        <p class="hint">Spendable coins stay in Continuum.</p>
+      </article>
+    </div>
+    <div class="grid" id="stat-grid">
+      <article class="panel-card"><div class="label">Tag</div><div class="value mono" id="m-tag">—</div></article>
+      <article class="panel-card"><div class="label">Miner</div><div class="value" id="m-name">—</div></article>
+      <article class="panel-card"><div class="label">Version</div><div class="value" id="m-version">—</div></article>
+      <article class="panel-card"><div class="label">Client</div><div class="value" id="m-client">—</div></article>
+      <article class="panel-card"><div class="label">Algo</div><div class="value" id="m-algo">ShearHash-v3</div></article>
+      <article class="panel-card"><div class="label">Connected</div><div class="value" id="m-connected">—</div></article>
+      <article class="panel-card"><div class="label">Rho</div><div class="value" id="m-hashrate">0.0 R/s</div></article>
+      <article class="panel-card split-card" id="m-finds-box">
+        <div class="split-stat">
+          <div class="split-col">
+            <div class="label">Session finds</div>
+            <div class="value" id="m-blocks-session">0</div>
+          </div>
+        </div>
+      </article>
+      <article class="panel-card"><div class="label">Accepted work</div><div class="value" id="m-accepted">0</div></article>
+      <article class="panel-card"><div class="label">Stale shares</div><div class="value" id="m-stale">0</div></article>
+      <article class="panel-card"><div class="label">Orphans</div><div class="value" id="m-orphans">0</div></article>
+      <article class="panel-card"><div class="label">CPU threads</div><div class="value" id="m-threads">0</div></article>
+      <article class="panel-card"><div class="label">Hashes this round</div><div class="value" id="m-round">0</div></article>
+      <article class="panel-card"><div class="label">First seen</div><div class="value" id="m-first">—</div></article>
+      <article class="panel-card"><div class="label">Last seen</div><div class="value" id="m-last">—</div></article>
+      <article class="panel-card" id="back-pool-box">
+        <div class="label">Pool</div>
+        <a class="back-pool" href="/">back to pool</a>
+      </article>
+    </div>
+    <section class="panel-card" id="worker-table">
+      <h2>Workers</h2>
+      <div class="table-wrap">
+      <table id="workers">
+        <thead>
+          <tr>
+            <th>Worker</th>
+            <th>Client</th>
+            <th>Rho</th>
+            <th>Session finds</th>
+            <th>Accepted shares</th>
+            <th>Hashes reported</th>
+            <th>Stale shares</th>
+            <th>CPU threads</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      </div>
+    </section>
+  </div>
+  <script>
+    const tag = decodeURIComponent((location.pathname.split('/miner/')[1] || '').split('/')[0] || '');
+    const BOOT = /*MINER_BOOT*/null;
+    function fmtRate(n) {
+      const v = Number(n) || 0;
+      if (!Number.isFinite(v) || v <= 0) return '0.0 R/s';
+      const units = ['R/s', 'kR/s', 'mR/s', 'gR/s', 'tR/s', 'pR/s', 'eR/s', 'zR/s'];
+      let x = v;
+      let i = 0;
+      while (x >= 1000 && i < units.length - 1) { x /= 1000; i += 1; }
+      return (i === 0 ? x.toFixed(1) : x.toFixed(2)) + ' ' + units[i];
+    }
+    function ago(ms) {
+      const t = Number(ms) || 0;
+      if (!t) return '—';
+      const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + ' ago';
+    }
+    function set(id, v) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = v;
+    }
+    function paintFreezeBanner(el, s) {
+      if (!el) return;
+      const frozen = !!(s && s.frozen);
+      const policy = (s && s.policy) || {};
+      const line = frozen ? String(policy.freeze_banner || s.freeze_banner || '') : '';
+      el.hidden = !line;
+      el.textContent = line;
+    }
+    function esc(v) {
+      return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
+      });
+    }
+    function paintWorkers(rows) {
+      const body = document.querySelector('#workers tbody');
+      if (!body) return;
+      const list = (Array.isArray(rows) ? rows : []).slice().sort(function (a, b) {
+        return (Number(b.hashrate) || 0) - (Number(a.hashrate) || 0);
+      });
+      if (!list.length) {
+        body.innerHTML = '<tr><td colspan="8">No live workers</td></tr>';
+        return;
+      }
+      body.innerHTML = list.map(function (w) {
+        const client = [w.name, w.version].filter(Boolean).join(' ') || '—';
+        const finds = Number(w.blocksSession != null ? w.blocksSession : w.blocks) || 0;
+        const hashes = w.hashes != null ? Number(w.hashes) : (Number(w.roundHashes) || Number(w.provenHashes) || 0);
+        return '<tr><td>' + esc(w.worker || 'worker') + '</td><td>' + esc(client) + '</td><td>' +
+          esc(fmtRate(w.hashrate)) + '</td><td>' + finds + '</td><td>' +
+          (Number(w.accepted) || 0) + '</td><td>' + hashes + '</td><td>' +
+          (Number(w.stale) || 0) + '</td><td>' + (Number(w.threads) || 0) + '</td></tr>';
+      }).join('');
+    }
+    // This page does not take a key. Login is a worker name.
+    function showSections(on) {
+      ['pay-banner', 'stat-grid', 'worker-table'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.style.display = on ? '' : 'none';
+      });
+    }
+    function paintPrivate() {
+      showSections(false);
+      set('miner-tag', tag || '—');
+      set('payout-note', 'This page does not take a key. Login is a worker name.');
+      set('live-pulse', 'private');
+    }
+    function paint(d) {
+      if (d && d.reason === 'private') {
+        paintPrivate();
+        return;
+      }
+      if (!d || !d.ok) {
+        set('live-pulse', 'unknown miner');
+        return;
+      }
+      showSections(true);
+      paintFreezeBanner(document.getElementById('freeze-banner'), d);
+      set('miner-tag', d.tag);
+      set('m-tag', d.tag);
+      set('m-name', d.name || '—');
+      set('m-version', d.version || '—');
+      set('m-client', d.client || 'ShearHash');
+      set('m-algo', d.personalisation || 'ShearHash-v3');
+      set('m-connected', d.connected ? 'yes' : 'no');
+      set('m-hashrate', fmtRate(d.hashrate));
+      set('m-blocks-session', String(d.blocksSession != null ? d.blocksSession : 0));
+      set('m-accepted', String(d.accepted || 0));
+      set('m-stale', String(d.stale || 0));
+      set('m-orphans', String(d.orphans || 0));
+      set('m-threads', String(d.threads || 0));
+      set('m-round', String(d.hashes || d.roundHashes || 0));
+      set('m-hashbonus', 'Shear Privacy');
+      set('m-pending', 'Shear Privacy');
+      set('m-confirmed', 'Shear Privacy');
+      set('m-sent-label', d.confirmedSentLabel || 'Confirmed sent');
+      var note = 'Live work for this miner: hashrate, shares, and blocks found.';
+      if (d.hasPayoutDest === false) note = 'This miner has no worker name.';
+      set('payout-note', note);
+      set('m-first', ago(d.firstSeen));
+      set('m-last', ago(d.lastSeen));
+      paintWorkers(d.workers);
+      document.title = d.tag + ' · Shear miner';
+    }
+    function tick() {
+      if (!/^m[0-9a-f]{8}$/i.test(tag)) {
+        set('live-pulse', 'bad miner tag');
+        return;
+      }
+      fetch('/api/miners/' + encodeURIComponent(tag) + '?_=' + Date.now(), {
+        cache: 'no-store',
+      })
+        .then(function (r) { return r.json(); })
+        .then(paint)
+        .catch(function () { set('live-pulse', 'retrying miner stats'); });
+    }
+    showSections(false);
+    setInterval(tick, 1000);
+    tick();
+  </script>
+</body>
+</html>

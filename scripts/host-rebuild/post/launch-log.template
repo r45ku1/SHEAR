@@ -1,0 +1,8 @@
+kind: host-rebuild-launch-log
+runtime_services: not observed
+listening_ports: not observed
+reboot: manual
+units:
+ports:
+files:
+note: lists files and config only; a service is not reported as running

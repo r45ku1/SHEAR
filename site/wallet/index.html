@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    (function () {
+      var KEY = 'shear-theme';
+      function readCookie() {
+        var found = '';
+        var parts = String(document.cookie || '').split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (p.indexOf(KEY + '=') !== 0) continue;
+          try {
+            var v = decodeURIComponent(p.slice(KEY.length + 1));
+            if (v === 'dark' || v === 'light') found = v;
+          } catch (e1) {}
+        }
+        return found;
+      }
+      function writeCookie(t) {
+        var clear = KEY + '=; Path=/; Max-Age=0; SameSite=Lax';
+        document.cookie = clear;
+        if (location.protocol === 'https:') document.cookie = clear + '; Secure';
+        var bits = KEY + '=' + encodeURIComponent(t) + '; Path=/; Max-Age=31536000; SameSite=Lax';
+        if (/(^|\.)shear\.digital$/.test(location.hostname || '')) bits += '; Domain=.shear.digital';
+        if (location.protocol === 'https:') bits += '; Secure';
+        document.cookie = bits;
+      }
+      try {
+        var t = readCookie();
+        if (t !== 'dark' && t !== 'light') {
+          try { t = localStorage.getItem(KEY); } catch (e2) { t = ''; }
+        }
+        if (t === 'dark' || t === 'light') {
+          try { localStorage.setItem(KEY, t); } catch (e3) {}
+          if (readCookie() !== t) writeCookie(t);
+        } else {
+          t = 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <title>Continuum Wallet — Shear</title>
+  <meta name="description" content="Continuum 0.72 — the Shear wallet. Copy ID. Copy dest." />
+  <link rel="icon" href="../brand/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="../brand/favicon-32.png" sizes="32x32" />
+  <link rel="stylesheet" href="../css/site.css" />
+  <link rel="stylesheet" href="../shared/shear-chrome.css" />
+  <link rel="stylesheet" href="../css/saas-dark.css" />
+  <style>
+    .wallet-hero {
+      position: relative;
+      padding: 3.5rem 0 2.5rem;
+      overflow: hidden;
+    }
+    .wallet-hero::before {
+      content: "";
+      position: absolute;
+      inset: -20% -10% auto;
+      height: 28rem;
+      background:
+        radial-gradient(ellipse 55% 60% at 50% 40%, rgba(94,234,212,.22), transparent 70%),
+        radial-gradient(ellipse 35% 45% at 78% 30%, rgba(56,120,200,.16), transparent 65%),
+        radial-gradient(ellipse 30% 40% at 18% 55%, rgba(168,85,247,.10), transparent 60%);
+      pointer-events: none;
+      z-index: 0;
+    }
+    html[data-theme="light"] .wallet-hero::before {
+      background:
+        radial-gradient(ellipse 55% 60% at 50% 40%, rgba(15,118,110,.16), transparent 70%),
+        radial-gradient(ellipse 35% 45% at 78% 30%, rgba(37,99,235,.10), transparent 65%);
+    }
+    .wallet-hero .wrap { position: relative; z-index: 1; text-align: center; max-width: 920px; }
+    .wallet-kicker {
+      display: inline-flex; align-items: center; gap: .5rem;
+      font-size: .72rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase;
+      color: var(--accent); margin: 0 0 1.1rem;
+    }
+    .wallet-kicker::before, .wallet-kicker::after {
+      content: ""; width: 2rem; height: 1px; background: var(--accent); opacity: .55;
+    }
+    .wallet-manifesto {
+      margin: 0 auto 1rem;
+      font-size: clamp(1.55rem, 4.2vw, 2.65rem);
+      font-weight: 850;
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+      max-width: 18ch;
+      background: linear-gradient(135deg, #f8fffc 0%, #5eead4 45%, #7dd3fc 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-wrap: balance;
+    }
+    html[data-theme="light"] .wallet-manifesto {
+      background: linear-gradient(135deg, #0f172a 0%, #0f766e 50%, #0369a1 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .wallet-sub {
+      font-family: "Great Vibes", "Segoe Script", cursive;
+      font-size: clamp(1.6rem, 3.5vw, 2.2rem);
+      color: var(--text-dim);
+      margin: 0 0 1.15rem;
+      font-weight: 400;
+    }
+    .wallet-lede {
+      max-width: 38rem; margin: 0 auto 1.75rem;
+      color: var(--text-dim); font-size: 1.05rem; line-height: 1.6;
+    }
+    .wallet-cta { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; }
+    .feat-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1rem; margin-top: 1rem;
+    }
+    @media (max-width: 800px) { .feat-grid { grid-template-columns: 1fr; } }
+    .feat {
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-lg);
+      padding: 1.15rem 1.2rem;
+    }
+    .feat h3 { margin: 0 0 .4rem; font-size: .95rem; }
+    .feat p { margin: 0; color: var(--text-dim); font-size: .88rem; }
+    .dl-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:1rem; }
+    .dl-card {
+      background: var(--surface); border: 1px solid var(--hairline-strong);
+      border-radius: var(--radius-lg); padding: 1.2rem 1.25rem;
+      display: flex; flex-direction: column; gap: .55rem;
+      transition: border-color .15s, box-shadow .15s, transform .15s;
+    }
+    .dl-card:hover {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent-dim), 0 12px 40px rgba(0,0,0,.25);
+      transform: translateY(-2px);
+      text-decoration: none;
+    }
+    .dl-card h3 { margin: 0; font-size: 1.02rem; color: var(--text); }
+    .dl-card p { margin: 0; color: var(--text-dim); font-size: .86rem; flex: 1; }
+    .dl-meta { font-family: var(--mono); font-size: .72rem; color: var(--text-mute); }
+    .soon {
+      opacity: .72; border-style: dashed;
+    }
+    .soon:hover { transform: none; box-shadow: none; border-color: var(--hairline-strong); }
+    .vs-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+    @media (max-width:700px){ .vs-grid { grid-template-columns:1fr; } }
+  </style>
+  <link rel="stylesheet" href="/fonts/greatvibes/great-vibes.css"/>
+</head>
+<body>
+  <div id="shear-chrome-root" data-active="WALLET" data-brand-base="../brand/" data-testnet-pill="1"></div>
+  <script src="../shared/shear-chrome.js"></script>
+
+  <div class="banner" role="status">
+    <strong>Testnet Continuum 0.72.</strong> Mainnet not live · <span id="mainnet-countdown" data-until="2026-12-21T14:00:00+00:00">countdown to 21st December 2026 at 1400hrs UK time</span>
+  </div>
+
+  <section class="wallet-hero">
+    <div class="wrap">
+      <p class="wallet-kicker">Continuum · tip pin 0.72</p>
+      <h1 class="wallet-manifesto">THIS IS IT, THIS IS THE CONTINUUM OF CRYPTOCURRENCIES</h1>
+      <p class="wallet-sub">Shear testnet</p>
+      <p class="wallet-lede">
+        Copy ID when someone pays you. Copy dest when you mine.
+        Six tabs. One password. Connect Bare or a local node: both ask the node for every note sealed to your dest, including seals from while the wallet was closed. Spendable is opened coins with 9 confirmations.
+      </p>
+      <div class="wallet-cta">
+        <a class="btn btn-primary" href="#downloads">Build Continuum 0.72</a>
+        <a class="btn btn-soft" href="/get-started.html">Get started →</a>
+        <a class="btn btn-ghost" href="/wallet/">Wallet page</a>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <section class="wrap section-sm">
+      <div class="feat-grid">
+        <article class="feat">
+          <h3>ADMITv3</h3>
+          <p>A send uses a live ADMITv3 proof. Offer <code>she1</code>. Incoming coin lands on revolving <code>ssa1</code>. Rest-frame stays in Closure.</p>
+        </article>
+        <article class="feat">
+          <h3>Copy ID · Copy dest</h3>
+          <p>Copy ID for payments. Copy dest for mining login. Continuum is the product story — ShearK is only the hasher.</p>
+        </article>
+        <article class="feat">
+          <h3>Node-sync Continuum</h3>
+          <p>Talks to a local node at <code>127.0.0.1:18332</code>, or Connect Bare when no node is on this device (Android). The node walks the book and returns only your notes. Eight-point confirmation vortex: each point starts blue and turns yellow as that confirmation lands. Spendable after Continuity (9 confirms). A pool balance does not raise that sum. Build the node from the node page (Shear Sentinel v19).</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap section" id="downloads">
+      <p class="section-label">Build</p>
+      <h2 style="margin:0 0 .35rem">Continuum <span style="color:var(--accent)">0.72</span></h2>
+      <p style="color:var(--text-dim);margin:0 0 1rem">The 0.72 prebuilt is not published yet; build from source. Continuum 0.72 is the wallet pin. Build it from <code>wallet/</code> in this tree. Git tag v16 stays on the same commit as tag 0.66. The macOS disk image is a later cut. Do not invent or upload it from Windows. On Android, export shewall.bin before replacing an older install, then sideload the APK you built. Set a password, export the backup from Closure, and use Connect Bare or a local node. shear restore imports that sealed file, not a raw seed.</p>
+    </section>
+
+    <section class="wrap section">
+      <p class="section-label">Know the difference</p>
+      <div class="vs-grid">
+        <div class="panel preferred">
+          <span class="badge">This page</span>
+          <h3>Continuum = wallet</h3>
+          <p>Continuum, Flow send/receive, Vortex, Flux, Shearview (with Advanced / raw), Closure (settings). Password + <code>shewall.bin</code>. Does <strong>not</strong> mine. Shearview lists each payment to your dest once. Younger than 9 confirmations stays pending.</p>
+          <div class="cta-row" style="margin-top:1rem">
+            <a class="btn btn-primary" href="/get-started.html">Get-started flow →</a>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>ShearK = miner</h3>
+          <p>CPU hasher only. Build it from source. Login is Continuum <strong>Copy dest</strong> as <code>ssa1.worker</code>.</p>
+          <div class="cta-row" style="margin-top:1rem">
+            <a class="btn btn-soft" href="/miner/">Miner hub →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section-sm">
+      <div class="panel">
+        <h3>Source · tip pin</h3>
+        <p style="margin:0 0 .75rem">Repo <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a> · wallet path under the tip tree · pin <a href="/wallet/">0.72</a>. Network magic <code data-shear-network>shear-testnet-v12</code>. The node pack is Shear Sentinel v19. ShearK-Miner is 3.1. For a full node beside Continuum, see <a href="/node/">NODE</a>.</p>
+        <div class="cta-row">
+          <a class="btn btn-ghost" href="/docs/#/wallet">Docs · Wallet →</a>
+          <a class="btn btn-ghost" href="/docs/#/continuum">Docs · Continuum →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div data-shear-foot data-wallet-fallback="0.72" data-network-fallback="shear-testnet-v12">Shear · … · Continuum … · …</div>
+      <nav>
+        <a href="/">Main</a>
+        <a href="/get-started.html">Get started</a>
+        <a href="/miner/">Miner</a>
+        <a href="/docs/">Docs</a>
+      </nav>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+  <script src="../shared/site-identity.js"></script>
+  <script>
+    (function () {
+      var el = document.getElementById('mainnet-countdown');
+      if (!el) return;
+      var until = Date.parse(el.getAttribute('data-until') || '');
+      if (!until) return;
+      function pad(n) { return (n < 10 ? '0' : '') + n; }
+      function tick() {
+        var left = until - Date.now();
+        if (!(left > 0)) {
+          el.textContent = '21st December 2026 at 1400hrs UK time';
+          return;
+        }
+        var sec = Math.floor(left / 1000);
+        var days = Math.floor(sec / 86400);
+        var hours = Math.floor((sec % 86400) / 3600);
+        var mins = Math.floor((sec % 3600) / 60);
+        el.textContent = 'countdown to 21st December 2026 at 1400hrs UK time · ' + days + 'd ' + pad(hours) + 'h ' + pad(mins) + 'm ' + pad(sec % 60) + 's';
+      }
+      tick();
+      setInterval(tick, 1000);
+    })();
+  </script>
+</body>
+</html>

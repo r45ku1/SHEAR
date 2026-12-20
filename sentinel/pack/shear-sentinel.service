@@ -1,0 +1,49 @@
+# Shear Sentinel node. The one unit every Linux pack installs (deb, rpm, Arch, tarball).
+# Installed, not enabled: the operator starts it. Restart=no: a node that stops stays stopped
+# until the operator looks at why and starts it again by hand.
+#
+# It listens on one port only, the peer link: 0.0.0.0:30303 on the testnet (pass --listen in
+# ExecStart for another address). No RPC, no stratum, no IPC socket. It sends nothing but the
+# peer link. See DEPENDENCIES.md beside the program for every listener and the data folder.
+#
+# The data folder is /var/lib/shear (StateDirectory), owned by user shear, mode 0700. Nothing
+# else on the machine is writable to it.
+#
+# MemoryDenyWriteExecute is off. RandomX JIT writes code and then marks the pages executable. A
+# probe linked to this tree's librandomx.a returned a hash with JIT on, and segfaulted when
+# mmap(PROT_WRITE|PROT_EXEC) and mprotect(PROT_EXEC) were rejected. That is the restriction
+# this setting installs.
+#
+# No netlink socket is allowed. Reading this machine's own addresses (so a seed never dials
+# itself) needs one; under this unit the read is refused and the node counts loopback only.
+
+[Unit]
+Description=Shear Sentinel node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=shear
+Group=shear
+StateDirectory=shear
+StateDirectoryMode=0700
+ExecStart=/opt/shear-sentinel/shear-sentinel --datadir /var/lib/shear
+Restart=no
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/shear
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

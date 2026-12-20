@@ -1,0 +1,3 @@
+/* Licensed Nevia WOFF2 files are not in git.
+   deploy/install_fonts.sh copies them to brand/fonts/nevia/woff2/ at deploy time.
+   Pages use Segoe UI and do not load this sheet. */

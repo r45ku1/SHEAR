@@ -1,0 +1,171 @@
+# Linux + Arch GUI zips for an existing wallet tag. Native ELF on ubuntu-24.04.
+# Bundles libsodium. Does not clobber Android/macOS assets. Does not recut 0.33.
+name: wallet-linux
+on:
+  workflow_dispatch:
+    inputs:
+      pin:
+        # Empty: the pin is wallet/pubspec.yaml's x.y, so a stale default can
+        # never disagree with the tree it builds. A pin given here, and the
+        # PKGBUILD's pkgver, must equal it.
+        description: Public two-part wallet pin (release tag); empty reads wallet/pubspec.yaml
+        required: false
+        default: ''
+      build_number:
+        # Empty: pubspec's +N (Android's versionCode, and the build Windows'
+        # version.json must carry). A number given here must equal it.
+        description: Flutter build-number; empty reads wallet/pubspec.yaml
+        required: false
+        default: ''
+
+jobs:
+  linux:
+    # ubuntu-latest (the ubuntu-26.04 image) sets APT::Architecture-Variants
+    # "amd64v3", so its gcc defaults to x86-64-v3 and its static libstdc++ and
+    # libgcc are AVX2 builds that no -march flag can undo. ubuntu-24.04 builds
+    # at the x86-64 baseline; scripts/isa_scan.py fails the job if that drifts.
+    # Proven fallback: the ubuntu:26.04 container (baseline toolchain).
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wallet pin
+        env:
+          ASKED: ${{ inputs.pin }}
+          ASKED_BUILD: ${{ inputs.build_number }}
+        run: |
+          bash scripts/wallet_pin.sh "$ASKED" "$ASKED_BUILD"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+      - name: Linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev g++ libsodium-dev libsecret-1-dev libjsoncpp-dev
+          # clang links the GCC runtime it selected. The static archive has to be that version's.
+          gcc_major="$(clang++ -print-file-name=libstdc++.so | sed -n 's|.*/\([0-9][0-9]*\)/libstdc++.so|\1|p')"
+          sudo apt-get install -y "libstdc++-${gcc_major}-dev"
+      - name: Build Linux GUI
+        working-directory: wallet
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+          bash ../crypto/native/build-linux-admit-so.sh
+          # The wallet library and the prover the Linux CMake installs into the bundle.
+          bash ../crypto/native/qr/build-desktop-natives.sh
+          DEFINE="$(python3 ../crypto/native/stamp_admit_pin.py --define ../crypto/native/admit/target/release/libshear_admit.so)"
+          flutter build linux --release --build-name=${{ env.WALLET_NAME }} --build-number=${{ env.WALLET_BUILD }} $DEFINE
+          python3 ../scripts/isa_scan.py ../wallet/native/libshear_v3.so ../crypto/randomx/build/librandomx.a ../crypto/native/admit/target/release/libshear_admit.so
+          # Everything built here that the zip ships: the runner and every
+          # plugin, not Flutter's prebuilt engine or the Dart AOT libapp.so.
+          B=build/linux/x64/release/bundle
+          test -f $B/lib/libshear_v3.so
+          test -f $B/lib/libshear_admit.so
+          python3 ../scripts/isa_scan.py $B/shear_wallet $(find $B/lib -maxdepth 1 -type f -name '*.so' ! -name 'libflutter_linux_gtk.so' ! -name 'libapp.so' | sort)
+      - name: Bundle libsodium and zip linux + arch
+        env:
+          PIN: ${{ env.WALLET_PIN }}
+        run: |
+          python3 - <<'PY'
+          import os, shutil, sys, zipfile
+          sys.path.insert(0, "scripts/licenses")
+          import release_notices
+          pin = os.environ["PIN"]
+          bundle = "wallet/build/linux/x64/release/bundle"
+          exe = os.path.join(bundle, "shear_wallet")
+          if not os.path.isfile(exe):
+              sys.exit(f"missing {exe}")
+          with open(exe, "rb") as f:
+              magic = f.read(4)
+          if magic != b"\x7fELF":
+              sys.exit(f"shear_wallet is not ELF: {magic.hex()}")
+          libdir = os.path.join(bundle, "lib")
+          os.makedirs(libdir, exist_ok=True)
+          copied = None
+          for p in (
+              "/usr/lib/x86_64-linux-gnu/libsodium.so.26",
+              "/usr/lib/x86_64-linux-gnu/libsodium.so.23",
+              "/usr/local/lib/libsodium.so.26",
+              "/usr/local/lib/libsodium.so.23",
+          ):
+              if os.path.isfile(p):
+                  dest = os.path.join(libdir, os.path.basename(p))
+                  shutil.copy2(p, dest, follow_symlinks=True)
+                  os.symlink(os.path.basename(p), os.path.join(libdir, "libsodium.so"))
+                  copied = dest
+                  for src, arc in release_notices.runtime_license_members([os.path.realpath(p)], "lib/licenses", "."):
+                      os.makedirs(os.path.dirname(os.path.join(bundle, arc)), exist_ok=True)
+                      shutil.copy2(src, os.path.join(bundle, arc))
+                  break
+          if copied is None:
+              sys.exit("libsodium.so.26/23 not found")
+          release_notices.copy_notices(bundle, ".")
+          with open(os.path.join(bundle, release_notices.RUNTIME_VERSIONS), "w", encoding="utf-8") as f:
+              f.write(release_notices.runtime_versions_text([os.path.realpath(p)]))
+          dist = "dist"
+          os.makedirs(dist, exist_ok=True)
+          pkgbuild = "wallet/pack/archlinux/PKGBUILD"
+          pkg = open(pkgbuild, encoding="utf-8").read()
+          if f"pkgver={pin}" not in pkg or f"pkgver={pin}.0" in pkg:
+              sys.exit(f"PKGBUILD not two-part {pin}")
+
+          def add_tree(z, root):
+              for dp, _, fns in os.walk(root):
+                  for fn in fns:
+                      p = os.path.join(dp, fn)
+                      z.write(p, os.path.relpath(p, root))
+
+          def assert_wallet_zip(path, arch=False):
+              names = zipfile.ZipFile(path).namelist()
+              if "shear_wallet" not in names:
+                  sys.exit(f"missing shear_wallet in {path}")
+              raw = zipfile.ZipFile(path).read("shear_wallet")[:4]
+              if raw != b"\x7fELF":
+                  sys.exit(f"{path} shear_wallet not ELF {raw.hex()}")
+              banned = ("ShearK-Miner", "Shear-Miner", "shear-miner", "ShearK-Miner.exe", "shear_wallet.exe")
+              for n in names:
+                  base = n.split("/")[-1]
+                  if base in banned:
+                      sys.exit(f"miner/PE inside wallet zip: {n}")
+              if not any("libsodium.so" in n for n in names):
+                  sys.exit(f"libsodium missing in {path}")
+              if not any(n.startswith("lib/licenses/libsodium") for n in names):
+                  sys.exit(f"libsodium licence missing in {path}")
+              if release_notices.RUNTIME_VERSIONS not in names:
+                  sys.exit(f"{release_notices.RUNTIME_VERSIONS} missing in {path}")
+              release_notices.assert_has_notices(names, ".")
+              release_notices.assert_linux_zip_clean(path)
+              if arch:
+                  if "PKGBUILD" not in names:
+                      sys.exit(f"missing PKGBUILD in {path}")
+                  text = zipfile.ZipFile(path).read("PKGBUILD").decode()
+                  if f"pkgver={pin}" not in text or f"pkgver={pin}.0" in text:
+                      sys.exit(f"arch PKGBUILD not two-part {pin}")
+              if os.path.getsize(path) < 1_000_000:
+                  sys.exit(f"refusing tiny zip {path}")
+              print("ok", path, os.path.getsize(path), "members", len(names))
+
+          linux = os.path.join(dist, f"shear-wallet-{pin}-linux.zip")
+          arch = os.path.join(dist, f"shear-wallet-{pin}-archlinux.zip")
+          fedora = os.path.join(dist, f"shear-wallet-{pin}-fedora.zip")
+          with zipfile.ZipFile(linux, "w", zipfile.ZIP_DEFLATED) as z:
+              add_tree(z, bundle)
+          with zipfile.ZipFile(arch, "w", zipfile.ZIP_DEFLATED) as z:
+              z.write(pkgbuild, "PKGBUILD")
+              add_tree(z, bundle)
+          shutil.copyfile(linux, fedora)
+          assert_wallet_zip(linux, arch=False)
+          assert_wallet_zip(arch, arch=True)
+          assert_wallet_zip(fedora, arch=False)
+          print("LINUX_PACK_OK", pin)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shear-wallet-${{ env.WALLET_PIN }}-linux-arch
+          path: |
+            dist/shear-wallet-${{ env.WALLET_PIN }}-linux.zip
+            dist/shear-wallet-${{ env.WALLET_PIN }}-archlinux.zip
+            dist/shear-wallet-${{ env.WALLET_PIN }}-fedora.zip

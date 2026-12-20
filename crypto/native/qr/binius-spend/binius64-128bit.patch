@@ -1,0 +1,11 @@
+--- a/crates/verifier/src/verify.rs
++++ b/crates/verifier/src/verify.rs
+@@ -34,7 +34,7 @@
+ 	ring_switch,
+ };
+ 
+-pub const SECURITY_BITS: usize = 96;
++pub const SECURITY_BITS: usize = 128;
+ 
+ /// IOP verifier for a particular constraint system.
+ ///

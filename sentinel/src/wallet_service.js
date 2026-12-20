@@ -1,0 +1,275 @@
+// The Sentinel node's wallet service: how a wallet reads the chain from a node (R158, R161).
+//
+// A wallet dials the node's wallet port over the link nodes use with each other
+// (crypto/qr/link.js: X25519 and HQC-1, the book checked in the handshake). It asks in fixed-size
+// ranges that start at a multiple of WALLET_RANGE from height 1: headers, and scan-only bodies
+// (QNode.serveScan: cores and delivery ciphertexts, proofs dropped and their root kept, and the
+// block's DINS credits, the same list to every wallet, which the claim root binds). The node
+// learns which ranges a wallet read, never which block or note in them matters to it; the wallet
+// checks every body against its header itself (crypto/qr/scan.js).
+//
+// Requests and answers are wire records (crypto/qr/wire.js) with a kind `t`:
+//   hello { v }               -> status { height, range, start } (start: the chain's genesis time;
+//                                every regtest chain has the same genesis id, PL-11 B)
+//   getHeaders { from }       -> headers { from, headers } (up to WALLET_RANGE, fewer at the tip)
+//   getScan { from }          -> scan { height, served } for each block of the range, in order
+//                                (scan { height, reason } for one it cannot serve, the reason
+//                                as bytes), then scanEnd { from, count }
+// A request is answered in full before the next; two may wait. A connection that sends bytes
+// that are not a request, an unknown or malformed request, an unaligned range, or a third waiting
+// request is hung up on. Nothing is held against it: it can dial again at once. A scan range is
+// sent as the wallet reads it (the link's flow control), so a slow honest reader is never cut
+// off for being slow. Past `maxConnections` a new connection is closed at once.
+import net from 'node:net';
+import { linkOver } from '../../crypto/qr/link.js';
+import { wireEncode, wireDecode } from '../../crypto/qr/wire.js';
+import { blockTxs } from '../../crypto/qr/block.js';
+
+export const WALLET_MSG = Object.freeze({ hello: 1, status: 2, getHeaders: 3, headers: 4, getScan: 5, scan: 6, scanEnd: 7, submit: 8, submitted: 9 });
+// Handing in a transaction: submit { item } -> submitted { ok } or { ok: false, reason }. The
+// item is a transaction's wire form (crypto/qr/block.js blockBody: kind, core, cts, proof), the
+// same one nodes pass to each other. The node checks it as it checks a send of its own wallet
+// and starts it on its stem (crypto/qr/peer.js submitTx), so the node a wallet hands its send to
+// is not shown to the network as the place it came from. A send the node already has is
+// answered ok like a new one: the answer tells nothing of what the node holds. A refused send
+// is answered with its reason and the connection goes on; a frame that is not one item, or is
+// longer than a send may be, is hung up on like any other junk.
+// The largest submit frame: more than any one transaction a block can hold.
+export const WALLET_SUBMIT_MAX = 2 * 1024 * 1024;
+// What handing in costs the node is a proof check, and only that is counted. A send that is not
+// a transaction, or that breaks a rule its public half shows (every rule of the next block but
+// the proof), is refused with that reason before anything is counted: junk costs its sender's
+// bytes and nobody's turn. A send that is left to check is paid for from one of two counts:
+// - the connection's own share. It is empty when the connection opens and fills with time, one
+//   send every `allEveryMs` for each connection then open (so all the shares together fill by
+//   one send every `allEveryMs`, however many connections there are), `burst` at the most. No
+//   other connection can take from it: a wallet that keeps its connection is never starved.
+// - when that is empty, the count all connections share (`allBurst`, then one every
+//   `allEveryMs`), of which one connection takes `burst` and then one every `everyMs`. It lets
+//   a wallet that has just connected send at once; connections that come and go can empty it,
+//   and then a wallet waits for its own share and no longer.
+// With neither, the wallet is told to wait (reason wallet_submit_rate) and no proof is read.
+// Nothing is held against a connection, and none is refused for what another did.
+export const WALLET_SUBMIT = Object.freeze({ burst: 4, everyMs: 10_000, allBurst: 64, allEveryMs: 500 });
+const ITEM_CTS_MAX = 64;
+const REASON_MAX = 96;
+export const WALLET_RANGE = 16;
+export const WALLET_MAX_CONNECTIONS = 64;
+const WAITING_MAX = 2;
+// The largest request: a few small fields. Anything longer is not a request.
+const REQUEST_MAX = 256;
+const W = WALLET_MSG;
+
+const aligned = (from) => Number.isSafeInteger(from) && from >= 1 && (from - 1) % WALLET_RANGE === 0;
+
+// One wire item: a kind, a core, a short list of ciphertexts and a proof, and nothing else.
+function itemShaped(v) {
+  if (v === null || typeof v !== 'object' || Array.isArray(v) || Buffer.isBuffer(v)) return false;
+  if (Object.keys(v).sort().join(',') !== 'core,cts,kind,proof') return false;
+  return Number.isInteger(v.kind) && v.kind >= 0 && v.kind <= 255 && Buffer.isBuffer(v.core) && Buffer.isBuffer(v.proof)
+    && Array.isArray(v.cts) && v.cts.length <= ITEM_CTS_MAX && v.cts.every((c) => Buffer.isBuffer(c));
+}
+
+// A count of things allowed in a stretch of time: `start` at first, then one more every
+// `everyMs()` (asked each time it fills, so it may change), `burst` at the most.
+function allowance(burst, everyMs, now, start = burst) {
+  let left = start;
+  let at = now();
+  const fill = () => {
+    const t = now();
+    if (t > at) left = Math.min(burst, left + (t - at) / everyMs());
+    at = t;
+  };
+  return {
+    fill,
+    has: () => {
+      fill();
+      return left >= 1;
+    },
+    take: () => {
+      left -= 1;
+    },
+  };
+}
+
+// A request as the wallet must send it, or null.
+export function walletRequest(frame) {
+  if (frame.length > WALLET_SUBMIT_MAX) return null;
+  const long = frame.length > REQUEST_MAX;
+  let msg;
+  try {
+    msg = wireDecode(frame, { maxValues: long ? ITEM_CTS_MAX + 16 : 8 });
+  } catch {
+    return null;
+  }
+  if (msg === null || typeof msg !== 'object' || Array.isArray(msg) || Buffer.isBuffer(msg)) return null;
+  const keys = Object.keys(msg).sort().join(',');
+  if (msg.t === W.submit && keys === 'item,t' && itemShaped(msg.item)) return msg;
+  // Only a submit is long.
+  if (long) return null;
+  if (msg.t === W.hello && keys === 't,v' && msg.v === 1) return msg;
+  if ((msg.t === W.getHeaders || msg.t === W.getScan) && keys === 'from,t' && aligned(msg.from)) return msg;
+  return null;
+}
+
+function* scanFrames(node, from, last) {
+  for (let at = from; at <= last; at++) {
+    const served = node.serveScan(at);
+    yield wireEncode(served.ok
+      ? { t: W.scan, height: at, served: { coinbase: served.coinbase, template: served.template, body: served.body, credits: served.credits } }
+      // The wire has no text: a reason goes as its bytes.
+      : { t: W.scan, height: at, reason: Buffer.from(served.reason, 'latin1') });
+  }
+  yield wireEncode({ t: W.scanEnd, from, count: Math.max(0, last - from + 1) });
+}
+
+// The frames that answer a request (as walletRequest gives it), in order: one for hello and
+// getHeaders, one for each block of a scan range and then its end. Made as they are read.
+export function* walletAnswer(node, msg) {
+  const height = node.height;
+  if (msg.t === W.hello) {
+    yield wireEncode({ t: W.status, height, range: WALLET_RANGE, start: BigInt(node.network.genesis.timeMs) });
+    return;
+  }
+  const last = Math.min(height, msg.from + WALLET_RANGE - 1);
+  if (msg.t === W.getHeaders) {
+    yield wireEncode({ t: W.headers, from: msg.from, headers: msg.from <= last ? node.headers(msg.from, last) : [] });
+    return;
+  }
+  yield* scanFrames(node, msg.from, last);
+}
+
+// sendAhead: how far a scan range may run ahead of what the wallet has read (the link's default
+// unless given; a test makes it small so that a range waits on the reader).
+// peers: the node's peer layer (crypto/qr/peer.js QPeers), which takes the sends wallets hand in;
+// without it the service reads the chain to wallets and takes none. now(): the time in ms.
+export function walletService({ node, book, peers = null, host = '127.0.0.1', port, maxConnections = WALLET_MAX_CONNECTIONS, sendAhead, now = Date.now, log = () => {} }) {
+  if (!node || !Buffer.isBuffer(book) || (peers !== null && typeof peers?.submitTx !== 'function') || typeof now !== 'function') throw new Error('sentinel_wallet_service');
+  const open = new Set();
+  let server = null;
+  const allMay = allowance(WALLET_SUBMIT.allBurst, () => WALLET_SUBMIT.allEveryMs, now);
+  // A connection's own share fills by one send in the time every open connection gets one. It
+  // is brought up to date before the number of connections changes.
+  const shareEveryMs = () => WALLET_SUBMIT.allEveryMs * Math.max(1, open.size);
+  const settle = () => {
+    for (const c of open) c.own.fill();
+  };
+
+  // What the node says of a send handed in on `conn`.
+  function handIn(conn, item) {
+    const fail = (reason) => ({ ok: false, reason: String(reason).startsWith('malformed') ? 'malformed' : String(reason) });
+    if (peers === null) return fail('wallet_submit_off');
+    if (node.halted) return fail('node_halted');
+    // Before anything is counted: is it a transaction, and does it keep every rule of the next
+    // block that needs no proof read (QLedger.checkBlock, held)? The reasons are the chain's
+    // own, from its public state; nothing of what the node holds is in them.
+    let tx;
+    try {
+      [tx] = blockTxs({ items: [item] }, node.proofFromWire);
+      const rules = node.ledger.checkBlock([tx], null, 0, true);
+      if (!rules.ok) return fail(rules.reason);
+    } catch {
+      return fail('malformed');
+    }
+    // The proof check is what costs: from the connection's own share, or from what all share.
+    if (conn.own.has()) conn.own.take();
+    else if (conn.may.has() && allMay.has()) {
+      conn.may.take();
+      allMay.take();
+    } else return fail('wallet_submit_rate');
+    let r;
+    try {
+      r = peers.submitTx(tx);
+    } catch {
+      return fail('malformed');
+    }
+    if (r.ok || r.reason === 'known') return { ok: true };
+    return fail(r.reason);
+  }
+  const submitted = (r) => wireEncode(r.ok ? { t: W.submitted, ok: true } : { t: W.submitted, ok: false, reason: Buffer.from(r.reason.slice(0, REASON_MAX), 'latin1') });
+
+  function serveOne(socket) {
+    socket.on('error', () => {});
+    if (open.size >= maxConnections) {
+      socket.destroy();
+      return;
+    }
+    const conn = {
+      socket, link: null, queue: [], busy: false, closed: false,
+      may: allowance(WALLET_SUBMIT.burst, () => WALLET_SUBMIT.everyMs, now),
+      own: allowance(WALLET_SUBMIT.burst, shareEveryMs, now, 0),
+    };
+    settle();
+    open.add(conn);
+    const hangUp = () => (conn.link ? conn.link.close('wallet_request') : socket.destroy());
+
+    function answer(msg) {
+      if (msg.t === W.submit) {
+        conn.link.send(submitted(handIn(conn, msg.item)));
+        return done();
+      }
+      if (msg.t !== W.getScan) {
+        for (const frame of walletAnswer(node, msg)) conn.link.send(frame);
+        return done();
+      }
+      // A scan range: one frame for each block, made only when the link has room for it.
+      if (!conn.link.stream(walletAnswer(node, msg), () => done())) hangUp();
+      return undefined;
+    }
+
+    function done() {
+      conn.busy = false;
+      if (conn.queue.length && !conn.closed) {
+        conn.busy = true;
+        answer(conn.queue.shift());
+      }
+    }
+
+    conn.link = linkOver(socket, {
+      role: 'responder',
+      book,
+      ...(sendAhead === undefined ? {} : { sendAhead }),
+      onFrame: (frame) => {
+        const msg = walletRequest(frame);
+        if (!msg || (conn.busy && conn.queue.length >= WAITING_MAX - 1)) {
+          hangUp();
+          return;
+        }
+        if (conn.busy) conn.queue.push(msg);
+        else {
+          conn.busy = true;
+          answer(msg);
+        }
+      },
+      onClose: () => {
+        conn.closed = true;
+        conn.queue.length = 0;
+        settle();
+        open.delete(conn);
+      },
+    });
+  }
+
+  return {
+    listen() {
+      return new Promise((resolve, reject) => {
+        server = net.createServer(serveOne);
+        server.once('error', reject);
+        server.listen(port, host, () => {
+          server.off('error', reject);
+          const at = server.address().port;
+          log(`wallet service on ${host}:${at}`);
+          resolve(at);
+        });
+      });
+    },
+    get connections() {
+      return open.size;
+    },
+    close() {
+      for (const c of open) (c.link ? c.link.close('wallet_service_closed') : c.socket.destroy());
+      open.clear();
+      return new Promise((resolve) => (server ? server.close(() => resolve()) : resolve()));
+    },
+  };
+}

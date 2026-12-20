@@ -1,0 +1,52 @@
+{
+  "about": "Measured proof sizes and timings behind the whitepaper's figures (section 4) and its shares-per-round floor (section 5). Tags: M measured, C computed from the proof-size formula that reproduces every measured byte count, E estimated. Each entry names the Shear review pack it comes from. site/tests/test_shares_floor.js recomputes the floor from these figures.",
+  "sources": {
+    "COST-measure-507c0821": "measured proof costs: prove, verify and bytes for 1, 2 and 8 inputs on an eight-core server (4 cores x 2 SMT), batched verification of 30 and 60 proofs, the padded 4,096-row circuit",
+    "MEASURED-figures-b61c1d97": "proof bytes, block-size limits and payout figures recomputed from the COST-measure costs: padded send and claim sizes, the payment mix, shares per round"
+  },
+  "spend": [
+    { "inputs": 1, "bytes": 6564, "prove_s": 0.757, "verify_ms": 26.2, "tag": "M", "source": "COST-measure-507c0821 section 1" },
+    { "inputs": 2, "bytes": 7781, "prove_s": 1.693, "verify_ms": 44.1, "tag": "M", "source": "COST-measure-507c0821 section 1" },
+    { "inputs": 8, "bytes": 14571, "prove_s": 6.718, "verify_ms": 185.8, "tag": "M", "source": "COST-measure-507c0821 section 1" }
+  ],
+  "batch_verify": {
+    "inputs": 8,
+    "runs": [
+      { "proofs": 30, "per_proof_ms": 74.4, "speedup": 2.44 },
+      { "proofs": 60, "per_proof_ms": 73.4, "speedup": 2.48 }
+    ],
+    "tag": "M",
+    "source": "COST-measure-507c0821 section 2 (a bench-only patch; no batch verification in node code yet)"
+  },
+  "padded_spend": {
+    "inputs": 8,
+    "bytes": 13739,
+    "verify_ms": [295.0, 299.1],
+    "tag": "M",
+    "source": "COST-measure-507c0821 section 3 (a size and time proxy: the padded rows, not the dummy-select gadget)"
+  },
+  "dummy_gadget_extra_bytes": { "max": 128, "applies_to": ["send_bytes.class2", "send_bytes.class8", "claim_bytes.bytes"], "tag": "E", "source": "MEASURED-figures-b61c1d97 section 1.2 (up to 6 committed words per input; not measured until the real circuit exists; the floor gate adds this worst case to every padded send and to the claim, owner ruling 21 Nov 2026)" },
+  "send_bytes": {
+    "class2": 8399,
+    "class8": 15189,
+    "tag": "C",
+    "source": "MEASURED-figures-b61c1d97 section 3 (padded spend plus two outputs, range proof and memo)"
+  },
+  "claim_bytes": { "slots": 8, "bytes": 14579, "tag": "C", "source": "MEASURED-figures-b61c1d97 section 3" },
+  "payment_mix": {
+    "class2": 0.706,
+    "class8": 0.294,
+    "tx_per_payment": 1.02,
+    "bytes_per_payment": 10604,
+    "tag": "C",
+    "source": "MEASURED-figures-b61c1d97 section 3 (input classes {2, 8} with a 10% upgrade, Dist A)"
+  },
+  "block": {
+    "floor_bytes": 1000000,
+    "header_bytes": 1000,
+    "dag_bytes": 300,
+    "typical_payments": 18,
+    "tag": "C",
+    "source": "MEASURED-figures-b61c1d97 sections 2.1 and 3 (room per block = size - 1,000 B header - 300 B DAG data)"
+  }
+}

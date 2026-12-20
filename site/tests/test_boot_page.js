@@ -1,0 +1,90 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const boot = fs.readFileSync(path.join(here, '../boot/index.html'), 'utf8');
+const node = fs.readFileSync(path.join(here, '../node/index.html'), 'utf8');
+
+function navLabels(html) {
+  return [...html.matchAll(/<a class="nav-btn"[^>]*>([^<]+)<\/a>/g)].map((m) => m[1]);
+}
+
+describe('boot.shear.digital page', () => {
+  it('is SaaS dark with pool-style navbar including BLU and downloadable latest pair', () => {
+    assert.match(boot, /data-theme="dark"/);
+    assert.match(boot, /Domain=\.shear\.digital/);
+    assert.match(boot, /saas-dark\.css/);
+    assert.match(boot, /href="\/latest\.json"/);
+    assert.match(boot, /href="\/latest\.bin"/);
+    assert.match(boot, /id="dl-json"/);
+    assert.match(boot, /id="dl-bin"/);
+    assert.match(boot, /shear-testnet-v12/);
+    assert.doesNotMatch(boot, /shear-testnet-v11/);
+    assert.match(boot, /Continuum 0\.72/);
+    assert.doesNotMatch(boot, /Continuum 0\.71/);
+    assert.doesNotMatch(boot, /Wallet download:/);
+    assert.doesNotMatch(boot, /Node download:/);
+    assert.match(boot, /The 0\.72 prebuilt is not published yet; build from source/);
+    assert.match(boot, /The v19 prebuilt is not published yet; build from source/);
+    assert.match(boot, /\$HOME\/\.shear\/testnet-v12/);
+    assert.doesNotMatch(boot, /testnet-v11/);
+    assert.doesNotMatch(boot, /Continuum 0\.66/);
+    assert.doesNotMatch(boot, /shear-testnet-v6/);
+    assert.doesNotMatch(boot, /testnet-v6/);
+    assert.match(boot, /never hooks a bootstrap|do not pull this automatically|does not pull a bootstrap|never pull/i);
+    assert.doesNotMatch(boot, /applies the snapshot once; a recorded tip resumes and does not pull/);
+    assert.doesNotMatch(boot, /#eef3f8/);
+    assert.match(boot, /href="https:\/\/blunote\.shear\.digital\/">BLU</);
+    assert.match(boot, /href="https:\/\/vortices\.shear\.digital\/"/);
+    assert.deepEqual(navLabels(boot), [
+      'MAIN', 'POOL', 'EXPLORER', 'MEMPOOL', 'BLU', 'MINER', 'NODE', 'WALLET', 'VORTICES', 'DOCS',
+    ]);
+  });
+});
+
+describe('shear.digital/node page', () => {
+  it('documents sequential blank-to-tip sync, prebuilt zips for every OS, and build-from-source', () => {
+    assert.match(node, /data-theme="dark"/);
+    assert.match(node, /sequential|height 1, 2, 3/);
+    assert.match(node, /ibd=false/);
+    assert.match(node, /--solo/);
+    assert.doesNotMatch(node, /export SHEAR_BOOTSTRAP=1/);
+    assert.match(node, /boot\.shear\.digital/);
+    assert.match(node, /The v19 prebuilt is not published yet; build from source/);
+    assert.match(node, /Shear Sentinel v19/);
+    assert.match(node, /product 19\.0/);
+    assert.doesNotMatch(node, /Sentinel v18/);
+    assert.doesNotMatch(node, /product 18\.0/);
+    assert.doesNotMatch(node, /node 18\.0/);
+    assert.doesNotMatch(node, /shear-node-v18/);
+    assert.doesNotMatch(node, /release <strong>v18<\/strong>/);
+    assert.doesNotMatch(node, /release <strong>v16<\/strong>/);
+    assert.doesNotMatch(node, /release <strong>v17<\/strong>/);
+    assert.doesNotMatch(node, /node 10\.0|version":"10\.0"|pin <strong>10\.0/);
+    assert.doesNotMatch(node, /Node v6|node 6\.0|shear-node-v6/);
+    assert.doesNotMatch(node, /shear-node-v7-/);
+    assert.doesNotMatch(node, /shear-node-0\.58-/);
+    assert.doesNotMatch(node, /shear-node-v18-macos/);
+    assert.doesNotMatch(node, /shear-node-v18-archlinux/);
+    assert.doesNotMatch(node, /shear-node-v18-opensuse/);
+    assert.doesNotMatch(node, /shear-node-v18-macos\.dmg/);
+    assert.doesNotMatch(node, /is not attached/);
+    assert.doesNotMatch(node, /shear-node-9\.0-/);
+    assert.doesNotMatch(node, /No prebuilt node binary on releases/);
+    assert.match(node, /cmake -S crypto\/randomx/);
+    assert.match(node, /make -C crypto\/native/);
+    assert.match(node, /node node\/src\/node\.js/);
+    assert.match(node, /SHEAR_NETWORK=shear-testnet-v12 node node\/src\/node\.js --print-config/);
+    assert.match(node, /export SHEAR_NETWORK=shear-testnet-v12/);
+    assert.doesNotMatch(node, /shear-testnet-v11/);
+    assert.doesNotMatch(node, /testnet-v11/);
+    assert.match(node, /\/var\/lib\/shear\/testnet-v12/);
+    assert.match(node, /export SHEAR_DATA="\$HOME\/\.shear\/testnet-v12"/);
+    assert.doesNotMatch(node, /Continuum downloads are on/);
+    assert.doesNotMatch(node, /Published node pin/);
+    assert.doesNotMatch(node, /Miner unzip/);
+  });
+});

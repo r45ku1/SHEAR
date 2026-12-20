@@ -1,0 +1,13 @@
+Vendored from https://github.com/monero-oxide/monero-oxide
+commit 77788c368145127f2dde2ac3e2ddce919f3ddd01
+trees: crypto/helioselene, crypto/divisors, crypto/generalized-bulletproofs, crypto/fcmps
+
+Each directory keeps its upstream LICENSE. Licence MIT. Copyright Luke Parker, years as in each file;
+generalized-bulletproofs also carries Copyright (c) 2025 monero-oxide Developers.
+
+Not imported: monero-fcmp-plus-plus and monero-fcmp-plus-plus-generators.
+Those are Monero's Ed25519 wrapper and Monero generators. Shear does not use them.
+
+Audit gap, recorded and not closed: helioselene point and encoding code, the ec-divisors library, and the upstream commits after the Veridise gadget audit are not a Shear audit. The audit PDFs are not redistributed. This tree is wired into shear_admit through the shear-fs1 crate.
+
+Shear patches: the four crates are vendored at this commit with the patches listed in SHEAR_PATCHES.md. That file names every vendored file Shear changed or added, with its upstream and patched SHA-256. Every other vendored file is byte-identical to upstream. The Shear patches are not covered by any upstream audit.

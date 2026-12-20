@@ -1,0 +1,1098 @@
+{
+ "magic": "shear-regtest",
+ "cases": [
+  {
+   "name": "solo: the pot row pays me",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "solo: the coinbase is the only tx",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc737902020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": []
+   }
+  },
+  {
+   "name": "pool: no finder-fee row, no row of mine",
+   "expect": "ok",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101013acf1f3e4e9ad9d2926ad5dc2081e0e5dc8ddaaf9e3bfe183eae89f8fdf570ac02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "ddc46583302d79747f0e3cfd520eb9386f98370b087a0fc3ecb5e687eb0d848d",
+    "core": "9f86765cfb3ff256226899e246843d97da404bd56f696b8bf599e16ca980a98c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"1b4e33b3002ec83374e87b5192f1a8b999ce1e9919ba4f14481d86d2dc02530e\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"42ff28fb1b84b8691ef9ef657e66d28488215677eb7dc9e21790d18284cb582b\"},\"commit\":{\"$b\":\"bec8f8c450020ead2b5e8b0339b79813be5cfae6acd069643d22faafdba1957c\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"48ef3049017fb27f00520cf5f0e29309cf7fe3e21f9858099cccbc6e7d662b0e\"},\"rEph\":{\"$b\":\"92849363d56db26a737620e05b38ba4b1b770c47d9ef7fc11eea3103382c2f79\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"82b2a9f55b17399339aa29aeb81a128b27de4f8a4b5a86283be4975fe670f741\"},\"v\":1000000,\"z\":{\"$b\":\"3eb1420d7b63cf046bdea2f69a8db8753c7aea3248327d13b67764ee755f8b08\"}}},{\"admitPub\":{\"$b\":\"cc1fab10858d54e6e6c57b08b06670128bb5d46e459e3c31283143cb0bf6181c\"},\"commit\":{\"$b\":\"ca144f1cb1b41b6451251a08b982b58bca561de7997aa2b04fa17a1e7eb8c90c\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"8dcbb9cbc89e8b3fda9595504e4d273cbc1e9a6aa70526ab6a28b4716867710f\"},\"rEph\":{\"$b\":\"26d44d70459b24b2c28eb1d7ce1f15e9519f20f653d46a36e6a1736eedec7d75\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"5a1e5b37c5d3fb0ff458f5f55a255fa0f8b9459c6863226bce32c87afeef9238\"},\"v\":1000000,\"z\":{\"$b\":\"7a6f52feaa95bfafee4da53557d7fe2df3e19d21e4a4965504d1a512d693ad00\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: the finder-fee row pays me",
+   "expect": "ok",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101eca4d7e0b8a7e614010e15e15306c5028890d28122c2463f6d0b5df03e9dabb202020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "33141073debb5eddb73461f04eabd32f909327e750e9da775afb5b5490f58915",
+    "core": "51a41a5cce6693e0103bfa979c2f4d7e79535f8ae0c78ca5c93a8e36b2f2adca",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"7de71aea0f5edd96f0c193367acc2cb581a54a1220e50318ccb599fdb63c7a0e\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"3ae73b8f9f62777c81f44e04626c7fce67a95468e69cd468ced8001b09ea747f\"},\"commit\":{\"$b\":\"d08b7fb069b38b5e61546ae469aa62db931644665ab3b29335be564969f4bb0d\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"261e2808d32be0df0e068d5268b0f958c9c22cfd28f1fc8cfe76b32a1fa98003\"},\"rEph\":{\"$b\":\"686cad1f18d6c7a941cd37cb4be42623c0b1ff3b48584ad53863de576ccf7624\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"b817b9ba26db7fad4bc02a7a9ca0fe8a03c58eadc524d72e5491c087cbdb833a\"},\"v\":1000000,\"z\":{\"$b\":\"2a52198343b9a86cf8ab9de168131195b56287048ca2ec6ad55253af70b7430a\"}}},{\"admitPub\":{\"$b\":\"1219214b2beebb6456ab67797cca63b526583ad3b341c5102bb8575e55e98a2d\"},\"commit\":{\"$b\":\"a8d98cecf652f63ff531081a024321897d1dfdefb59f449e99075a0482ae1443\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"227f7b2cc97be5b8c4a2123ae58c6ed117f6b4b9bd36647b73f6ce24d49d5a0a\"},\"rEph\":{\"$b\":\"c48b540c178b21e3851f8b3dd8572593d3e9b957c7b3a29948089cbd9d4bc537\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"5ed954dd42880e48115de76e0ebf9fc6b683c222571ec942ec63b87df9542e43\"},\"v\":500,\"z\":{\"$b\":\"278c8c9713b115faab6afc6b489fc0b716cfa9033d85d01aa139f35b30d31f01\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: the finder fee split over two payees, one of them me",
+   "expect": "ok",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101019dcb9152fc83ddf6b6913fb60cb5d04e471afb881abb1bca4dff8bd7d7af7ed802020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "2a8449fd5aad12353ecbb18dd44453ae7b7ce92d8538a6129103f6482e6fab59",
+    "core": "009b50d8c2d56f8e8ce33ed3310c6cc3cef1d17f5e0a666c32564c9343bdb84b",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"d86bc12105a3b0632c968763fe7ef13db37d5e1490386861c8b22f4fd4736e02\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"d6a4e4ba7359b7706dc1fe48878d745ee9a95634d949fee365356019a620f06f\"},\"commit\":{\"$b\":\"1c6b0ec0a9fab436a3b41260185ccc39e9387c38754224238adb66a226a14c12\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"ad7ce60ed5cd6fe2238bd51fbd5e41741347a3a1d0c81d4054dd0156c877860e\"},\"rEph\":{\"$b\":\"ba5f9f0cc79cfb112f42f42373d5e515a7414b682c0a49b4fa59e58d42bfff28\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bc7355c64e94a6b52f88141f663667abb8178e2be723b1fd755ed2b85d76a004\"},\"v\":1000000,\"z\":{\"$b\":\"28b3fef44fb0cb56e7702fae69637c6991b4cf2400cc56bd78abd9b3b3668600\"}}},{\"admitPub\":{\"$b\":\"3abd69f1b7fe791023dc34fd03ab82c319942de333529927e0b1e0d85374571d\"},\"commit\":{\"$b\":\"28537b1b8961592cf34965361af54d411daad100a1e7f94eeb8d15c471e89070\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"7ef8f514c6bb26306f5cb174f9b6d6feadd305b3e7fd6593dafa03a65a1e3e08\"},\"rEph\":{\"$b\":\"e05e292101dd0c29d8163fe8fe9ea6d26e4081c5c4be32418dd07d28b4a9d57b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"c0c6a4b7881f8989065b18c5672bcbd6712edb7d990d6c5a6452855814d6bf45\"},\"v\":300,\"z\":{\"$b\":\"46da3528176d5a6008245d63ba8c7892d1609449e19aa1d1bf82ffc829a56102\"}}},{\"admitPub\":{\"$b\":\"3c7e29b5ed9969ec76668404d41945cd178ca54630861661800e88727641c869\"},\"commit\":{\"$b\":\"44de2ca63f66c8dec74979e4d67e9f05929cae53b64c670a8c0b01367b426053\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"3fa7f56726891fe19c1f5ca6d4f5b72d0dd93f2b96cdaecbdc21c3697b916a06\"},\"rEph\":{\"$b\":\"5806bf5e731fb0e7a630c13bfbca8a911e77007c4cbba255381a295795f95930\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"a0a9eab2042aa304a4ade049ff7fb9bffcb1ef166d65f638e36828e4370a697a\"},\"v\":200,\"z\":{\"$b\":\"d67b318d38e037e619809092b16ce9d0339d4a1719af29357610362b016a5609\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: the finder fee split over two payees, neither of them me",
+   "expect": "ok",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "01000000010101010101010101010101010101010101010101010101010101010101010150cd6450f49d9769735a3d0093bf426229bc7f7a501ff3e5d0a0ca0f69c4970402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "ee0e30d764077877282740ba84975dfc5655454ac1a5768da411507f421a4ad0",
+    "core": "99243a61562815eb7e9bdacc229b453d11c6b1d34498dfd8b543aa218445f502",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"482af097e70b841d77ef255b9c70e21151eedee2a796197e2b14016fd6997202\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"a0b54876e70522029ab9680eb9dd9b0c981690a6a42763e62e3f502e8a80f25f\"},\"commit\":{\"$b\":\"4678be45d6ddc34ce934ed6d0eaf53b14a50d5ae7470b8d5ac1350fac46fb703\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"d0407ab11f8eb7d4f7dabcefd94c589d3da8514eb2a13b39591c464b8df0f40c\"},\"rEph\":{\"$b\":\"4c74010cf5b7b11fe990841a7ad014d43c69b418e10c93aec93e41c1dbe45879\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e817a7aa4323ca1a469dce111973f663a1e9c7878bec8f99ee09440ef9299118\"},\"v\":1000000,\"z\":{\"$b\":\"3c6cc93cc819f9b142b17d72ca20daa7d7556282dff0032aba44fa527ed1be0c\"}}},{\"admitPub\":{\"$b\":\"78f3febd131d001f2c6bfe38e0bfa430eaa86474fafb80494ee1538a42522e27\"},\"commit\":{\"$b\":\"e6d08dcbefe09995b6692fe1c3b841635acb38b2d444ab745f4e9d9ad9e68d4c\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"9fcd55e7e486496ab8dce0fb36cfba23a3cdc95c75979d247a788e7e81d52803\"},\"rEph\":{\"$b\":\"08316ee290f0f2a91791a9bac5627a54511bdc13062fbb78bb5e310e3c63725d\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"f6cfecf63c322eacde27b950f89a8f39064f140346e43bd9459ae1a2a6120619\"},\"v\":300,\"z\":{\"$b\":\"412e6e2a7a15b7c7fa0c8ba10c49f1b166f67b697ad945d18a924fbbfb83fc0a\"}}},{\"admitPub\":{\"$b\":\"2a1314e75c9bfc7ff19d59889a5c823caf38581e2df55cf302faa9623e479b5b\"},\"commit\":{\"$b\":\"7819d9af2ad51453bb92e9c0f2a06b94d6730b2927d8cba4fe3dfd541206d302\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"aee857588ef9cac157b7db997f233cd2e5fcc1dac45658add32a70296112600e\"},\"rEph\":{\"$b\":\"ce16edca69cfc942ed0f3bb3769d20a6c2bf7d75c36cd6f2ca08d63f8d4e8405\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"7a237f2620b1dc8420510e01a17cf81a9c390221a62b5065a11bbb24baa2f52b\"},\"v\":200,\"z\":{\"$b\":\"8855414b9edd8113871e923b199d094ae10034afa7c58b60619f58b42f06580d\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: one foreign finder-fee row to a dest that is also paid a pot row",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "4be8d36328e61343bb2ecca897f74df68cbf99bc",
+   "noteCommit": "55367bebf6c1b55964d904a71df3e2096fcf3e15b27fdb49ec7ef8492d6e1cc7",
+   "cert": "ebd30d4f8495613f2176b24b6136ceedcf22275370e6ea2216c781ea7c94721d52f3ac88c6294d3faa8f31fee70954a1ad9213c2d1065c69092beaebc90a812aa7947ca16e542c07fe4c055df5b73bd5eb690946cf682cf338e77cae037c16e33dbd05ae9773ba69e4f174de94e7132ad16a605da712359390a5187cc3b3de09",
+   "header": "01000000010101010101010101010101010101010101010101010101010101010101010115dfb984c4a2871f3a6a79f0404732a7db6d78f857a297ccd02f4851afa2836d02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "971ef7c92b5f1d038cdd929f3fc3f16be1cca7c9a368d0690c6a45941ccdd7ad",
+    "core": "202e39e819a3173133d9c7ba5f808dd07f1da1e5416270e791506c8b6de9082d",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"0a1398ccfc2b89aa582a47a13ce4eacc985dba31b2bf5060feda976634a16e03\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"bcc7d24daa8c95325ec11bab212e7ffca6ecb7c8dfbb1b36f284521bab041f02\"},\"commit\":{\"$b\":\"ae1db0738492640097cc415b262fa5287ec8b98ec31c7593d29e8fe09dbcf207\"},\"dest20\":{\"$b\":\"2163a34e555c1da698729feef8681fe34eb860f6\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"69f86b717a32037a0133a91dde9c6148866b85be2e8bab23d371b233b5464b09\"},\"rEph\":{\"$b\":\"88d8a0ca5e597bb4cf44ed3e35d34c7ba0f0ec5ab2050b47d34d3414bb75542a\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"de1d3ece805029a43eea8099cc324158a5b890c8d33b47cebe42cf236711c170\"},\"v\":1000000,\"z\":{\"$b\":\"4f5905f2c6e43e4aff03301d5c2cddfeda44de5efd4012abf284600ca6243700\"}}},{\"admitPub\":{\"$b\":\"cc61944419de489f1184505c9af6291f7de62158ae53da5e22af80af04726703\"},\"commit\":{\"$b\":\"7c2a6239e2652fbd36cde00ee007e9ef40bb3d827ec7e5f0251b98201d275908\"},\"dest20\":{\"$b\":\"2163a34e555c1da698729feef8681fe34eb860f6\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"ef46cc0956b4716d4d9bff0bcefbff9d236cccc1e30b7ca2d41facb36c37020f\"},\"rEph\":{\"$b\":\"3ee5e4ed866cd1a0276f8f402a9c56ef4bac387180b0bcd33b9e3f8678d2c263\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38bb6cf1ddd1554191613b4a1f4cdd3794c852b8d4f8be07f6f51931d961aa6e\"},\"v\":500,\"z\":{\"$b\":\"254f3f9448087bdf7c3e4e91da797ebc451960effa7e86ef7e0c199394710d09\"}}},{\"admitPub\":{\"$b\":\"502d37e0a3a301ef95caea83b9a62e13840a01eaa55184700feb3bd785115f50\"},\"commit\":{\"$b\":\"c68ff029b6c6c0b3030e1a3c9d30a0953e76fd5d78299397464107f76ba0ac51\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"80d29c49881291e5e754dfcd34dcf26253525cc257af22c6665c9cf80fac9574\"},\"v\":1000,\"z\":{\"$b\":\"1414ae5a723a453138fa4a6c1cc6e0a0a85818078c3ff488e175921450987c03\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: two finder-fee rows to one dest that is also paid a pot row",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "4be8d36328e61343bb2ecca897f74df68cbf99bc",
+   "noteCommit": "55367bebf6c1b55964d904a71df3e2096fcf3e15b27fdb49ec7ef8492d6e1cc7",
+   "cert": "ebd30d4f8495613f2176b24b6136ceedcf22275370e6ea2216c781ea7c94721d52f3ac88c6294d3faa8f31fee70954a1ad9213c2d1065c69092beaebc90a812aa7947ca16e542c07fe4c055df5b73bd5eb690946cf682cf338e77cae037c16e33dbd05ae9773ba69e4f174de94e7132ad16a605da712359390a5187cc3b3de09",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101a0fa5a4273156a4fd5e78954d8b6defa7a0b90dabce53c82b46808cc491f3f7c02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "6541ff45296c96a8f8a7a743afaf1a4c28106ea0f2160caec18319531dba75e9",
+    "core": "d5157d5ed519b9a306abd159a2741d472af2dc13332b559c0baa8b74727ab21e",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"558d20f574ab7ec77d0b472ffc419aed74906b166723ae3c3404d5bd1349a807\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"3e86e7f8e4b9616080b077eb49ae09f7a102228356d7f4a16d149b1b1cb87205\"},\"commit\":{\"$b\":\"ceaa65f092a3bb4eec31dc7afaf8223149e718d4ac12c92d45f56c4555184858\"},\"dest20\":{\"$b\":\"2163a34e555c1da698729feef8681fe34eb860f6\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"b7947eb142da014c366cf7251783043aa232e23b57497e396856a3b8f5bc260e\"},\"rEph\":{\"$b\":\"661d5b3b439c2d0b69703ff4217f4b36af6f08c0fbfc8a9121be59f18b15183f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"be49c55fb4be615a98aad67b4964ddef89a1389c0f46f41acaa491c63bbf2227\"},\"v\":1000000,\"z\":{\"$b\":\"749f57d95eb21aca7e283423a238a9539281ce93bf105f4e564a34e49d8ff80d\"}}},{\"admitPub\":{\"$b\":\"fe7393275764f58d5750aa68b44db97958fca6bc949a1868b74451e7453a4421\"},\"commit\":{\"$b\":\"c8e7d32fcb3393e90b8dcbb955b8b490d576af8c83577848923778faeec82240\"},\"dest20\":{\"$b\":\"2163a34e555c1da698729feef8681fe34eb860f6\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"8ccb87bd19de49ac6e56695fe8fbd88e5974b72459786d818371139d183f9e02\"},\"rEph\":{\"$b\":\"ea5344170809e1935a700e61a6b99061c22b86d320df245160127c120603453e\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"c8907a697b60d8dc2469780489cb76d7f80dde7d9b61dc56189c1b967916ff38\"},\"v\":300,\"z\":{\"$b\":\"2fd90226683d15f5bb8d9f5f4ba1b526bcbc6429bb8d3eae58575bdb0dc2c10b\"}}},{\"admitPub\":{\"$b\":\"863b890385e26c7a7e3c608df97678f8ba62489d659060d699f8b74555d62d26\"},\"commit\":{\"$b\":\"72260591620f634f2c2aafecf5e973c3fc743a4974a42563639042b4696cfa12\"},\"dest20\":{\"$b\":\"2163a34e555c1da698729feef8681fe34eb860f6\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"8f61b90d87c181828cdb72d21d92ccc28c7a93dbf07e24e99f7998734408de0c\"},\"rEph\":{\"$b\":\"244b6a3addbd7827d112dcca8be01d30340c27eb20b3a32c84e678f5ef5c8131\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"5c2136e93bef3249d6c79a4e239d28f067ba62145599ba2c77bdb6cee7cacb41\"},\"v\":200,\"z\":{\"$b\":\"01ee45a571c5a51366786825006b22a44d32ead0aba151a7c266923904891804\"}}},{\"admitPub\":{\"$b\":\"502d37e0a3a301ef95caea83b9a62e13840a01eaa55184700feb3bd785115f50\"},\"commit\":{\"$b\":\"c68ff029b6c6c0b3030e1a3c9d30a0953e76fd5d78299397464107f76ba0ac51\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"80d29c49881291e5e754dfcd34dcf26253525cc257af22c6665c9cf80fac9574\"},\"v\":1000,\"z\":{\"$b\":\"1414ae5a723a453138fa4a6c1cc6e0a0a85818078c3ff488e175921450987c03\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "grammar: what a coinbase holds",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "01000000010101010101010101010101010101010101010101010101010101010101010188062a491c7df0ade1f9ed8d445c84f97f1cc9ba373cf22dbca6c5110c79963702020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e750fd8cd2974344e719536403e35867313d5b63f6e55daeedf0cf0bb928380b",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":[\"a\\\"b\\\\c\",{\"$big\":\"12345678901234567890\"},0,-7,9007199254740991,true,false,null,{},[]],\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "mineReg: my own certificate, and another miner's",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101681da647a59fa2b623ae5958ca0c1f7b0bc90f1980f7488627e48bd89139830402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "f8aa264114d7f1fcf7f1527877a82576b94cd13f9adc8c959908d0b1e670e9d7",
+    "core": "15cf641259ef8babb4cb52786f7ca9a4cfcb59e800acca7e114f05bd810dd29f",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"mineReg\":[{\"$b\":\"5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b\"},{\"$b\":\"b0c5ac48f1f7e81823c2077a838273b8677aaf14b4d0501c715c93b71121b86550fb9d65be38d8084447ca6523fd14a25bf7ab3cb136ce85eb844458a76b182776958fb655380c653009bd48f03c1c49d060500da31e205c3c22776ec9743b817b647d552fc227020800634bd1e4fc423dd0e31835eaa9950c907f6a9cbed00c\"}],\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a {\"$hex\"} byte container",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101013de08c53f4ece21590f669f0e37e3e44b0febe7de5363b14298d5a743c1c359f02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "7bd0e91a03e2aa9cc8dd938fd9dd28a2c82596f45d6a77203768d1a34550d81b",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":{\"$hex\":\"abcd\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "grammar: {\"$hex\"} that is not hex is a plain object",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101015e5e01c54192a986e0a1c6cd0a95673e0a825f65da4160fa4d37387308951d5d02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "8b81ed47d321f91345ef19f1209997db89bbeda7067d4fc9126925c2e05801f6",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":{\"$hex\":\"zz\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a {\"data\",\"type\":\"Buffer\"} byte container",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "01000000010101010101010101010101010101010101010101010101010101010101010143903be6a540837dd5eb5b0f177805d4d220697f1df9462a973cd756d03ea51702020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "cbcb27c806556df0e85650bb7a3c929c8c6f91a278de42cc25c82fc12b86f18e",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":{\"data\":[1,2,3],\"type\":\"Buffer\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "grammar: {\"data\",\"type\":\"Buffer\"} that is not bytes is a plain object",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101017498308fcd59ebf5e2bf5f213fb08bce5260759b304cd467e815ceb5bd83a83002020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "72e0c00d38b2a2a6defc8f889af799c6a514c4535705f66fa8cbd06e56ef2056",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":{\"data\":[1,2,300],\"type\":\"Buffer\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "grammar: {\"data\":[255,256],\"type\":\"Buffer\"} is a plain object",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101019fb26a13af0d1fb00014a9dc7aa0cfc6c7e99b1009125bededae1561d116498f02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "45e239eae4f9a8320e9394ced25005df55559c2b1f58b4dc2da1bf38d99942f2",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":{\"data\":[255,256],\"type\":\"Buffer\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: {\"data\":[],\"type\":\"Buffer\"} is an empty byte container",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101748289b255e0e7bda96af2bca2295f62fc132f21ba02fe345c1e5ad842a569ca02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "2f57c2fb42e730b37add8a79d29409d42a876e6e6174c7d9a4be87aa921c4f9c",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":{\"data\":[],\"type\":\"Buffer\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: {\"data\":[255,0],\"type\":\"Buffer\"} is a byte container",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101d17fa6c5b1b78ee7973a44aee2f055592262548dcdc003c5eb7b67d3e8eb8a8302020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "dcf248bcb0804830141b09ee56975a9d2a09f38ff438b144725f56f3fc6ffc7c",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":{\"data\":[255,0],\"type\":\"Buffer\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "no witness",
+   "expect": "no_coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": null
+  },
+  {
+   "name": "no body in the witness",
+   "expect": "no_coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "proof: a body that pays me for a header that pays another",
+   "expect": "coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101010bcabb7f51ef340eed426370c5f015866b4e7da90ec80d4b0ab17e94f9baa93e02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "proof: a changed body",
+   "expect": "coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":8,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "proof: a changed core",
+   "expect": "coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "0000000000000000000000000000000000000000000000000000000000000000",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "proof: a wrong sibling",
+   "expect": "coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "1111111111111111111111111111111111111111111111111111111111111111"
+    ]
+   }
+  },
+  {
+   "name": "proof: a short branch",
+   "expect": "coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": []
+   }
+  },
+  {
+   "name": "proof: a sibling that is not 32 bytes",
+   "expect": "coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "proof: an upper-case core",
+   "expect": "coinbase_proof",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521A8E88F21D93DA2B28498F807CD1E31072D6640A7E2F734E2A2308522C",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a space",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101012d28c6fd7f0032606da6f1a43d0bf8a5b60f3fc5cbcf5e09000ccbc9e5ecc0fc02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "980ca468a4cfd72ce13e51b9410990ccef9352fc37d73a9a57f293e188bdbaf7",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{ \"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a duplicate key",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101014eab201041cfde7e0707eac342b278d876e98cdd70836aa576138a87663faf7502020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "c552b385e077279cdc4894a171f62caee741065dba1e10946e4e7fe00e83d03a",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: keys out of order",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101019a60386bf4880947eeb8d1821f6e8bb3bb819fa7e351ff3f502f14b9adff9f7402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "6725bc2f6de836ad739f6ac5d908d3f37296c59017c9d5c6fb146da3dfa0e9c2",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"coinbase\":true,\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: trailing bytes",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "01000000010101010101010101010101010101010101010101010101010101010101010147840de06437fdc7933f2258a12277bf1ca99d73b8ca84f4aeef58078031473902020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e4f096251a5a76b7bcbcfca7072feefacef676f82048e381199205758ecb1960",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]} ",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a list, not an object",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101f78cef9321886cba705f0f1a4d2f1c55289d26bd97df214c3fbc936de0ee68c202020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "bb007316d384b1c982e53a703ac4c3ce52d07c46d59c2b8d59bccfe792e0702e",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "[{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}]",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: not a coinbase",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101998019a60c56322076ce327371e65c5375cb6233ed658e9215825560d08cfe7102020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "2f6694c8329097d7c6a5ec6a50ec00d70e62b7284f25be904e70d1de29d791fb",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":false,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: upper-case hex in bytes",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101aea4fb40ee6a1cdef12d0fd9c100b2e9d1b67726339c7d43045424467392c35802020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "14d0717e40e4d728bfac0379ca881a7acebbde9a5c081eb19473f340bfd754ce",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8E8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: an escape the node never writes",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101f510dd2709da5182667f607d6e180e67134bcf0d97600e5a5f60a99839f57e1102020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "708d6f973abe7d7a086edc073a12d70d0633974005229ed87be9ae129b6c10b9",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"d\":\"a\\u0041\",\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a leading zero",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101011ad295f28ae4b718f85701f03ad7d91af05885388729d21e808afdc52917f42802020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "61c46b8408f78af11325361371e5f8fbbc6054b8d4e1895d116bb8cf4d35d191",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":07,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a plus sign",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101018d21fbe06ff08e4da8b816e1d5b377fb5407cf28f645e9222000cca4fc45605102020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "03f9e4bd65eb6a4393065d1e9adf8ed959576250713f9f8af6d631f101c84291",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":+7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: cut short",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101014d357b6fc7f18a85cce1e3532ad12a528300d77107a8175bc1fb48f626e0c33102020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "ae6190a1717834d3879c164b09614455228451fc17257e7a026e51684f29f2c0",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a fraction",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101016bb7cc11286019c4ab65a4b52a934ec0bd145a7d3d2873fc73b56d6a787cde7f02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "f774011dedca64ddf418238c0c7830a8cc809d494ca844edbe8f02108ec4cf56",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":1.5,\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: an exponent form",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101d035800bdf3ba66b7ab4bd5273f9ae4d4daedb509c2df37715c19dc1368afe5c02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "d07b1bf8c5e21c2d87bfb8ae8e21d618dda01dab4d8a02b319318c7e91df0d46",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":1e+21,\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a number past 2^53",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101011b23f6e998ab759ac850f0e0289643cac00236a97c82fb5516a0b906d48777fd02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e51a6e81a2af9aa697565b724bdb9283af59d3264c5d6a277983b5778e4fe755",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":9007199254740992,\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: text that is not ASCII",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101d619497785417b0603f0aca521586468cfdd778592cd8077c71f5ebb7a61c6d502020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "985ec57ee99422ea609a8fa9efb5be4241200dbb2039be71e36faba67d97470d",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":\"café\",\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a control character",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101017063d934de2f0da72f932ad94e0c75826a94ac64486178cec0d2381e6917e78502020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "3b811511026fd8370307f553796c0e04b2ad77a3f20987519b793325ac69eda4",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":\"a\\nb\",\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: a key that is not ASCII",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101b2e12a9f521a9d28ffa5a6455b4197b7912dbd220a5666a7275c8a8101102f1902020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e9a5f89c1a47d79e6630faa32ab04bc6755652559e702c7fd1b259bbfbe871c9",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"kéy\":1,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "grammar: nested 64 deep",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101a800bd740c68839a01480db6dbe9f0e3276bcf2f130a1cf947aa0a874f9e40d702020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "a004668a6738f2152b0cc78dcc0271799c45cd95c54f27a98bcf27e090e77854",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: nested 65 deep",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101613218fa793554f109450f0261ededb95c0ff42ae50cc23424799e4a6db1820802020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "efce5f73dd91e3cefc0082bed64ebadce59744921889db1d9bb0b4f67b4a4e5b",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "grammar: bytes at level 64",
+   "expect": "ok",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101ac56b71e7b82ad919e616a2727409ffa73ccb43146e645e49007dd86eab5354502020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "aaeba7e442cdda6f3030344dd3e77b9722300ec96e67c8861c9e3b2fa43136c5",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{\"$b\":\"ab\"}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "form: bytes at level 65",
+   "expect": "coinbase_form",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101854d428f91952e2967b5dab0dee7c57e9cbd4c450db71feec86343c15aef74e002020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "7985a62b8d2513d3f0da7ad2fe34c912c506c815f7c34a8efdceb3875fe3db21",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"extra\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{\"$b\":\"ab\"}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "solo: the pot pays another dest",
+   "expect": "not_paid",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101010bcabb7f51ef340eed426370c5f015866b4e7da90ec80d4b0ab17e94f9baa93e02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "a7956ccfd768e41639ac7af70b34ccb7cf038ac113f34a6643f6b7c4d3e69cfb",
+    "core": "1922f8a635ffea8d02eda1417687b7b46682d531258afff830510d919c61a5a8",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"dd40dec6fd2a00c40fc4709a93552727aa29e79e9f13a6511630fb6e6d189303\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"5c249e1193701890f1c8b88562db2941410202f237b5ff3533d43e9892b5a65c\"},\"commit\":{\"$b\":\"22ff245b59bdd983201c209fc8ed8743f6a8f115a590c20f36237604cda2bb7a\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"115282487fda1ec98dd03f98c6ec819bf10948487c7f7558450f360164dd6e09\"},\"rEph\":{\"$b\":\"3ced53fcb3c1a9178398bcec8af8f8fa8d7d51f5cf89ef331dc212721fae1d2e\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"1acbddfbdcab71b860f5a178877fd59c9b8f3e10fe661a887673328642758a2e\"},\"v\":1000000,\"z\":{\"$b\":\"3aa293e862119208fc3fb107c672a40dceef64fe0419d754c2ccf959dfdf0c0a\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "solo: a hash row of mine is not the pot",
+   "expect": "not_paid",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101014a98899145813bde116b7cc017356eed39b40b37ce34f3188fc4e56b199d910902020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "0cb1185ad609dc9069be39580a71aa8af46659863facc881802cf06959ee040b",
+    "core": "35a1439308f6395b56edc357da13d947dc5a6aefd9cc6a2283a75c1f0079d476",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"fb918396e531b6051303fe04d057e4a543b69e711468b176a2998b4d86f0be0c\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"78dd30014aca175f674d82403eaaf515fb011206d66ffb23bfed84e0feec6e45\"},\"commit\":{\"$b\":\"04a91d17076bc37283c0a110d3777a5ce16440d42ed7ee003660eb97e5753452\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"963830a7064bd43ef08f554b50ea5b9e9cf7c8655b1028fe8ae82377e484510c\"},\"rEph\":{\"$b\":\"eac2564672adcfc5d56d4fe7c2ae2f6d33f7577fc06fda3cfc3d853833f9517e\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"8cc187710f52c1040678f37a0c6014b7fff39f9ddbb095e5d35466658b44f601\"},\"v\":1000000,\"z\":{\"$b\":\"6e074f3a47f638a356f4c38c555b720f41ded050f086b11e38057f511ec34f08\"}}},{\"admitPub\":{\"$b\":\"1af717b4cb1bebcb2476430f17d2688307e695198307c5082de4e55411b55236\"},\"commit\":{\"$b\":\"16f34bb2c0f0971c08899f3d4e11108493970e1838f8d33ef7e1b1b6d09f274f\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"84a1a52307af048060dac43f49dca0c01789eb9dfcfcc7cd55fc31a7c9077b0e\"},\"rEph\":{\"$b\":\"e62d7c42b56751ab4e4ca2ef9bdb8ebd1323ef2feb5acc83646f820aa15d0a34\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"f825c814100b42363af1e9dbd20eb6a089b89ae9a5f5594f6f85da4c09f30931\"},\"v\":1000000,\"z\":{\"$b\":\"06002bb5ca19341a09f17b3bdbb2f2ff5e50d9499771c16ce84d1d2410da2807\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: the finder-fee row pays another dest",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101010c143973192758d9c24ef3d38218bf440f9a6839169d205adf0c2fdbe00c210002020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "f2aa8ee9f8d386856382189e67ec79a2618bacff4f5d65529ece9c2c8a1201ec",
+    "core": "f1fd963174b4ddd1d7359a456f27a55f81080a1b0105dd5e2acd60474c2fcb2c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"6110d6e24f9aa8841bc08c50d47692b0b193c460c6c7b5aad7c0667cfa4e560c\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"0a3ed112549833634cf83fa2c03c938be49401471b563c476fade3b71b81295a\"},\"commit\":{\"$b\":\"162e647954a838969b593395964dd64c39d2b5743d6aaa4dbfec385f23679f43\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"e603cb3385baee2f4881c3713fd283df8a22eb64ff45b9332436f4330a7c5b08\"},\"rEph\":{\"$b\":\"86819721ec1680d6a952214d57cb0a2efa9fa150f8e148f1f44d343b02fc644c\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"1c5643bce3aff7c1c831957c446c6ed73ff8a5c16991065f5caa4daf98b3dd59\"},\"v\":1000000,\"z\":{\"$b\":\"f66a1bae88fa5963f3dac5e64f27a5b7c98bf709858520a20084f937c4fe0903\"}}},{\"admitPub\":{\"$b\":\"70aa230802d682f25eab2b93b7b768c997fe76923f6314d5fc2b1ed07926212a\"},\"commit\":{\"$b\":\"683cc33f9efa445c2d1371a084d7d296ade117c242a420a48ad765550f3bf720\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"4a685bb2aded6b52f27479cfb69f9197d2189c101b2271958f602fffc379d803\"},\"rEph\":{\"$b\":\"4666a561bd2b7d960c70854bc12516fb0d3881e97dfcea9dde28100ee8d9fe2c\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"fcd472c75af62160b8b16a4ee8b6bc3332b839bf2311a832c699522108f9ae3e\"},\"v\":500,\"z\":{\"$b\":\"e4400145c6fe7476a4a5a8a6a50276b57c417e3f72ff818661db2e8ce42f6f00\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: the finder half is held on the unclaimed dest",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101eb3d93a4416f442b070980064a408dda51c9828c7828e42bef3b88b9ea01947602020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "328d9ee7d66b2c2c26088f460561a2ac209c8279114d1c419e19c830f8909962",
+    "core": "41f29b0efe2b62f51fd73504463027ece71ff9b1abad529f8a9f455c3810d229",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"dad3a9338925ba5a8292e5b73b07ffbe2e9c627435c98144221c22c698cfb00f\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"5ea3e928d32a336d3d1cf6b8b8a2e4bf0d30cff1abf9ac46cfd133e01377652e\"},\"commit\":{\"$b\":\"4802529d49bcbaea7fd35a80d997c30a45c45ef919bbe4129a593429f25db715\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"2c5a8e640e1cf3249a8f4168fea44016b23c99d58f70461088aab69e2fd3f000\"},\"rEph\":{\"$b\":\"ba119dcac9434cd44262ad6a171cbbe9bd4cf3926fbc9cd89c7a796b0a653213\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"724c679607ab716f6c6258c912448567bfecd4822d5b3f818fce5b3b4e96fe44\"},\"v\":1000000,\"z\":{\"$b\":\"a2e17debfad014d5283ae4200461cee3489216b0478aeda8322786b096feec0d\"}}},{\"admitPub\":{\"$b\":\"9461a64a4b06e19a48bdee0c9222aa5d0cdf447dd3103db48bad866b11a7177e\"},\"commit\":{\"$b\":\"f2bc7c4f256b959d14de8983f82cbc53c1fc16584a0e89cc0e4e23799bb86e5e\"},\"dest20\":{\"$b\":\"1a8242595f032321ef7b6b8328ff3ab49d55f908\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"e1c746e08644e90fc90813219f53a870e24ab6499ed8bba6dfedc6dc5e7a2431\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"0026ca114d0194bc2dc368e816d7fa099a4ce6da16307a208ba904195c16c901\"},\"v\":500,\"z\":{\"$b\":\"c7e66bcf72c84ce11cd3f2586e1db7458e63ff4ace7be6aad8c00a626864f009\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "label: my dest20 under another label",
+   "expect": "label",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101015bb36e4b24d249e280024f768b5fa9060ae97c3728243874a9ff8ffb9129010802020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "380561b63ace266fc592292165a217e2376e162cd7825504a2537effd9c0632f",
+    "core": "1922f8a635ffea8d02eda1417687b7b46682d531258afff830510d919c61a5a8",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"6c3b069be0b34ef1434c34332e93dd5c30becf1c26a26d1373e94a0356bb3507\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"1c6b801c37b31b2b1816318fa1ed215bc71b0c785982bcca41283dc88ed4a063\"},\"commit\":{\"$b\":\"62556e9143cf095de5aec90c17e630eca825085d76f797129daf19d7294ffc45\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"19e4372e133cc810a4c228c819bd18475fba35d7c18aea9e04eda67fb3c6b901\"},\"rEph\":{\"$b\":\"04a7743cfaa825a5d84e2902c95ac4d1788ffeeeada42d3586f8cbea46e56440\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"a03ad93bc439a73f05e363f3830fb6f4fd20ede558b8e18cb01e750c6ae6ab10\"},\"v\":1000000,\"z\":{\"$b\":\"fc29fa4780f173ed00d29ca61f888e958fe506be79166532c93d7208162d0004\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: two finder-fee rows that pay one other dest",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "01000000010101010101010101010101010101010101010101010101010101010101010109e6cfffa9a774c4f3b4bb166e94ba2ad914a04a41f0cacc292a1db20c01d5bb02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "2268600f552009e557bb9de80fe858e0278ab770edbea6541673e985f478d9d1",
+    "core": "ad280217088770ba762d51749f9f2e27edfbf139777e67a5cc2e054a0c663a4e",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"ee1f0b044d9e4699bd13b21f34cd997156902a32debb2eb0a8596ffd47aa1b0f\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"1c014e179477966644c76dd6604ca891bbe06acacfa869c908f282d36b443f4e\"},\"commit\":{\"$b\":\"80509b0bf7d33d19f1dc8a3289dee40defda55cee21b0778994a1002a7929d6f\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"baf6006d7954242182597ec9b0c82fc2f6e362cdaca52399b3f8f75407cd220c\"},\"rEph\":{\"$b\":\"52a3fd2bfc2da099e4871dadf83e61f62765af79b6e954a6effb20aee675694b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"ec602e6620fbe73e974be029a48b9a3d5a481a1a94057a1c2cbd5c036f8c8c3d\"},\"v\":1000000,\"z\":{\"$b\":\"e8b552f6bf2da20e7638a67b19e40b086aaee3954aa2c873b220fdfe7c46990a\"}}},{\"admitPub\":{\"$b\":\"32814cf5fb017e23643f4e3d9dc1ff29a3d80006415f026310daf815d646b30b\"},\"commit\":{\"$b\":\"4e77d6c62943dd9ecc364d484095564f09924faada7e7529ca570c077d713618\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"837c4a5b1f46410a464d7b8b2b09420fa6b260c3e938f3908b692684b47c0605\"},\"rEph\":{\"$b\":\"5cf90f935e42ba3420fcc54d260bb3e06a32915f6b426d2b0704f66cb4fba73a\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e6570b31fcd3d9ef7da11c2a253a3f8d78cd6f7c2e430fb1b3e86686b903024e\"},\"v\":300,\"z\":{\"$b\":\"1895f6836da974766e055feb40b53ed2d02fa9f280f145191ce63946b90bc608\"}}},{\"admitPub\":{\"$b\":\"901a8aced9b8254178422c8d57a3fe44867ba1bd4e3fbc31d4483728143e8b41\"},\"commit\":{\"$b\":\"6ed16203919db04f28f6e10b03418533596686a03b9374bc6b85c9140b089f33\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"9356bd99786bcebe27340f28aecb9ba1adb996eb203f89bebbbae676cd84130c\"},\"rEph\":{\"$b\":\"8492e73b1bd62f97596d6b1571cd246dc21ad4b898dae46a4a6736a861874960\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"8c5fb9917aa7a00f390da7bb692be0da937c6ba3312612ab672ab287b549cd55\"},\"v\":200,\"z\":{\"$b\":\"c2be1a9b9595302ed30317df17221314b61ef08e6b3c52740d5677f8ba497b01\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: two finder-fee rows with no well-formed dest",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101c3fc1a27c740997b6f17683e94ecfadee4aef9ad8ecdacaee9f910288e840ff902020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e81d3dec2e5edcdcb89006fec67824ae55cd9df7543ac7458381776890616ad5",
+    "core": "99243a61562815eb7e9bdacc229b453d11c6b1d34498dfd8b543aa218445f502",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"3920f5ccd8a7c16662122a379ff97ef6b3b1298f896842f91b2c424c3a66c704\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"362c7a24ab0c729dd9af294e307b05a151a5477b1369c67009b285d49f1b4549\"},\"commit\":{\"$b\":\"5a32b6b436ecdfb6025c801fe0a793f721812decfd778914265c8eadae17bd7b\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"af00366aa12af025468a9b0661a64e6ab49756ff9aa9b13e3d40c3a9b02a3f06\"},\"rEph\":{\"$b\":\"86acd61b5fe81b16ee424481b6c3d9f74d609562480657b4f8127af179342b72\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"1c867e14acdc5bb51ab602add9fbe44495972b3015c53808b69e5175cad36004\"},\"v\":1000000,\"z\":{\"$b\":\"277590e0954c0997725ac25e0234e41197a5d710e5c94eda89a17ad35fb9d407\"}}},{\"admitPub\":{\"$b\":\"50611c6f79cb2313ff013a4d3f680e6c3b3fdd50a526697487a818ea311bca1e\"},\"commit\":{\"$b\":\"a098f99361f3db0737e51f3e8160b168cf20fd1c96bcedd06493f28051333700\"},\"dest20\":{\"$b\":\"07070707070707070707070707070707070707\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"5d3a3516d80efd115126157f16b83ba1e9456fee056b9525db29418be9083605\"},\"rEph\":{\"$b\":\"10ae0a5b07b2feab1ccf40b1766573e77097e529b2b6e8a1979751289bfaea2c\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"2cef6c18647559a9ed49913a50aca72b30056fd2bc0e747b5b18a70cc97cfe35\"},\"v\":300,\"z\":{\"$b\":\"e1d7fa22f45bb994c6bfaa92b831b50061c215e64f2b7f61f715e1cd296f1904\"}}},{\"admitPub\":{\"$b\":\"900d3adfd2a5a79260aaead9a347bd6b8432cfc560b29f67f2402a1d3e135201\"},\"commit\":{\"$b\":\"3c665174459e9421d218e34a1375e4ea484559db9a90ab2a5c4bbff27970516e\"},\"dest20\":{\"$b\":\"07070707070707070707070707070707070707\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"9902f27e88553768d302896d2d7660b0a606405b7bfb9d21b960e31ca47a560e\"},\"rEph\":{\"$b\":\"70c855130e66a443ee096dedba3f6406727fd697eeae663e83afb937b9f66345\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"2c7c6e0e4608d790a3c28a053c705af7de5b48a586be571e752b7cb4bf7c1513\"},\"v\":200,\"z\":{\"$b\":\"1bcb6e6862b04a771d3f3b3ea8e43154fbb702bce4499fe65c00ba593e3be80e\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: a foreign finder-fee row whose dest has only a hash row",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "4be8d36328e61343bb2ecca897f74df68cbf99bc",
+   "noteCommit": "55367bebf6c1b55964d904a71df3e2096fcf3e15b27fdb49ec7ef8492d6e1cc7",
+   "cert": "ebd30d4f8495613f2176b24b6136ceedcf22275370e6ea2216c781ea7c94721d52f3ac88c6294d3faa8f31fee70954a1ad9213c2d1065c69092beaebc90a812aa7947ca16e542c07fe4c055df5b73bd5eb690946cf682cf338e77cae037c16e33dbd05ae9773ba69e4f174de94e7132ad16a605da712359390a5187cc3b3de09",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101614e01843f3297acde965bf4b01248ad3dc275dd26747b6629ece0c7a2cf719a02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "d77596f157d98142c306d87291f13cd41eb3033359ecc04a0e3ee6138db1f266",
+    "core": "82a7720bc15aa050cd28fbf9ca0be6d4a63037849ad7af6f7f42e0a7a2f2ed72",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"829e2d78f41e72e98e5f629dc9d479ca25f4dda15544f9f1ea8ed5efd6a4580c\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"32e664c235cc38e9e019896ac2dc3d77d6beeaf3e824f78d93ae464e954b1519\"},\"commit\":{\"$b\":\"c0d339a35474540e3a7417961e16888b360e0e24cb8d54a894261aee43a9807c\"},\"dest20\":{\"$b\":\"de1a47dcfd758112493ae917ff4ede7d3adceb08\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"b5eb60bd581f344c8a1e7239dbfbf09b9fb1efd8667143284d42d3675491def6\"},\"rCt\":{\"$b\":\"85edf1c6919e2608e92581e1510b6f6cc9cefaa84862fefcb328244abf084103\"},\"rEph\":{\"$b\":\"0cff13ab168c8cc48bf116bb5425e5d79596b7cb2b03e30bf7131242fcc4087a\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"403c639903ca7a4b363614f709028dbb7831085bafeee756abc1fbe96462ac05\"},\"v\":1000000,\"z\":{\"$b\":\"ce6127483b1d7aa00c1742bcb62a20a2f95385e5aa5f1e962dd0987718cdf605\"}}},{\"admitPub\":{\"$b\":\"a0fc2f3e1eafaaa83dcb704b415802f05d53b60930a29bf7129af656c3c49861\"},\"commit\":{\"$b\":\"22a69c9c1e90629c189673d8198690ea0e9897a9be5d24c9d9d24af193691d7a\"},\"dest20\":{\"$b\":\"2163a34e555c1da698729feef8681fe34eb860f6\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"343e28f19ace700bb8caff1b3ecfba5d4bf1affe02ecbaebacd788e9002a6503\"},\"rEph\":{\"$b\":\"028a74ed9a9bfa3869a0c83c2bbbcf58af32fb86ecadbdefdfce24a41edcca24\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"8a7cc72d6f86af1f30c9c30f3e9cf961d54d85db622fcdecb6bf6200710ae556\"},\"v\":1000000,\"z\":{\"$b\":\"8c85d60a7c55b4ea8025d330733375dd042741fa58151f22097e139d1b274a08\"}}},{\"admitPub\":{\"$b\":\"b4af3f8fbb9ea42686b97e09c65b6e7a175c9ef767913483e778b47918b7a75d\"},\"commit\":{\"$b\":\"f4baea4fd6fda5de50ba9d36747a117bfe6794a03373473f7900ffc1a6a59c6c\"},\"dest20\":{\"$b\":\"2163a34e555c1da698729feef8681fe34eb860f6\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"9338901673c17bdf30faae31f42f4bf5efad97023c56d3b24d6273b3213ffb09\"},\"rEph\":{\"$b\":\"32a9723bfb79b08c6d8c03eebc0e560c1086aa997a0143545ca1a896b114f41a\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"62ae7865d15501fdfb184d0458ae99689a67200043de4c246a85f897871bcf51\"},\"v\":500,\"z\":{\"$b\":\"cae4200b66f3a10f47890099f3ab93908909532a090bdc2ca36003132270a501\"}}},{\"admitPub\":{\"$b\":\"502d37e0a3a301ef95caea83b9a62e13840a01eaa55184700feb3bd785115f50\"},\"commit\":{\"$b\":\"c68ff029b6c6c0b3030e1a3c9d30a0953e76fd5d78299397464107f76ba0ac51\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"80d29c49881291e5e754dfcd34dcf26253525cc257af22c6665c9cf80fac9574\"},\"v\":1000,\"z\":{\"$b\":\"1414ae5a723a453138fa4a6c1cc6e0a0a85818078c3ff488e175921450987c03\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: a finder-fee row and a pot row, both with no well-formed dest",
+   "expect": "finder_not_mine",
+   "solo": false,
+   "dest20": "4be8d36328e61343bb2ecca897f74df68cbf99bc",
+   "noteCommit": "55367bebf6c1b55964d904a71df3e2096fcf3e15b27fdb49ec7ef8492d6e1cc7",
+   "cert": "ebd30d4f8495613f2176b24b6136ceedcf22275370e6ea2216c781ea7c94721d52f3ac88c6294d3faa8f31fee70954a1ad9213c2d1065c69092beaebc90a812aa7947ca16e542c07fe4c055df5b73bd5eb690946cf682cf338e77cae037c16e33dbd05ae9773ba69e4f174de94e7132ad16a605da712359390a5187cc3b3de09",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101016bae0120a5704c05d8f7b0b0ef92a21d4963a6d3961641bdb4837f8bcc41d54202020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "de5446545a7fc5ed7ae37355ad829af1f7c6c05fe051d99a3af5a2b128a1ee19",
+    "core": "9e870375f1a62ca7c53a5560d42d031f570e47cefbfe22cbd84e45cf77f2fd28",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8baf66f5fa1bf7452e2a8b489fe20b0e40215033880ca208f0d57cbb17a04905\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"429d0c9cac844759caeff5acbbad43d3a363d58daee5cda6bae455fd9552a74a\"},\"commit\":{\"$b\":\"a8176f4c6e88631fe5c8df40f029ed72771d2d2bead57efeff146f9c8b52f539\"},\"dest20\":{\"$b\":\"de1a47dcfd758112493ae917ff4ede7d3adceb08\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"b5eb60bd581f344c8a1e7239dbfbf09b9fb1efd8667143284d42d3675491def6\"},\"rCt\":{\"$b\":\"15818e94d7ddaf200914b051d7c99c4ab46b82e95d40cb7a1e341cda12da8804\"},\"rEph\":{\"$b\":\"36570920f61eae824a9e58168450b9a22624b3e187936fa034d8327e124e9975\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"3c828dd775adb8db405d6b1d4cfce4217634d399f25e3cd54a0bdcd06aa3920c\"},\"v\":1000000,\"z\":{\"$b\":\"adcf432f7e92367da3272c14c1eeba201fa165ffc344a7b9181d8eb59a0bf40e\"}}},{\"admitPub\":{\"$b\":\"84e99b1a48166027c205a5c34e503652b7db2a7a198710110d3bc4be69a82772\"},\"commit\":{\"$b\":\"32b945c02190ab0a16445615b481d850470bdf9ccd10d0e7d5fbdc1b63835f2e\"},\"dest20\":{\"$b\":\"07070707070707070707070707070707070707\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"9c946d642689d3214f78cc1d8c2193390fcd5982e7058a4375555d434978400a\"},\"rEph\":{\"$b\":\"dc6e5cf65e21d9645ab64b367c474332d2249cf716826ae2525e5195c7f90917\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"06458ffcbfa0e8a5ef762d80ac4ffbf3f88c9fab38f066edb4316fdf0a5ab011\"},\"v\":1000000,\"z\":{\"$b\":\"e5b244aca1bb90aaf4ffbd93d9d4c048111e27438419ec055cceb1f657581f03\"}}},{\"admitPub\":{\"$b\":\"141e9946ed525cb302bba5c48a2ab178556b7ad2f0b30b2a15d264ee4b528700\"},\"commit\":{\"$b\":\"c6a4e8e7f634b547f4c8f9f1041d2754a53a1b76a76429f5589f7a8e948ba022\"},\"dest20\":{\"$b\":\"07070707070707070707070707070707070707\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"395b84763e5f8f67eae442d21fe5c1679b75f725d4306b6da08803be92de4ab3\"},\"rCt\":{\"$b\":\"0f63a720c66cf12b603bb038c0a397fd7ce693f7f528111219bd96382e19cb03\"},\"rEph\":{\"$b\":\"dc3ba8328959cc36a953d8b491fa53184c5ebfdd2edff89edda3327bfa579444\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"fe676f1f5a0b73bbdd032ee7d0435d74ca222d71dc1c7fcf02266a615d44dc27\"},\"v\":500,\"z\":{\"$b\":\"fe50d34c5f21a156615471ec445e04cace8432c792d3bc5e73740c5513888802\"}}},{\"admitPub\":{\"$b\":\"502d37e0a3a301ef95caea83b9a62e13840a01eaa55184700feb3bd785115f50\"},\"commit\":{\"$b\":\"c68ff029b6c6c0b3030e1a3c9d30a0953e76fd5d78299397464107f76ba0ac51\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"80d29c49881291e5e754dfcd34dcf26253525cc257af22c6665c9cf80fac9574\"},\"v\":1000,\"z\":{\"$b\":\"1414ae5a723a453138fa4a6c1cc6e0a0a85818078c3ff488e175921450987c03\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: a finder-fee row with no well-formed dest, and one for another dest",
+   "expect": "ok",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101ac4b968c5b143c4443d99e00134efd353eb7abfe109649ad5f215c922abf3eed02020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "82bfdef724a3c7431919f93455740a77e8fafe998129c0512458bc3f7abf0759",
+    "core": "99243a61562815eb7e9bdacc229b453d11c6b1d34498dfd8b543aa218445f502",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"e87570f05f53b17a116bf95cf760baf5fa959d864158c88b054d9abb582e6101\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"cee0a7b087bbd88da36e232e633abe6aec873dcefc59997f561c117383efac5f\"},\"commit\":{\"$b\":\"94945e92dd361f7c14ec166039614cdcfc1eb8f8b43ae749922869cf0459c301\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"79be4f75c681ce22aa66f27f22b7a2b2ccd5ab3b1b8affdb1aa09075eb28ca03\"},\"rEph\":{\"$b\":\"62f69984233884db8076375e5c085b97b6cd9c5c5c7812a1af76b0c294636f62\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"608ea134ce52d4b83d6bcfa843cdccae0bb889721932c204b9909c6eedc65927\"},\"v\":1000000,\"z\":{\"$b\":\"cf39f3f519f163ec5ef0d5881d595111d8fa36a07f4ccad4b13ab7785180320a\"}}},{\"admitPub\":{\"$b\":\"708b2ede1e1bc7defa8bfba7abbdfcdc301d9677c1423161ad623556e3f9383c\"},\"commit\":{\"$b\":\"50c2a7f4314382ee6cdb34b065053e4ff0b1cba9182bbd1b9e99bc039dfdbf3b\"},\"dest20\":{\"$b\":\"07070707070707070707070707070707070707\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"daa96e48ea61e483ba1179cb20a01dd82457324a4d763fba1100649572b3ca05\"},\"rEph\":{\"$b\":\"5a8f5c8a5ffc55eb6bda96de89e940fd1726b982b4dfb08f8726012792533d0a\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"c6e5f396a57e4aeb30905a53f212852d4190babf411c96d3157e2bfbc255ed2c\"},\"v\":300,\"z\":{\"$b\":\"45e76807caaf882c2c3cc094c10796de6232775e9e47b68cebda901ff5748e00\"}}},{\"admitPub\":{\"$b\":\"e2ab38b8dbae9ecdd6567934e9fea5d0c9b5c8bb425ce4fe68744b7b8f848c3e\"},\"commit\":{\"$b\":\"7891b6bad98cca4ef58f2dc70f38b445edd73b117a8fb6a7f863537b348cb235\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"114ce7629499f87215ef818d6c1a2e743dc71e4b4cb9651fcda08a98dc818e04\"},\"rEph\":{\"$b\":\"7adcefd410126d8a57a6668b40f2bb39aae3446197eb6da22f57f15e729b3111\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38d8138b445d9b5ed5603baf3e0e588860e90905cf4f7f99fc5c48fd47398854\"},\"v\":200,\"z\":{\"$b\":\"5f98e442a00db208da3cb1563076b6c5a09d44148cab0f3b014e24ea6e6e4b0b\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "pool: two finder-fee rows that both pay me",
+   "expect": "ok",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101fb2288278180d635430ccd66dc8ee3544582c54cf43f4fba1ac6e5e730fefa3402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "cfbaf19eba7d38c225e75fc5beb7b3d0151ae4a5eab9669ebb198ba9d898df32",
+    "core": "634731c9121f594b14e3f981e5336ffb7ef86bb7cbaf0021cec6bf86ccb3ee8d",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"876e3d9e7014b4ad1c6188d4ab95a32ecbf7f48f58868928804f9533f2d8bf02\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"ae0eea608864db54667646166518237c519af1e288b680e185c7749cbbc1b464\"},\"commit\":{\"$b\":\"fae780c8abe000c6e7b7f25aa2d25fe6c2f958e3fb5485053bedfa8196a3f011\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"36a218feadae07b35dc86c626eb58953963f755df0c5ae22aee5397d55002506\"},\"rEph\":{\"$b\":\"26b8ac80a65147172090e31472a6ba412e032048dd38729fd8b11e36b09fca26\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"260e9cb5e9856e295948d054b35131d6b25f0444c8866d8abc70ff75f3372c67\"},\"v\":1000000,\"z\":{\"$b\":\"0ef0c913545e7793fefad6c3edf8bb22907fe53c00944f8ef5bd9e07f26bd601\"}}},{\"admitPub\":{\"$b\":\"401acf98747592a8c050f090b4b5d9d40a01fc9a2479ae023781bb7aaa76aa75\"},\"commit\":{\"$b\":\"2e835baa8719671702afdc768380a006e8fce3cfe37071be4e08183cd7d2320b\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"dfde9fbd05d581e6cb31435bd43b965a6ca74466c3064dae20869c81058bb501\"},\"rEph\":{\"$b\":\"0ec06f7c76762018ab467ad2a24296b1027eb197e027c6664959e8d9a7fc9f5b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"b4170475141373b18996848464def083356142bd61fa36d50a6a748416331b36\"},\"v\":300,\"z\":{\"$b\":\"411a23b3115f5d814b27cc19f6f80053ba2083d187ae362747cec465d17c7a0a\"}}},{\"admitPub\":{\"$b\":\"c0ec5bdd1670bce8360409d84c01ba49e622e7b1a1f9e893552739aadd252f5c\"},\"commit\":{\"$b\":\"ac78aff05f020fa3de57ad34a6ef7df971460688e8a032bcf4c20f4a3bbc4d4f\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"9411b4e4a4ed2f96997f430b85b6ba8c243ddf276bf50df8180558b5d1fdfb02\"},\"rEph\":{\"$b\":\"b8ee93f755ad65b19c0b31d42807cd4ad7ea2abc075a8ef472d65babd4a0471a\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"308da83182f8c411e2e689b8c81e5684803542438be5e2e260b962ad0254e709\"},\"v\":200,\"z\":{\"$b\":\"bfde1ba98a893dd6b27931355a97f110f70da776929260a0b03ccb1b59f3dc0d\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "label: a split finder-fee row of mine under another label",
+   "expect": "label",
+   "solo": false,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101a22e2cc3c1ac6d82007cbaca87d344522dc30a99fa9577f6b66b2bdcd6d2375502020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "c5979f70c6c210334030cd6155e3a52dda872d5d7e204f2f650dbccbfff7526c",
+    "core": "ad280217088770ba762d51749f9f2e27edfbf139777e67a5cc2e054a0c663a4e",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"cce0682d5164323fff9735b2efcbd60676a13ecb6e3f8f8742eeed295ccbaa0b\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"a8f18afd8abf52aebd0b877544cdcf7216d15b63cb29b130797e5d1711ffca74\"},\"commit\":{\"$b\":\"d2f04c931538a1880e692b69f4529e468f52898a41bb2de87a664253336abd64\"},\"dest20\":{\"$b\":\"18258e4e3d2403daa8afe93cb2a7c4c75e36c7e8\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"aece7a936f7e13d2468c30964a79eb89533b9adee57448c27b6156c71f3cbd93\"},\"rCt\":{\"$b\":\"880a602a25f36095899dc452010c2aef705c89f5d10b1ddbe6687eb9ce96a306\"},\"rEph\":{\"$b\":\"caf2a403766214c614de104778592cc5b12dddf15ef72c43db97d2944e4cc460\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"1815dbb19069766f158063d461956bf00c2bf761550fe4c551ae47746013266e\"},\"v\":1000000,\"z\":{\"$b\":\"fe19d1502253fd6dd50ac29b153bbda01382163caca99cba619320821c17d70a\"}}},{\"admitPub\":{\"$b\":\"720c81be06cd8c0824944b1eb97c341fe3dea75acc90da81c6836b9f1fa8a33c\"},\"commit\":{\"$b\":\"10dec71224a6b859d087930826e3e4ede3005f430ef3856d5d7a39675f63527a\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"64574a720b5a43b9c7b698e5efd50494db535351d3bd8feab892ba457a240101\"},\"rEph\":{\"$b\":\"e40d2fd789f6005fb2053a0970409d28267e52121279954ab09664a5d109804e\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"9afc67ffeb9b85cb079e5f8d44c3c70df3f204ce10d34224e47fa5f05c6a4b67\"},\"v\":300,\"z\":{\"$b\":\"26f1a0f34314544d2760edb83d574a00de7c203036c11ad1e6c10889f69e8809\"}}},{\"admitPub\":{\"$b\":\"a8d07ababf91fcbb4fca92535cbb8f8e1386745624baec42004a103770314137\"},\"commit\":{\"$b\":\"f879603b173bf7fff29f019978792210800d86660d6c17f19129f2bea3181539\"},\"dest20\":{\"$b\":\"053a6294808e853d30bf9ffdf7f8f8744992b5b3\"},\"kind\":\"finder-fee\",\"noteCommit\":{\"$b\":\"fba499c3a24461e3e39d6750f2bbf81ea1d15a10ec13d506a326057057591d73\"},\"rCt\":{\"$b\":\"b06657fad5ffe96915a94b75c9482b42647334b362240198917aea0ac6160d06\"},\"rEph\":{\"$b\":\"209ee396dd863bec81aadd6714a4bd7ee7908d6378b851c46650614fd467b17d\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"d04a63908f68f466d1386d60a327162c11a746aa1e9701a9ca32133f629d9071\"},\"v\":200,\"z\":{\"$b\":\"ec5b2b9a8a76a6900374c84d0bf789d4623e6524b8599b75ba06ecd2d1f88d0a\"}}},{\"admitPub\":{\"$b\":\"6e92c0ac6907dcc37fac79b2468dbe98ceec8c7464ac828ad244603efb5b5151\"},\"commit\":{\"$b\":\"f08cd5f8811cb4c8fef49484decfbb23593784f68c1ccbc4ca5999f08bed057f\"},\"dest20\":{\"$b\":\"55de01fc71fdc152bfef06db2ad1c408e557b2ee\"},\"kind\":\"reserve-fee\",\"noteCommit\":{\"$b\":\"be90458afdbeeb404c1e922ad7237ac4272ef7140b6a101305f0a58d584de63b\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"bede13842dad3eedc82c7448331212d8b76b12c004a713f4cf5ce2fe3ece8752\"},\"v\":1000,\"z\":{\"$b\":\"2eae2c44d717d26de59e1ec664c88ad9e3667ada1f04394326ca34c5539edd0c\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "label: my row has no key",
+   "expect": "label",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101c67e13a4f3b92a89c2ee57132adb2fd0b6d1fd4225ffb2a38da33eb543ae7fa502020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "8baf45730eb91b21434917e3cc7771187f158aba9a23cd1993f714b4c3040d04",
+    "core": "1ba670ef1a24484024a0d166aa922d616985ee61f85108e3d26eac1d720a0702",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"6c3b069be0b34ef1434c34332e93dd5c30becf1c26a26d1373e94a0356bb3507\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"commit\":{\"$b\":\"62556e9143cf095de5aec90c17e630eca825085d76f797129daf19d7294ffc45\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"19e4372e133cc810a4c228c819bd18475fba35d7c18aea9e04eda67fb3c6b901\"},\"rEph\":{\"$b\":\"04a7743cfaa825a5d84e2902c95ac4d1788ffeeeada42d3586f8cbea46e56440\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"a03ad93bc439a73f05e363f3830fb6f4fd20ede558b8e18cb01e750c6ae6ab10\"},\"v\":1000000,\"z\":{\"$b\":\"fc29fa4780f173ed00d29ca61f888e958fe506be79166532c93d7208162d0004\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "mineReg: my key over another base",
+   "expect": "mine_base",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "0100000001010101010101010101010101010101010101010101010101010101010101011c4d417280d09bf4f5e9e7def577e8d32b3dd8a5bcc3044d6756857ed378e97402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "3f2a660b671dce6571a86f5710673db1d047744f84226b8cf8d45a7018d17e31",
+    "core": "584f1a839db60ec337f8996973ad2dca966a336eeee3c773726ac27dd14edde1",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"mineReg\":[{\"$b\":\"5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b550fb9d65be38d8084447ca6523fd14a25bf7ab3cb136ce85eb844458a76b1827ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b\"}],\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "mineReg: an entry that is not 128 bytes",
+   "expect": "mine_base",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101686a3365af299c693cf1852e0e86bb713dc831c81ba1ffe8d55ec709797cc18002020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "603d68ad0eba0104a6a46236d79393fc3fc09c72c7d0497799bd59ddaa7c6450",
+    "core": "22d606b5bc726ecdb838832e1ff844f9ae94813e6a6925f61a89eeae1cfbc095",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"mineReg\":[{\"$b\":\"5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc\"}],\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "mineReg: not a list",
+   "expect": "mine_base",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "5d66775fedfe1ba14eb2462811d8ee4e94e9d01aa87d1c20d1dd7605890968b58667a2300c974fa3c427cdba13fee1ae0c4281762b724a8b20481ddf4dd4fc53ba264dfd13d4c3a2c0e3a6523b00af6e5c065e65b4193f6d646b79640052633addb0aacc209a13595487f1b44385241577380a8082f863a6b707cc81aead940b",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101efde642409be86806e75a3051203d4d4a650ed01844e99f0039088678940945202020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "97316bd3822f924753299c40273d777ff4f51bb02ca0ff1dbb336ee6c8297c54",
+    "core": "22d606b5bc726ecdb838832e1ff844f9ae94813e6a6925f61a89eeae1cfbc095",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"mineReg\":\"x\",\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "my certificate is for another dest",
+   "expect": "mine_base",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": "b0c5ac48f1f7e81823c2077a838273b8677aaf14b4d0501c715c93b71121b86550fb9d65be38d8084447ca6523fd14a25bf7ab3cb136ce85eb844458a76b182776958fb655380c653009bd48f03c1c49d060500da31e205c3c22776ec9743b817b647d552fc227020800634bd1e4fc423dd0e31835eaa9950c907f6a9cbed00c",
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  },
+  {
+   "name": "no certificate",
+   "expect": "mine_base",
+   "solo": true,
+   "dest20": "35db2f1dfc7848d1587f66f0aab2c748f80351e0",
+   "noteCommit": "c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049",
+   "cert": null,
+   "header": "010000000101010101010101010101010101010101010101010101010101010101010101bd6d90af37cc387bea03d90f03a0dfd1ba674f63432621e77b75d1076fdade2402020202020202020202020202020202020202020202020202020202020202020068e5cf8b0100000400000000000000000000000100000000000000",
+   "witness": {
+    "cb": "e434425c40d8fe2c5a9c9a8028ed0a23fd561f3348a986352d3af85d36fc7379",
+    "core": "7513521a8e88f21d93da2b28498f807cd1e31072d6640a7e2f734e2a2308522c",
+    "body": "{\"coinbase\":true,\"excess\":{\"$b\":\"8e8636b3c52dc1a13c1b275c12bedb273a5390edeffd1c6eb05fddf9385f1708\"},\"height\":7,\"vin\":[{\"coinbase\":true,\"height\":7}],\"vout\":[{\"admitPub\":{\"$b\":\"c459445fc0f90d14bf78b031f713c725ffa1364984246e4f550d858cfc430654\"},\"commit\":{\"$b\":\"b8aa78a43021753cbc7eaede89e64ab912337da634ece6b3192139db22e9a568\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"pot\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"ebb64c3159a0733e2ad6adfbbd02fd7f4abb79c77135dddc9cda0ecce1218f0a\"},\"rEph\":{\"$b\":\"8cbba9c23c68dc16ef4b5b74b741346e839f7ee39a3735342eebd373fe70462f\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"38ec905944f35cc1ada65c0f467bc1ea91145bfe5d7daab524fcc8aea9cec407\"},\"v\":1000000,\"z\":{\"$b\":\"6cb4bc2c1ab13afef72ddadce3966403f2ff05687538382a8f20cfc6f064f703\"}}},{\"admitPub\":{\"$b\":\"84923c4bc56ebbb2477ba05218fc612afb81a532d4dca46a5d4ad4af09e7a651\"},\"commit\":{\"$b\":\"c2036e7f7489cbf711e391a7c1d8ff8d2d4be6242d3950abef99487abe205b7c\"},\"dest20\":{\"$b\":\"35db2f1dfc7848d1587f66f0aab2c748f80351e0\"},\"kind\":\"hash\",\"noteCommit\":{\"$b\":\"c0667600c5b199897a8002781462c7abdd6ecc1b2d050eff9031dffca6c7a049\"},\"rCt\":{\"$b\":\"36cd3a4583768eeda15e7cd69c72cbb2dd192f9f251188d8867cf2d863603309\"},\"rEph\":{\"$b\":\"d8f9db6a7f81e36e8dbce2b7f5031a2249f314e135ed8d28e8b25d1d854cc845\"},\"rangeProof\":{\"$b\":\"\"},\"valueProof\":{\"R\":{\"$b\":\"e601ea9155a10a16c1377dea91c28ad962029265b55101a8240366009b682706\"},\"v\":5000,\"z\":{\"$b\":\"78ad2830903c83a0819e98ba077a79d4106710bf115d6abcdcd5e10a4fee760e\"}}}]}",
+    "branch": [
+     "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    ]
+   }
+  }
+ ]
+}
