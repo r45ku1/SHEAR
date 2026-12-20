@@ -102,10 +102,13 @@ class QrReserveTallyGraph extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          const Row(
+          // The two ends of the line, apart where they fit; on a narrow screen the second goes
+          // under the first, so neither is cut.
+          const Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
             children: [
               Text('Ballot', style: TextStyle(color: _muted, fontSize: 13)),
-              Spacer(),
               Text('Hash bonus ±1 rho', style: TextStyle(color: _muted, fontSize: 13)),
             ],
           ),

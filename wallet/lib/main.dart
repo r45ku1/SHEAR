@@ -40,6 +40,8 @@ import 'qr/qr_share_pickup_box.dart';
 import 'qr/qr_share_pickup_flux.dart';
 import 'qr/qr_worker_tag.dart';
 import 'qr/qr_vortex_panel.dart';
+import 'qr/qr_reserve_stats_card.dart';
+import 'qr/qr_reserve_tally_graph.dart';
 import 'qr/qr_launchpad.dart';
 import 'qr/qr_launchpad_code.dart';
 import 'qr/qr_launchpad_panel.dart';
@@ -52,6 +54,7 @@ import 'qr/qr_wallet_controller.dart';
 import 'qr/qr_pending_change.dart';
 import 'qr/qr_suite.dart';
 import 'qr/qr_history.dart';
+import 'qr/qr_continuity_rows.dart';
 import 'qr/qr_incoming_waiting.dart';
 import 'qr_private_codes_section.dart';
 import 'shear_ctf.dart';
@@ -70,6 +73,8 @@ import 'shear_export.dart';
 import 'shear_view_key.dart';
 import 'shear_view_key_ui.dart';
 import 'shear_qr.dart';
+import 'receive_qr_animated.dart';
+import 'receive_qr_scan.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:file_picker/file_picker.dart';
@@ -3261,6 +3266,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
       automaticallyImplyLeading: false,
       toolbarHeight: 64,
       titleSpacing: 12,
+      // C-1277: the last item of the bar (the FULL NODE badge, or the height) keeps the card
+      // padding from the window's right edge; it never sits on the edge.
+      actionsPadding: const EdgeInsets.only(right: 16),
       title: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
@@ -3296,6 +3304,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
                   child: SheText(
                     closureChipLabel(sidecar.committed),
                     key: Key(closureChipKey(sidecar.committed)),
+                    maxLines: 1,
+                    softWrap: false,
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -3445,15 +3455,11 @@ class ShearWalletAppState extends State<ShearWalletApp>
             ? const SizedBox(width: double.infinity)
             : Padding(
                 padding: const EdgeInsets.only(top: 8),
+                // C-1273: the pay code as a loop of small QR codes a phone camera reads off a screen.
                 child: Center(
-                  child: SizedBox(
-                    width: 260,
-                    height: 260,
-                    child: QrImageView.withQr(
-                      qr: qrPayCodeQr(shown),
-                      backgroundColor: Colors.white,
-                      key: const Key('qr-pay-code-qr'),
-                    ),
+                  child: ReceiveQrAnimated(
+                    key: const Key('qr-pay-code-qr'),
+                    code: shown,
                   ),
                 ),
               ),
@@ -3815,7 +3821,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       } else {
         raw = await Navigator.of(context).push<String>(
           MaterialPageRoute(
-            builder: (_) => ScanReceiveQrPage(pickImage: widget.pickQrImage),
+            builder: (_) => ReceiveQrScanPage(pickImage: widget.pickQrImage),
           ),
         );
       }
@@ -4700,6 +4706,18 @@ class ShearWalletAppState extends State<ShearWalletApp>
         ),
       ),
       const SizedBox(height: 8),
+      // C-1277: on the new chain every row is the open wallet's own live figure, or it is
+      // left out (qr_continuity_rows.dart): the old chain's book never reads a block of it.
+      if (widget.newChain)
+        Table(
+          columnWidths: const {0: FlexColumnWidth(1.3), 1: FlexColumnWidth(1)},
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: [
+            for (final r in qrContinuityRowsOf(_qr?.controller))
+              _continuumStatRow(context, r.label, r.value!, key: Key(r.key)),
+          ],
+        )
+      else
       Table(
         columnWidths: const {0: FlexColumnWidth(1.3), 1: FlexColumnWidth(1)},
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
@@ -4752,7 +4770,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
             ),
           _continuumStatRow(
             context,
-            'VAULT',
+            'Reserve',
             '${formatSheFromNanos(_continuumVaultNanos)} SHE',
             key: const Key('continuum-vault'),
           ),
@@ -5094,7 +5112,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
   Future<String?> _qrScanPayCode(BuildContext context) async {
     try {
       if (widget.scanQr != null) return await widget.scanQr!();
-      return await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ScanReceiveQrPage(pickImage: widget.pickQrImage)));
+      return await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ReceiveQrScanPage(pickImage: widget.pickQrImage)));
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: SheText('The QR code could not be read.')));
@@ -6938,6 +6956,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
   List<Widget> _v13ReservePane(BuildContext context) {
     final w = _qr;
     return [
+      // The ballot as it stands, read from the chain (order C-1270).
+      QrReserveTally(key: const Key('qr-reserve-tally'), controller: w?.controller),
+      const SizedBox(height: 12),
       _panel(context, [
         const SheText('The Reserve', style: TextStyle(fontWeight: FontWeight.w700)),
         const SheText('How it works', key: Key('reserve-how'), style: TextStyle(fontWeight: FontWeight.w600)),
@@ -6947,6 +6968,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
         SheText(qrVoteCopy(w?.network.name ?? _qrProbe.name)),
         const SizedBox(height: 12),
         QrVortexPanel(key: const Key('qr-vortex-panel'), controller: w?.controller, book: w?.network.book ?? Uint8List(48), prove: widget.qrProve ?? qrProve),
+        const SizedBox(height: 20),
+        QrReserveStatsCard(key: const Key('qr-reserve-stats-card'), controller: w?.controller),
       ]),
     ];
   }

@@ -607,6 +607,39 @@ void main() {
     expect(ledger.locks.ballotView.live, 5);
   }, skip: skip);
 
+  testWidgets('the graph on a narrow phone: at the width the Reserve pane gives it on a 360 and a 320 screen, in light and dark, no frame throws in any state', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    final states = <String, (QrBallotView?, bool)>{
+      'no wallet': (null, false),
+      'syncing': (const QrBallotView(epoch: 3, height: 40, read: true, counts: [4, 0, 9], live: 20), false),
+      'not read from its start': (const QrBallotView(epoch: 3, height: 40, read: false, counts: null, live: null), true),
+      'at the tip, no votes': (const QrBallotView(epoch: 3, height: 40, read: true, counts: [0, 0, 0], live: 20), true),
+      'at the tip with figures': (const QrBallotView(epoch: 3, height: 40, read: true, counts: [4, 0, 9], live: 20), true),
+      'long figures': (const QrBallotView(epoch: 123456, height: 987654321, read: true, counts: [123456789, 987654321, 555555555], live: 2000000000), true),
+    };
+    for (final screen in [360.0, 320.0]) {
+      tester.view.physicalSize = Size(screen, 640);
+      for (final dark in [false, true]) {
+        for (final e in states.entries) {
+          // A fresh tree each time: a render object reports its overflow only once.
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(MaterialApp(
+            theme: dark ? ThemeData.dark() : ThemeData.light(),
+            // The Vortex tab: a list padded 16 on each side, the graph the first item of the pane.
+            home: Scaffold(body: ListView(padding: const EdgeInsets.all(16), children: [QrReserveTallyGraph(view: e.value.$1, atTip: e.value.$2)])),
+          ));
+          await tester.pump(const Duration(milliseconds: 300));
+          final where = '${e.key} at $screen px, ${dark ? 'dark' : 'light'}';
+          expect(tester.takeException(), isNull, reason: where);
+          expect(tester.getSize(find.byKey(const Key('reserve-tally-graph'))).width, screen - 32, reason: where);
+          expect(find.text('Ballot'), findsOneWidget, reason: where);
+          expect(find.text('Hash bonus ±1 rho'), findsOneWidget, reason: where);
+        }
+      }
+    }
+  });
+
   testWidgets('the graph alone: a bar an option in a fixed order, a dash where a count is not known, no figure on an empty ballot', (tester) async {
     Future<void> graph(QrBallotView? v, {bool atTip = true}) async {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: QrReserveTallyGraph(view: v, atTip: atTip)))));
