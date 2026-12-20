@@ -49,7 +49,8 @@ function chain() {
   const [coinC, coinD] = split(coinA, 3);
   // Payments to Bob from B, C and D, each with Alice's change; the levy sets the rate.
   const payTo = (input, fee, i) => honestQTx({ ledger: node.ledger, inputs: [input], fee, outputs: [{ addr: bob.address(i).addr, value: 700n }, { addr: alice.address(10 + i).addr, value: input.note.value - 700n - fee }] }).tx;
-  return { ...a, miner, low: payTo(coinB, 100n, 1), high: payTo(coinC, 300n, 2), stemmed: payTo(coinD, 200n, 3) };
+  // spare: another payment from B, for the stand-in mempools only (it and low spend one coin).
+  return { ...a, miner, low: payTo(coinB, 100n, 1), high: payTo(coinC, 300n, 2), stemmed: payTo(coinD, 200n, 3), spare: payTo(coinB, 150n, 4) };
 }
 
 // A transaction as a body carries it once its proof is dropped: what the wallet trial-decrypts.
@@ -132,7 +133,7 @@ test('getWaiting: the open mempool, best rate first, each transaction as a block
     const w = await dial(port);
     // Nothing waits yet: the end alone, at the node's tip.
     const none = await askWaiting(w);
-    assert.deepEqual([none.pages.length, none.end], [0, { t: W.waitingEnd, tip: node.height, count: 0 }]);
+    assert.deepEqual([none.pages.length, none.end], [0, { t: W.waitingEnd, tip: node.height, count: 0, gone: [] }]);
 
     // A send handed in by a wallet starts on the node's stem: it is in no answer.
     w.say({ t: W.submit, item: blockBody([stemmed], node.proofWire).items[0] });
@@ -153,19 +154,22 @@ test('getWaiting: the open mempool, best rate first, each transaction as a block
     // Each is named by the digest the node's mempool names it by, and a block will.
     assert.deepEqual(prunedTxs({ items: itemsOf(two), proofRoot: Buffer.alloc(48) }).map((tx) => itemDigest(tx, QR_REGTEST_BOOK).toString('hex')), node.mempool.byRate().map((e) => e.id));
 
-    // The same bytes to every wallet that asks: a second wallet, and the first asking again.
+    // The same bytes to every wallet that asks on a link of the same history: a second wallet
+    // on a fresh link (the first had been sent nothing before). The first asking again on its
+    // link is sent nothing again: the end alone.
     const other = await dial(port);
     const seen = await askWaiting(other);
     const again = await askWaiting(w);
     assert.deepEqual(seen.raw, two.raw);
-    assert.deepEqual(again.raw, two.raw);
+    assert.deepEqual([again.pages.length, again.end], [0, { t: W.waitingEnd, tip: node.height, count: 0, gone: [] }]);
     other.close();
 
-    // A block holds both: they are gone from the next answer.
+    // A block holds both: the next answer names them gone, and lists nothing.
+    const ids = node.mempool.byRate().map((e) => Buffer.from(e.id, 'hex'));
     const mined = made.miner.mineHeld({ limit: node.ledger.blockBytesLimit() });
     assert.equal(mined.txs.length, 2, 'control: the block holds the two open ones');
     const after = await askWaiting(w);
-    assert.deepEqual(after.end, { t: W.waitingEnd, tip: node.height, count: 0 });
+    assert.deepEqual(after.end, { t: W.waitingEnd, tip: node.height, count: 0, gone: ids });
     w.close();
   });
 });
@@ -216,7 +220,7 @@ test('the answer is bounded: what one fresh block can hold (its bytes, MAX_NEXT_
   assert.ok(WALLET_WAITING.pageBytes < LINK.maxFrame);
   // By bytes: two of five that each take a third of a fresh block and one byte more.
   const third = Math.floor(MAX_FRESH_BLOCK_BYTES / 3) + 1;
-  assert.deepEqual(answerOf(fullNode(low, 5, third)).end, { t: W.waitingEnd, tip: 7, count: 2 });
+  assert.deepEqual(answerOf(fullNode(low, 5, third)).end, { t: W.waitingEnd, tip: 7, count: 2, gone: [] });
   // By count: no more than a block's list names, the pages each within a frame.
   const many = answerOf(fullNode(low, MAX_NEXT_ITEMS + 3, 1));
   assert.equal(many.count, MAX_NEXT_ITEMS);
@@ -228,4 +232,102 @@ test('the answer is bounded: what one fresh block can hold (its bytes, MAX_NEXT_
   assert.deepEqual([small.count, small.end.count, small.pages], [2, 2, 2], 'two by bytes, one to a page');
   const byCount = answerOf(fullNode(low, 10, 1), { items: 4, bytes: 1000, pageBytes: 30_000 });
   assert.deepEqual([byCount.count, byCount.pages], [4, 2]);
+});
+
+// A stand-in node whose mempool holds `entries` ({ tx, bytes }), best rate first, each named by
+// its own digest as the mempool names it.
+function standIn(entries, height = 7) {
+  const list = entries.map((e) => ({ ...e, id: itemDigest(e.tx, QR_REGTEST_BOOK).toString('hex') }));
+  return { height, proofWire: (p) => p, mempool: { byRate: () => list } };
+}
+
+// Every frame of one answer, decoded: { items, end }. `sent`: the link's record of what it was
+// sent (a fresh link when not given).
+function decoded(node, limits, sent) {
+  const frames = [...walletAnswer(node, { t: W.getWaiting }, limits, sent)].map((f) => wireDecode(f));
+  const end = frames.pop();
+  return { items: frames.flatMap((p) => p.items), end, frames: frames.length + 1 };
+}
+
+test('an entry past the bytes is passed over, as a block\'s builder passes it over: a smaller one after it is listed', () => {
+  const made = chain();
+  const { node, low, high, stemmed } = made;
+  // Best rate first: 40 bytes, then 30, then 10, in a block of 60. The 30 does not fit after
+  // the 40 and is passed over; the 10 after it fits and is listed.
+  const stand = standIn([{ tx: high, bytes: 40 }, { tx: low, bytes: 30 }, { tx: stemmed, bytes: 10 }]);
+  const got = decoded(stand, { items: 10, bytes: 60, pageBytes: 1 << 20 });
+  assert.equal(got.end.count, 2);
+  assert.deepEqual(got.items, [waitingForm(node, high), waitingForm(node, stemmed)], 'the first and the third');
+  // The same at the real bounds: two of a third of a block and one byte more, then two small.
+  const third = Math.floor(MAX_FRESH_BLOCK_BYTES / 3) + 1;
+  const big = decoded(standIn([{ tx: high, bytes: third }, { tx: low, bytes: third }, { tx: stemmed, bytes: third }, { tx: made.spare, bytes: 1 }]));
+  assert.equal(big.end.count, 3, 'the third big one is passed over, the small one after it is listed');
+  assert.deepEqual(big.items, [waitingForm(node, high), waitingForm(node, low), waitingForm(node, made.spare)]);
+});
+
+test('on one link the node sends each transaction once: then only what is new, and the digests of what it sent that is gone; nothing changed is one short frame; a fresh link gets everything', () => {
+  const { node, low, high, stemmed } = chain();
+  const id = (tx) => itemDigest(tx, QR_REGTEST_BOOK);
+  const limits = { items: 10, bytes: 1 << 30, pageBytes: 1 << 20 };
+  const a = new Set();
+  const b = new Set();
+  let pool = [{ tx: high, bytes: 10 }, { tx: low, bytes: 10 }];
+  const ask = (sent) => [...walletAnswer(standIn(pool), { t: W.getWaiting }, limits, sent)];
+  const first = ask(a);
+  assert.deepEqual(ask(b), first, 'two fresh links: the same bytes');
+  assert.deepEqual(decoded(standIn(pool), limits).end, { t: W.waitingEnd, tip: 7, count: 2, gone: [] });
+  // Nothing changed: the end alone, short, naming nothing.
+  const same = ask(a);
+  assert.equal(same.length, 1);
+  assert.deepEqual(wireDecode(same[0]), { t: W.waitingEnd, tip: 7, count: 0, gone: [] });
+  assert.ok(same[0].length < 64, `${same[0].length} bytes`);
+  // A new one comes alone.
+  pool = [{ tx: high, bytes: 10 }, { tx: stemmed, bytes: 10 }, { tx: low, bytes: 10 }];
+  const more = ask(a);
+  assert.deepEqual(more.slice(0, -1).flatMap((f) => wireDecode(f).items), [waitingForm(node, stemmed)]);
+  assert.deepEqual(wireDecode(more.at(-1)), { t: W.waitingEnd, tip: 7, count: 1, gone: [] });
+  assert.deepEqual(ask(b), more, 'the other link, with the same history: the same bytes');
+  // Mined or dropped: named gone, in the order it was sent, and sent no more.
+  pool = [{ tx: stemmed, bytes: 10 }];
+  const after = ask(a);
+  assert.deepEqual(after.map((f) => wireDecode(f)), [{ t: W.waitingEnd, tip: 7, count: 0, gone: [id(high), id(low)] }]);
+  assert.deepEqual([...a], [id(stemmed).toString('hex')], 'the link keeps only what is still listed');
+  assert.equal(ask(a).length, 1);
+  // A fresh link: everything listed, nothing gone.
+  assert.deepEqual(decoded(standIn(pool), limits, new Set()).items, [waitingForm(node, stemmed)]);
+  // What a link keeps is bounded as the answer is.
+  const many = new Set();
+  decoded(fullNodeOf([high, low, stemmed], 30), { items: 4, bytes: 1 << 30, pageBytes: 1 << 20 }, many);
+  assert.equal(many.size, 4);
+});
+
+// A stand-in node of `n` entries with ids of their own (the same few transactions over again).
+function fullNodeOf(txs, n) {
+  const entries = Array.from({ length: n }, (_, i) => ({ tx: txs[i % txs.length], bytes: 1, id: i.toString(16).padStart(96, '0') }));
+  return { height: 7, proofWire: (p) => p, mempool: { byRate: () => entries } };
+}
+
+test('getWaiting over the link: the second ask on a link with nothing changed is one short frame; a block names what it holds gone; a fresh link gets all of it', async () => {
+  const made = chain();
+  const { node, low, high } = made;
+  await serving(made, async ({ port }) => {
+    assert.deepEqual(node.submitTx(low), { ok: true });
+    assert.deepEqual(node.submitTx(high), { ok: true });
+    const w = await dial(port);
+    const first = await askWaiting(w);
+    assert.deepEqual(itemsOf(first), [waitingForm(node, high), waitingForm(node, low)]);
+    const again = await askWaiting(w);
+    assert.equal(again.raw.length, 1, 'one frame');
+    assert.deepEqual(again.end, { t: W.waitingEnd, tip: node.height, count: 0, gone: [] });
+    assert.ok(again.raw[0].length < 64, `${again.raw[0].length} bytes`);
+    const ids = node.mempool.byRate().map((e) => Buffer.from(e.id, 'hex'));
+    const mined = made.miner.mineHeld({ limit: node.ledger.blockBytesLimit() });
+    assert.equal(mined.txs.length, 2);
+    const after = await askWaiting(w);
+    assert.deepEqual(after.end, { t: W.waitingEnd, tip: node.height, count: 0, gone: ids });
+    const fresh = await dial(port);
+    assert.deepEqual((await askWaiting(fresh)).end, { t: W.waitingEnd, tip: node.height, count: 0, gone: [] });
+    fresh.close();
+    w.close();
+  });
 });

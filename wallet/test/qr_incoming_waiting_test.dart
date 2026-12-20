@@ -124,9 +124,9 @@ class _Pool {
 }
 
 /// The stand-in node one wallet follows: the chain, the hand-ins it took, and what the open
-/// mempool holds, answered to getWaiting in the node's wire form (pages, then the end), read by
-/// the real reader. Each wallet has its own, so each counts only its own wallet's asks.
-class _Node implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
+/// mempool holds. Each wallet has its own, so each counts only its own wallet's asks. A wallet
+/// dials it ([dial]) for each link it opens.
+class _Node {
   _Node(this.chain, this.pool);
   final _Chain chain;
   final _Pool pool;
@@ -139,41 +139,82 @@ class _Node implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
   int pageItems = 2;
   int asked = 0;
 
+  /// The links the wallet opened, oldest first.
+  final List<_Link> links = [];
+
+  /// The frames the last getWaiting was answered with, as sent.
+  List<Uint8List> lastFrames = const [];
+
+  /// The next getWaiting is answered with a lie (a frame no reader takes).
+  bool lieOnce = false;
+
   int get tip => chain.height;
+
+  _Link dial() {
+    final l = _Link(this);
+    links.add(l);
+    return l;
+  }
+
+  /// The frames the node sends for one getWaiting on a link that was sent `sent` (the digests, in
+  /// the order sent), as sentinel/src/wallet_service.js waitingFrames makes them: pages of what
+  /// that link was not sent yet, then the end with their count and the digests of what it was
+  /// sent that is listed no more. `sent` is brought up to date.
+  List<Uint8List> framesFor(Set<String> sent) {
+    final listed = [for (final it in open) (id: qrHexOf(qrItemDigest(it, _book)), item: it)];
+    final now = {for (final e in listed) e.id};
+    final gone = [for (final id in sent) if (!now.contains(id)) id];
+    sent.removeAll(gone);
+    final fresh = [for (final e in listed) if (!sent.contains(e.id)) e];
+    sent.addAll([for (final e in fresh) e.id]);
+    return [
+      for (var i = 0; i < fresh.length; i += pageItems)
+        qrWireEncode({'t': QrWaitingMsg.waiting, 'tip': tip, 'items': [for (final e in fresh.skip(i).take(pageItems)) _waitingForm(e.item)]}),
+      qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': tip, 'count': fresh.length, 'gone': [for (final id in gone) qrHexBytes(id, 48)]}),
+    ];
+  }
+}
+
+/// One link to a [_Node]: the chain read as the node serves it, and getWaiting answered in the
+/// node's wire form for this link, read by the real reader.
+class _Link implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
+  _Link(this.node);
+  final _Node node;
+  final Set<String> sent = <String>{};
+  String? closedWith;
+
+  int get tip => node.tip;
   int _end(int from) => from + qrWalletRange - 1 < tip ? from + qrWalletRange - 1 : tip;
 
   @override
-  Future<QrWalletStatus> hello() async => QrWalletStatus(tip, qrWalletRange, chain.genesis.timeMs);
+  Future<QrWalletStatus> hello() async => QrWalletStatus(tip, qrWalletRange, node.chain.genesis.timeMs);
   @override
-  Future<List<Uint8List>> headers(int from) async => [for (var h = from; h <= _end(from); h++) chain.blocks[h - 1].header];
+  Future<List<Uint8List>> headers(int from) async => [for (var h = from; h <= _end(from); h++) node.chain.blocks[h - 1].header];
   @override
-  Future<List<QrWalletBlock>> scan(int from) async => [for (var h = from; h <= _end(from); h++) QrWalletBlock(h, chain.blocks[h - 1].served, null)];
+  Future<List<QrWalletBlock>> scan(int from) async => [for (var h = from; h <= _end(from); h++) QrWalletBlock(h, node.chain.blocks[h - 1].served, null)];
   @override
   Future<QrSubmitAnswer> submit(Map<String, Object?> item) async {
-    handed.add(item);
+    node.handed.add(item);
     return const QrSubmitAnswer(true, null);
   }
 
-  /// The frames the node sends for one getWaiting.
-  List<Uint8List> frames() => [
-        for (var i = 0; i < open.length; i += pageItems)
-          qrWireEncode({'t': QrWaitingMsg.waiting, 'tip': tip, 'items': [for (final it in open.skip(i).take(pageItems)) _waitingForm(it)]}),
-        qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': tip, 'count': open.length}),
-      ];
-
   @override
   Future<QrWaitingAnswer> waiting() async {
-    asked += 1;
+    if (closedWith != null) throw QrError('qr_wallet_closed');
+    node.asked += 1;
+    final frames = node.lieOnce ? [Uint8List.fromList([0xff])] : node.framesFor(sent);
+    node.lieOnce = false;
+    node.lastFrames = frames;
     final reader = QrWaitingReader();
     QrWaitingAnswer? got;
-    for (final f in frames()) {
+    for (final f in frames) {
       got = reader.take(f);
     }
     return got!;
   }
 
   @override
-  void close([String reason = 'done']) {}
+  void close([String reason = 'done']) => closedWith ??= reason;
 }
 
 /// A node reached some other way, as a source of what waits.
@@ -222,7 +263,7 @@ QrWalletSync _freshSync(QrWalletKeys keys) =>
 QrWalletController _controller(QrWalletSync sync, _Node node, {Future<void> Function(Map<String, Object?> state)? save}) => QrWalletController(
       sync: sync,
       nodes: () => [const QrNodeAddress('own', 30604, ownMachine: true)],
-      connect: (_) async => node,
+      connect: (_) async => node.dial(),
       save: save ?? (_) async {},
     );
 
@@ -519,6 +560,73 @@ void main() {
     }
   }, skip: skip);
 
+  // PROT P2-1, CA P2-2, FUX P2-1: a round costs what changed, not the whole list again.
+  test('(g) the next round with nothing changed reads no page: one short end, nothing opened again, the line as it was', () async {
+    final w = await world(0x3d);
+    final amount = BigInt.from(4) * _she;
+    await w.sender.send(to: qrMainPayCode(w.myKeys, addressIndex: 0), amount: amount, fee: _levy, book: _book, prove: _prove);
+    w.pool.open = [w.node.handed.single];
+    await w.me.round();
+    expect(lineOf(w.me), 'Incoming: ${sheText(amount)} SHE · waiting for block');
+    expect(w.myNode.lastFrames.length, 2, reason: 'control: one page and the end');
+    for (var round = 0; round < 3; round++) {
+      await w.me.round();
+      expect(w.myNode.lastFrames.length, 1, reason: 'the end alone');
+      final end = qrWireDecode(w.myNode.lastFrames.single) as Map<String, Object?>;
+      expect([end['t'], end['count'], end['gone']], [QrWaitingMsg.waitingEnd, 0, <Object?>[]]);
+      expect(w.myNode.lastFrames.single.length, lessThan(64), reason: 'one short frame');
+      expect(lineOf(w.me), 'Incoming: ${sheText(amount)} SHE · waiting for block', reason: 'what the link was sent before still shows');
+      expect(w.me.incoming.opened, 1);
+    }
+    expect(w.myNode.asked, 5, reason: 'one ask a round');
+    w.sender.dispose();
+    w.me.dispose();
+  }, skip: skip);
+
+  test('(h) a new one comes alone; one a block holds is named gone and its line goes; a link dialled again starts from nothing and is sent all of it', () async {
+    final w = await world(0x3f);
+    final one = BigInt.from(1) * _she, two = BigInt.from(2) * _she;
+    final a = await w.sender.send(to: qrMainPayCode(w.myKeys, addressIndex: 0), amount: one, fee: _levy, book: _book, prove: _prove);
+    final b = await w.sender.send(to: qrMainPayCode(w.myKeys, addressIndex: 1), amount: two, fee: _levy, book: _book, prove: _prove);
+    final ia = w.node.handed[0], ib = w.node.handed[1];
+    List<Object?> pageItems() => [
+          for (final f in w.myNode.lastFrames)
+            if ((qrWireDecode(f) as Map)['t'] == QrWaitingMsg.waiting) ...((qrWireDecode(f) as Map)['items'] as List),
+        ];
+    Map<String, Object?> endOf() => qrWireDecode(w.myNode.lastFrames.last) as Map<String, Object?>;
+    w.pool.open = [ia];
+    await w.me.round();
+    expect(lineOf(w.me), 'Incoming: ${sheText(one)} SHE · waiting for block');
+    w.pool.open = [ia, ib];
+    await w.me.round();
+    expect(pageItems().length, 1, reason: 'the new one alone');
+    expect(qrHexOf(qrItemDigest(pageItems().single, _book)), qrHexOf(b.digest));
+    expect(lineOf(w.me), 'Incoming: ${sheText(one + two)} SHE · 2 transactions waiting for block');
+    expect(w.me.incoming.opened, 2);
+    // A block holds the first.
+    w.chain.add(items: [ia]);
+    w.pool.open = [ib];
+    await w.me.round();
+    expect(pageItems(), isEmpty);
+    expect([for (final g in endOf()['gone'] as List) qrHexOf(g as Uint8List)], [qrHexOf(a.digest)]);
+    expect(lineOf(w.me), 'Incoming: ${sheText(two)} SHE · waiting for block');
+    expect(w.me.pending, one, reason: 'the chain\'s figure');
+    // The node answers wrongly once: nothing is shown, the link it asked on is closed, and the
+    // next round dials again and is sent everything still listed.
+    final links = w.myNode.links.length;
+    w.myNode.lieOnce = true;
+    await w.me.round();
+    expect(w.me.incomingWaiting, isEmpty);
+    expect(w.myNode.links.last.closedWith, isNotNull, reason: 'the link of the lie is closed');
+    await w.me.round();
+    expect(w.myNode.links.length, links + 1, reason: 'dialled again');
+    expect(pageItems().length, 1, reason: 'a fresh link is sent all of it');
+    expect(endOf()['gone'], isEmpty);
+    expect(lineOf(w.me), 'Incoming: ${sheText(two)} SHE · waiting for block');
+    w.sender.dispose();
+    w.me.dispose();
+  }, skip: skip);
+
   // Live: a real node's wallet port over the real link (sentinel/tests/wallet_waiting_node.mjs,
   // run with SHEAR_LINK_NODE): a note the chain's own builder sealed to this wallet's pay code is
   // found by this wallet's poll, the same bytes answer every wallet, and the block takes it away.
@@ -561,7 +669,24 @@ void main() {
     expect(first.answer.tip, ready['tip']);
     expect(first.answer.items.length, 1);
     final second = await ask();
-    expect(second.raw, first.raw, reason: 'the same bytes to every wallet: nothing in it is the asker\'s');
+    expect(second.raw, first.raw, reason: 'the same bytes to every wallet on a fresh link: nothing in it is the asker\'s');
+    // One link kept: asked again with nothing changed, the node sends the end alone.
+    final kept = await QrWalletLinkTransport.dial('127.0.0.1', port, book: _book);
+    final keptFrames = StreamIterator<Uint8List>(kept.frames);
+    Future<List<Map<String, Object?>>> askKept() async {
+      kept.send(qrWalletGetWaiting());
+      final out = <Map<String, Object?>>[];
+      while (await keptFrames.moveNext().timeout(const Duration(seconds: 30))) {
+        final m = qrWireDecode(keptFrames.current) as Map<String, Object?>;
+        out.add(m);
+        if (m['t'] == QrWaitingMsg.waitingEnd) break;
+      }
+      return out;
+    }
+
+    expect((await askKept()).length, 2, reason: 'control: the page, then the end');
+    final again = await askKept();
+    expect([again.length, again.single['count'], again.single['gone']], [1, 0, <Object?>[]], reason: 'nothing changed: the end alone');
     final mine = QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0), book: _book);
     final poll = QrIncomingPoll();
     final t = await poll.tick(mine, _Asks(() async => (await ask()).answer));
@@ -583,6 +708,10 @@ void main() {
     expect(mined['mined'], 1);
     final after = await ask();
     expect([after.answer.tip, after.answer.items.length], [mined['tip'], 0]);
+    final gone = await askKept();
+    expect([gone.length, gone.single['count'], [for (final g in gone.single['gone'] as List) qrHexOf(g as Uint8List)]], [1, 0, [ready['digest']]], reason: 'the link that was sent it is told it is gone');
+    kept.close('done');
+    await keptFrames.cancel();
     final t2 = await poll.tick(mine, _Asks(() async => (await ask()).answer));
     expect(t2.changed, isTrue);
     expect(poll.visible(mine), isEmpty);
@@ -590,9 +719,9 @@ void main() {
 
   group('the node\'s answer, read strictly (QrWaitingReader)', () {
     final ct = Uint8List(qrDeliveryCtBytes);
-    final item = <String, Object?>{'kind': 0, 'core': Uint8List(8), 'cts': [ct, ct]};
+    final item = <String, Object?>{'kind': 0, 'core': Uint8List(qrTxCoreLen), 'cts': [ct, ct]};
     Uint8List page(Object? items, {int tip = 5, Map<String, Object?> more = const {}}) => qrWireEncode({'t': QrWaitingMsg.waiting, 'tip': tip, 'items': items, ...more});
-    Uint8List end(int count, {int tip = 5}) => qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': tip, 'count': count});
+    Uint8List end(int count, {int tip = 5, List<Uint8List> gone = const []}) => qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': tip, 'count': count, 'gone': gone});
     String read(List<Uint8List> frames) {
       final r = QrWaitingReader();
       try {
@@ -606,10 +735,12 @@ void main() {
       }
     }
 
-    test('pages of one tip, then the end with the count; nothing waiting is the end alone', () {
+    test('pages of one tip, then the end with the count and what is gone; nothing new is the end alone', () {
       expect(read([page([item]), page([item, item]), end(3)]), 'ok 5 3');
       expect(read([end(0, tip: 9)]), 'ok 9 0');
       expect(read([page([item])]), 'open');
+      expect(read([page([item]), end(1, gone: [Uint8List(48)..[0] = 1, Uint8List(48)..[0] = 2])]), 'ok 5 1');
+      expect(qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': 5, 'count': 0, 'gone': <Object?>[]}).length, lessThan(64), reason: 'nothing changed: one short frame');
     });
 
     test('anything else is the node lying: a proof, another key, another tip, an empty page, a count that is not what came, a ciphertext cut short, a frame past the end', () {
@@ -625,11 +756,69 @@ void main() {
         [page([{...item, 'kind': Uint8List(1)}]), end(1)],
         [page([{...item, 'kind': 256}]), end(1)],
         [end(0), end(0)],
+        // The end names what it sent before that is gone: whole digests, each once, no more than
+        // an answer lists; an end of no such list is no end.
+        [qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': 5, 'count': 0})],
+        [end(0, gone: [Uint8List(47)])],
+        [end(0, gone: [Uint8List(48), Uint8List(48)])],
+        [qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': 5, 'count': 0, 'gone': Uint8List(48)})],
+        [end(0, gone: [for (var i = 0; i <= qrWaitingMaxItems; i++) Uint8List(48)..buffer.asByteData().setUint32(0, i)])],
         [qrWireEncode({'t': QrWalletMsg.scanEnd, 'from': 1, 'count': 0})],
         [Uint8List.fromList([0xff, 0, 1])],
       ]) {
         expect(read(bad), 'qr_wallet_answer');
       }
+    });
+
+    // Every item is a transaction the chain could hold: its core exactly the core of its kind, as
+    // many whole ciphertexts as that kind carries (a batch: 2 to 8 spends, two each, at most 16).
+    test('an item the chain could not hold is the node lying: a core not its kind\'s, more ciphertexts than its kind carries, a batch past 8 spends, a kind the chain has not', () {
+      Map<String, Object?> it(int kind, int core, int cts) => {'kind': kind, 'core': Uint8List(core), 'cts': List<Uint8List>.filled(cts, ct)};
+      for (final good in [it(0, qrTxCoreLen, 2), it(1, qrLockCoreLen, 2), it(2, 2 * qrTxCoreLen, 4), it(2, 8 * qrTxCoreLen, 16), it(3, qrClaimCoreLen, 1), it(4, qrReserveCoreLen, 1)]) {
+        expect(read([page([good]), end(1)]), 'ok 5 1', reason: 'control: kind ${good['kind']}');
+      }
+      for (final bad in [
+        it(0, qrTxCoreLen + 1, 2),
+        it(0, 1 << 20, 2),
+        it(0, qrTxCoreLen, 1),
+        it(0, qrTxCoreLen, 3),
+        it(1, qrTxCoreLen, 2),
+        it(1, qrLockCoreLen, 1),
+        it(2, qrTxCoreLen, 2),
+        it(2, 8 * qrTxCoreLen, 17),
+        it(2, 9 * qrTxCoreLen, 18),
+        it(2, 8 * qrTxCoreLen + 1, 16),
+        it(3, qrClaimCoreLen - 1, 1),
+        it(3, qrClaimCoreLen, 2),
+        it(4, qrClaimCoreLen, 1),
+        it(4, qrReserveCoreLen, 64),
+        it(5, qrTxCoreLen, 2),
+      ]) {
+        expect(read([page([bad]), end(1)]), 'qr_wallet_answer', reason: 'kind ${bad['kind']} core ${(bad['core'] as Uint8List).length} cts ${(bad['cts'] as List).length}');
+      }
+    });
+
+    // An honest node lists transactions whose block bytes (core, ciphertexts and proof) sum to at
+    // most a fresh block's (MAX_FRESH_BLOCK_BYTES, 48 MiB): their cores and ciphertexts alone are
+    // no more than that.
+    test('an answer past a fresh block\'s bytes is the node lying, refused before it is kept; one at the bound is read', () {
+      final claim = <String, Object?>{'kind': qrKindClaim, 'core': Uint8List(qrClaimCoreLen), 'cts': [ct]};
+      const each = qrClaimCoreLen + qrDeliveryCtBytes;
+      final most = (48 * 1024 * 1024) ~/ each;
+      expect(most, 8080, reason: 'claims of 6,229 bytes in 48 MiB');
+      List<Uint8List> pages(int n) => [
+            for (var i = 0; i < n; i += 1000) page(List.filled(n - i < 1000 ? n - i : 1000, claim)),
+            end(n),
+          ];
+      expect(read(pages(most)), 'ok 5 $most');
+      expect(read(pages(most + 1)), 'qr_wallet_answer');
+      // The lane's case: full batches, 64 ciphertexts were never a transaction's.
+      final batch = <String, Object?>{'kind': qrKindBatch, 'core': Uint8List(8 * qrTxCoreLen), 'cts': List<Uint8List>.filled(16, ct)};
+      expect(read([for (var i = 0; i < 7; i++) page(List.filled(100, batch)), end(700)]), 'qr_wallet_answer', reason: '700 batches of 79,984 bytes are past 48 MiB');
+      // Refused at the page that goes past the bound, before any later page is read.
+      final r = QrWaitingReader();
+      expect(r.take(page(List.filled(most, claim))), isNull);
+      expect(() => r.take(page([claim])), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_wallet_answer')));
     });
 
     test('the request names nothing; the kinds and bounds are the node\'s (sentinel/src/wallet_service.js)', () {
@@ -638,6 +827,10 @@ void main() {
       expect(src.contains('getWaiting: 10, waiting: 11, waitingEnd: 12'), isTrue);
       expect(src.contains('WALLET_WAITING = Object.freeze({ items: MAX_NEXT_ITEMS, bytes: MAX_FRESH_BLOCK_BYTES'), isTrue);
       expect(qrWaitingMaxItems, 10328, reason: 'block.js MAX_NEXT_ITEMS');
+      expect(File('../crypto/qr/params.js').readAsStringSync().contains('MAX_FRESH_BLOCK_BYTES = 48 * 1024 * 1024'), isTrue);
+      final batch = File('../crypto/qr/batch.js').readAsStringSync();
+      expect(batch.contains('export const QBATCH_MIN = 2;') && batch.contains('export const QBATCH_MAX = 8;'), isTrue, reason: 'a batch is 2 to 8 spends');
+      expect(src.contains('waitingEnd, tip, count, gone'), isTrue, reason: 'the end names what is gone');
       for (final f in ['lib/qr/qr_incoming_poll.dart', 'lib/qr/qr_incoming_waiting.dart']) {
         final text = File(f).readAsStringSync();
         // Spelled in parts, so that this file does not hold the words either.

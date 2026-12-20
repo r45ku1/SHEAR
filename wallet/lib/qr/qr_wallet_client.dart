@@ -11,8 +11,16 @@
 //                            range in order, then scanEnd { from, count }
 //   submit { item }       -> submitted { ok: true } or { ok: false, reason }: a transaction's wire
 //                            item handed to the node, which checks it and sends it on
-//   getWaiting {}         -> waiting { tip, items } for each page, then waitingEnd { tip, count }:
-//                            what the node's open mempool holds (qr_incoming_poll.dart, C-1275)
+//   getWaiting {}         -> waiting { tip, items } for each page, then waitingEnd { tip, count,
+//                            gone }: what the node's open mempool holds that the link was not sent
+//                            yet, and what it was sent that is gone (qr_incoming_poll.dart, C-1275)
+//
+// Every ask has a time bound (WH P2-1, PROT P3-2): each frame of an answer must come within
+// [qrWalletIdleTimeout] of the ask or of the frame before it. Past it the ask ends with
+// qr_wallet_timeout and the link is closed, so a node that stops in the middle of an answer, or
+// never answers, does not hold the wallet behind the tip, and its late answer is never read as
+// the answer to the next request. A slow node whose frames each come within the bound is read to
+// the end, however long the whole answer takes.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -37,6 +45,11 @@ abstract final class QrWalletMsg {
 
 /// The blocks of one range.
 const int qrWalletRange = 16;
+
+/// The most a session waits for the next frame of an answer. A frame is at most a block's
+/// scan-only body: a few MB for a full block (its proofs are dropped), read well within this on a
+/// slow mobile link.
+const Duration qrWalletIdleTimeout = Duration(seconds: 60);
 
 /// The first block of the range that holds `height`.
 int qrWalletRangeStart(int height) {
@@ -187,19 +200,30 @@ abstract interface class QrWalletSubmitter {
 }
 
 class QrWalletSession implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
-  QrWalletSession(this._t) {
+  QrWalletSession(this._t, {this.idle = qrWalletIdleTimeout}) {
     _sub = _t.frames.listen(_frame, onDone: _ended, onError: (_) => _ended());
   }
 
   final QrWalletTransport _t;
+
+  /// The most the session waits for each frame of an answer ([qrWalletIdleTimeout]).
+  final Duration idle;
   late final StreamSubscription<Uint8List> _sub;
   void Function(Uint8List frame)? _take;
   Completer<Object?>? _waiting;
   bool _closed = false;
+  Timer? _idle;
+
+  // The bound for the next frame of the answer asked for, from now.
+  void _arm() {
+    _idle?.cancel();
+    _idle = Timer(idle, () => _fail('qr_wallet_timeout'));
+  }
 
   void _frame(Uint8List f) {
     final take = _take;
     if (take == null) return _fail('qr_wallet_answer');
+    _arm();
     try {
       take(f);
     } on QrError catch (e) {
@@ -218,6 +242,8 @@ class QrWalletSession implements QrWalletSource, QrWalletSubmitter, QrWaitingSou
   }
 
   void _finish({Object? value, QrError? error}) {
+    _idle?.cancel();
+    _idle = null;
     final w = _waiting;
     _waiting = null;
     _take = null;
@@ -232,6 +258,7 @@ class QrWalletSession implements QrWalletSource, QrWalletSubmitter, QrWaitingSou
     _waiting = w;
     _take = (f) => read(f, (v) => _finish(value: v));
     _t.send(request);
+    _arm();
     return w.future.then((v) => v as T);
   }
 
@@ -247,7 +274,8 @@ class QrWalletSession implements QrWalletSource, QrWalletSubmitter, QrWaitingSou
   @override
   Future<QrSubmitAnswer> submit(Map<String, Object?> item) => _ask<QrSubmitAnswer>(qrWalletSubmit(item), (f, done) => done(qrReadSubmitted(f)));
 
-  /// What the node's open mempool holds (getWaiting), once the node has said the list ended.
+  /// What the node's open mempool holds that this link was not sent yet, and what it was sent
+  /// that is gone (getWaiting), once the node has said the list ended.
   @override
   Future<QrWaitingAnswer> waiting() {
     final read = QrWaitingReader();

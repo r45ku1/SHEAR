@@ -16,7 +16,8 @@
 //                                (scan { height, reason } for one it cannot serve, the reason
 //                                as bytes), then scanEnd { from, count }
 //   getWaiting {}             -> waiting { tip, items } for each page, then waitingEnd { tip,
-//                                count }: what the open mempool holds (C-1275, below)
+//                                count, gone }: what the open mempool holds that this link was
+//                                not sent yet, and what it was sent that is gone (C-1275, below)
 // A request is answered in full before the next; two may wait. A connection that sends bytes
 // that are not a request, an unknown or malformed request, an unaligned range, or a third waiting
 // request is hung up on. Nothing is held against it: it can dial again at once. A scan range is
@@ -42,6 +43,14 @@ export const WALLET_MSG = Object.freeze({ hello: 1, status: 2, getHeaders: 3, he
 // (waiting { tip, items }, each within `pageBytes`, well inside a frame of the link), sent as
 // the wallet reads them, then waitingEnd { tip, count }; `tip` is the node's height when it
 // was asked. Nothing is drawn from the node's own wallet or from who asks.
+// On one link each transaction is sent once (PROT P2-1): the connection keeps the digests it was
+// sent, in the order sent, and no more of them than an answer lists (what is still listed, and
+// nothing else). An answer lists only what is listed now and the link was not sent yet, and its
+// end names, in `gone` (the digests, in the order they were sent), what the link was sent that
+// is listed no more (mined, dropped, or passed over now). A link on which nothing changed is sent
+// the end alone: { tip, count: 0, gone: [] }, one short frame. The request still names nothing,
+// and what a link is sent is drawn from the mempool and that link's own asks alone: two links of
+// the same asks at the same moments are sent the same bytes, and a fresh link is sent all of it.
 export const WALLET_WAITING = Object.freeze({ items: MAX_NEXT_ITEMS, bytes: MAX_FRESH_BLOCK_BYTES, pageBytes: 4 * 1024 * 1024 });
 // The bytes an item adds to a page past its core and ciphertexts (keys, lengths, tags).
 const ITEM_WIRE_MORE = 64;
@@ -158,14 +167,20 @@ function waitingEntries(node, limits) {
   return out;
 }
 
-// The pages of a getWaiting answer, each made as the wallet reads it, then the end.
-function* waitingFrames(node, limits) {
+// The pages of a getWaiting answer, each made as the wallet reads it, then the end. `sent`: the
+// digests (hex) the link was sent before, in the order sent; brought up to date as the answer is
+// made (an entry is in it once its page is made).
+function* waitingFrames(node, limits, sent) {
   const tip = node.height;
   const entries = waitingEntries(node, limits);
+  const listed = new Set(entries.map((e) => e.id));
+  const gone = [...sent].filter((id) => !listed.has(id));
+  for (const id of gone) sent.delete(id);
   let page = [];
   let size = 0;
   let count = 0;
   for (const e of entries) {
+    if (sent.has(e.id)) continue;
     let item;
     try {
       const { kind, core, cts } = blockBody([e.tx], () => NO_PROOF).items[0];
@@ -180,19 +195,21 @@ function* waitingFrames(node, limits) {
       size = 0;
     }
     page.push(item);
+    sent.add(e.id);
     size += n;
     count += 1;
   }
   if (page.length > 0) yield wireEncode({ t: W.waiting, tip, items: page });
-  yield wireEncode({ t: W.waitingEnd, tip, count });
+  yield wireEncode({ t: W.waitingEnd, tip, count, gone: gone.map((id) => Buffer.from(id, 'hex')) });
 }
 
 // The frames that answer a request (as walletRequest gives it), in order: one for hello and
 // getHeaders, one for each block of a scan range and then its end, the pages of what waits and
-// then its end. Made as they are read. waiting: the bounds of a getWaiting answer.
-export function* walletAnswer(node, msg, waiting = WALLET_WAITING) {
+// then its end. Made as they are read. waiting: the bounds of a getWaiting answer; sent: what
+// the link asking was sent of what waits (a fresh link's when not given).
+export function* walletAnswer(node, msg, waiting = WALLET_WAITING, sent = new Set()) {
   if (msg.t === W.getWaiting) {
-    yield* waitingFrames(node, waiting);
+    yield* waitingFrames(node, waiting, sent);
     return;
   }
   const height = node.height;
@@ -265,6 +282,8 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
     }
     const conn = {
       socket, link: null, queue: [], busy: false, closed: false,
+      // What waits that this link was sent (waitingFrames): digests, at most an answer's items.
+      sent: new Set(),
       may: allowance(WALLET_SUBMIT.burst, () => WALLET_SUBMIT.everyMs, now),
       own: allowance(WALLET_SUBMIT.burst, shareEveryMs, now, 0),
     };
@@ -283,7 +302,7 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
       }
       // A scan range, or what waits: one frame for each block or page, made only when the link
       // has room for it.
-      if (!conn.link.stream(walletAnswer(node, msg), () => done())) hangUp();
+      if (!conn.link.stream(walletAnswer(node, msg, WALLET_WAITING, conn.sent), () => done())) hangUp();
       return undefined;
     }
 
@@ -314,6 +333,7 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
       onClose: () => {
         conn.closed = true;
         conn.queue.length = 0;
+        conn.sent.clear();
         settle();
         open.delete(conn);
       },

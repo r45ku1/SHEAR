@@ -1,19 +1,34 @@
-// What waits for a block, read from the followed node (Owner order C-1275). Once a sync tick,
-// after the follow and on the same link, the wallet asks the node for what its open mempool holds
-// (sentinel/src/wallet_service.js getWaiting):
+// What waits for a block, read from the followed node (Owner order C-1275). Once a sync round,
+// after the follow, the wallet asks the node for what its open mempool holds, on a link of its own
+// to that node (sentinel/src/wallet_service.js getWaiting):
 //
-//   getWaiting {}   -> waiting { tip, items } for each page, then waitingEnd { tip, count }
+//   getWaiting {}   -> waiting { tip, items } for each page, then waitingEnd { tip, count, gone }
 //
-// The request names nothing of the wallet, and the node answers the same to every wallet: the
-// transactions best rate first, each in the wire form a block body carries it in with its proof
-// dropped ({ kind, core, cts }), within what one fresh block holds. The wallet trial-decrypts
-// every note there as it reads a block (qr_wallet_ledger.dart addBlock: the delivery keys its
-// private codes name, a note counts only when it is the very note the commitment names, with the
-// rho the transaction gives it), off the UI isolate, and keeps what it finds for itself as
+// The request names nothing of the wallet. The node lists the transactions best rate first, each
+// in the wire form a block body carries it in with its proof dropped ({ kind, core, cts }), within
+// what one fresh block holds; on one link it sends each transaction once (PROT P2-1): an answer
+// holds only what that link was not sent yet, and its end names (`gone`, their digests) what the
+// link was sent that is listed no more. Asked again with nothing changed, the node sends the end
+// alone, one short frame. Two links of the same asks get the same bytes; a link dialled again
+// starts from nothing and is sent all of it. The wallet keeps its view of the link to match
+// ([QrIncomingPoll]): what was opened stays opened while it is listed, and a link that breaks the
+// rule (a transaction sent twice, a digest named gone it never sent, more than a fresh block
+// holds) is lying: nothing is shown and the link is dialled again.
+//
+// The wallet trial-decrypts every note of what is new as it reads a block (qr_wallet_ledger.dart
+// addBlock: the delivery keys its private codes name, a note counts only when it is the very note
+// the commitment names, with the rho the transaction gives it), off the UI isolate, where the
+// digest that names each transaction is made too; and keeps what it finds for itself as
 // [QrIncomingWaiting] (qr_incoming_waiting.dart): wallet memory, no note of the ledger, no figure.
-// A transaction that spends a note of this wallet, or that the wallet handed in itself, is its own
-// send and no payment in (its change is the pending-change line, qr_pending_change.dart). Each
-// transaction is opened once: what an earlier tick opened is kept while the node still lists it.
+// The work on the UI isolate is one step for each transaction new or gone: none in a round with
+// nothing new. A transaction that is the wallet's own is no payment in: one that spends a note of
+// this wallet (a send; its change is the pending-change line, qr_pending_change.dart), one the
+// wallet handed in itself (QrWalletController.handedTxs: a send, a lock transaction, a Reserve
+// action, a mined claim), and, for another device of the same seed that has no record of the
+// hand-in, a Reserve action of one of the seed's own locks (it shows that lock's nullifier) or a
+// mined claim of the seed's own credit (it shows the claim nullifier of a share the wallet holds).
+// A mined claim of credit whose shares file this device never read cannot be told from a miner's
+// claim paid to this wallet: nothing in it names whose credit it is but that file's secrets.
 import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -38,16 +53,54 @@ abstract final class QrWaitingMsg {
 /// (block.js MAX_NEXT_ITEMS: a fresh block's bytes over one delivery ciphertext).
 const int qrWaitingMaxItems = (48 * 1024 * 1024) ~/ qrDeliveryCtBytes;
 
-// The most ciphertexts one item carries (wallet_service.js ITEM_CTS_MAX).
-const int _ctsMax = 64;
+/// The most bytes of cores and ciphertexts that what one link lists may come to, at any time and
+/// so in any one answer: a fresh block's bytes (params.js MAX_FRESH_BLOCK_BYTES = 48 MiB =
+/// 50,331,648 bytes). An honest node lists transactions whose block bytes sum to at most that
+/// (wallet_service.js WALLET_WAITING.bytes), and a transaction's block bytes are its core, its
+/// ciphertexts and its proof (ledger.js blockBytes: txBytes, lockTxBytes, batchBytes,
+/// claimTxBytes, reserveTxBytes), so its core and ciphertexts alone are less: what an honest node
+/// lists on a link is within this bound. The smallest item the chain has is a Reserve action of
+/// 359 + 4,873 = 5,232 bytes, so no more than 9,620 items fit and the item bound above is never
+/// the one reached first. While one answer is read the wallet holds the new items' bytes (at most
+/// this) and a copy for the trial decryption; what it keeps after is no bytes, only what it found.
+const int qrWaitingMaxBytes = 48 * 1024 * 1024;
+
+// A batch holds 2 to 8 spends (crypto/qr/batch.js QBATCH_MIN, QBATCH_MAX).
+const int _batchMin = 2;
+const int _batchMax = 8;
+
+// The ciphertexts an item of `kind` whose core is `core` bytes carries, or null when no item of the
+// chain has that kind with that core: a spend and a lock transaction 2, a claim and a Reserve
+// action 1, a batch of n spends 2n (at most 16). Each core is exactly its kind's (block.js
+// blockBody, tx.js QTX_CORE_LEN, lock.js QLOCK_CORE_LEN, dins.js QCLAIM_CORE_LEN, reserve_tx.js
+// QRESERVE_CORE_LEN).
+int? _ctsOf(int kind, int core) {
+  switch (kind) {
+    case qrKindSpend:
+      return core == qrTxCoreLen ? 2 : null;
+    case qrKindLock:
+      return core == qrLockCoreLen ? 2 : null;
+    case qrKindClaim:
+      return core == qrClaimCoreLen ? 1 : null;
+    case qrKindReserve:
+      return core == qrReserveCoreLen ? 1 : null;
+    case qrKindBatch:
+      final n = core ~/ qrTxCoreLen;
+      return core % qrTxCoreLen == 0 && n >= _batchMin && n <= _batchMax ? 2 * n : null;
+    default:
+      return null;
+  }
+}
 
 Uint8List qrWalletGetWaiting() => qrWireEncode({'t': QrWaitingMsg.getWaiting});
 
-/// What a node's open mempool holds, as it answered: its tip when asked, and the items.
+/// What a node's open mempool holds that the link was not sent yet, as it answered: its tip when
+/// asked, the items, and the digests of what it sent the link before that is listed no more.
 class QrWaitingAnswer {
-  const QrWaitingAnswer(this.tip, this.items);
+  const QrWaitingAnswer(this.tip, this.items, {this.gone = const []});
   final int tip;
   final List<Map<String, Object?>> items;
+  final List<Uint8List> gone;
 }
 
 /// A node that lists what waits for a block: a QrWalletSession, or a test's own.
@@ -68,21 +121,30 @@ Map<String, Object?> _shaped(Object? v, List<String> keys) {
   return v;
 }
 
-// One item as a waiting page carries it: a kind, a core, its whole ciphertexts, and no proof.
+// The bytes an item's core and ciphertexts come to, once it is read as [_item] reads it.
+int _bytesOf(Map<String, Object?> item) => (item['core'] as Uint8List).length + (item['cts'] as List).length * qrDeliveryCtBytes;
+
+// One item as a waiting page carries it: a kind of the chain, a core exactly that kind's, as many
+// whole ciphertexts as the kind carries, and no proof.
 Map<String, Object?> _item(Object? raw) {
   final item = _shaped(raw, ['core', 'cts', 'kind']);
   final kind = item['kind'], core = item['core'], cts = item['cts'];
-  if (kind is! int || kind < 0 || kind > 255 || core is! Uint8List || cts is! List || cts.isEmpty || cts.length > _ctsMax) _wrong();
+  if (kind is! int || core is! Uint8List || cts is! List) _wrong();
+  final count = _ctsOf(kind, core.length);
+  if (count == null || cts.length != count) _wrong();
   if (cts.any((c) => c is! Uint8List || c.length != qrDeliveryCtBytes)) _wrong();
   return item;
 }
 
 /// Reads the frames of one getWaiting answer, strictly: pages of the one tip, each with at least
-/// one item, then the end with that tip and the count of what came; no more than
-/// [qrWaitingMaxItems]. Anything else is qr_wallet_answer.
+/// one item the chain could hold, then the end with that tip, the count of what came and the
+/// digests of what is gone (whole, each once); no more than [qrWaitingMaxItems] items and
+/// [qrWaitingMaxBytes] bytes, a page that would go past them refused before it is kept. Anything
+/// else is qr_wallet_answer.
 class QrWaitingReader {
   int? _tip;
   final List<Map<String, Object?>> _items = [];
+  int _bytes = 0;
   bool _done = false;
 
   /// The answer once its end is read; null while pages come.
@@ -105,17 +167,31 @@ class QrWaitingReader {
       tipOf(r['tip']);
       final items = r['items'];
       if (items is! List || items.isEmpty || _items.length + items.length > qrWaitingMaxItems) _wrong();
+      final page = <Map<String, Object?>>[];
+      var bytes = _bytes;
       for (final raw in items) {
-        _items.add(_item(raw));
+        final item = _item(raw);
+        bytes += _bytesOf(item);
+        if (bytes > qrWaitingMaxBytes) _wrong();
+        page.add(item);
       }
+      _items.addAll(page);
+      _bytes = bytes;
       return null;
     }
     if (v['t'] == QrWaitingMsg.waitingEnd) {
-      final r = _shaped(v, ['count', 't', 'tip']);
+      final r = _shaped(v, ['count', 'gone', 't', 'tip']);
       final tip = tipOf(r['tip']);
       if (r['count'] != _items.length) _wrong();
+      final gone = r['gone'];
+      if (gone is! List || gone.length > qrWaitingMaxItems) _wrong();
+      final named = <String>{};
+      for (final g in gone) {
+        // Each whole, and each once (latin1 of the bytes: no hex made here).
+        if (g is! Uint8List || g.length != qrDigestLen || !named.add(String.fromCharCodes(g))) _wrong();
+      }
       _done = true;
-      return QrWaitingAnswer(tip, List.unmodifiable(_items));
+      return QrWaitingAnswer(tip, List.unmodifiable(_items), gone: List.unmodifiable(gone.cast<Uint8List>()));
     }
     _wrong();
   }
@@ -130,12 +206,18 @@ class QrWaitingOpened {
   final Uint8List memo;
 }
 
-/// What the wallet read of one waiting transaction: the digest that names it, the note nullifiers
-/// it spends, and the notes it makes for this wallet (none for a transaction to someone else).
+/// What the wallet read of one waiting transaction: the digest that names it (and its hex, the
+/// key of the poll's view, made where the digest is made), its item kind, the note nullifiers it
+/// spends, the other nullifiers it shows (a Reserve action's lock nullifier; a claim's claim
+/// nullifiers, one a slot), and the notes it makes for this wallet (none for a transaction to
+/// someone else, or one the chain could not read).
 class QrWaitingSeen {
-  const QrWaitingSeen(this.digest, this.spent, this.notes);
+  QrWaitingSeen(this.digest, this.spent, this.notes, {String? key, this.kind = -1, this.marks = const []}) : key = key ?? qrHexOf(digest);
   final Uint8List digest;
+  final String key;
+  final int kind;
   final List<Uint8List> spent;
+  final List<Uint8List> marks;
   final List<QrWaitingOpened> notes;
 }
 
@@ -151,17 +233,34 @@ class QrWaitingJob {
   final List<Map<String, Object?>> items;
 }
 
-/// Open each item of `job` as the ledger opens a block's notes; null for an item that is no
-/// transaction the chain reads (it is shown nothing).
+/// Open each item of `job` as the ledger opens a block's notes, and name it by its digest. An item
+/// whose notes the chain would not read is named and shows nothing; null for one that cannot be
+/// named (no item the chain could hold: the node lied).
 List<QrWaitingSeen?> qrScanWaiting(QrWaitingJob job) {
   final out = <QrWaitingSeen?>[];
   for (final item in job.items) {
+    final Uint8List digest;
+    try {
+      digest = qrItemDigest(item, job.book);
+    } on QrError {
+      out.add(null);
+      continue;
+    }
+    var spent = const <Uint8List>[];
+    var marks = const <Uint8List>[];
+    final opened = <QrWaitingOpened>[];
     try {
       final notes = qrPrunedTxNotes([item]).single;
       final spends = qrPrunedTxSpends([item]).single;
       if (spends.rhos.length != notes.length) throw QrError('qr_ledger_rhos');
-      final digest = qrItemDigest(item, job.book);
-      final opened = <QrWaitingOpened>[];
+      spent = spends.spent;
+      final core = item['core'] as Uint8List;
+      if (item['kind'] == qrKindReserve) {
+        // The lock nullifier: the third digest of a Reserve core (block.js, reserve_tx.js).
+        marks = [Uint8List.fromList(Uint8List.sublistView(core, 4 + 2 * qrDigestLen, 4 + 3 * qrDigestLen))];
+      } else if (item['kind'] == qrKindClaim) {
+        marks = qrPrunedClaimNullifiers([item]);
+      }
       for (var k = 0; k < notes.length; k++) {
         for (final keys in job.delivery) {
           final got = qrOpenNote(keys, notes[k].ct);
@@ -171,10 +270,13 @@ List<QrWaitingSeen?> qrScanWaiting(QrWaitingJob job) {
           break;
         }
       }
-      out.add(QrWaitingSeen(digest, spends.spent, opened));
     } on QrError {
-      out.add(null);
+      // No transaction the chain reads: it shows nothing, and is still named for its link.
+      spent = const [];
+      marks = const [];
+      opened.clear();
     }
+    out.add(QrWaitingSeen(digest, spent, opened, key: qrHexOf(digest), kind: item['kind'] as int, marks: marks));
   }
   return out;
 }
@@ -185,9 +287,10 @@ typedef QrWaitingRun = Future<List<QrWaitingSeen?>> Function(QrWaitingJob job);
 /// The default: a short-lived isolate that holds only the job.
 Future<List<QrWaitingSeen?>> qrWaitingOffUi(QrWaitingJob job) => Isolate.run(() => qrScanWaiting(job), debugName: 'waiting-scan');
 
-/// What one tick did: whether the node was asked, whether its answer failed (the link is then
-/// dialled again; nothing is held against the node, for no figure rests on it), and whether what
-/// waits changed.
+/// What one tick did: whether the node was asked, whether the link must be dialled again (its
+/// answer failed, lied or came too late, or the wallet's own reading of it failed: what the
+/// wallet holds of the link is then out of step with what the link was sent; nothing is held
+/// against the node, for no figure rests on it), and whether what waits changed.
 class QrIncomingTick {
   const QrIncomingTick({required this.asked, required this.failed, required this.changed});
   final bool asked;
@@ -195,27 +298,32 @@ class QrIncomingTick {
   final bool changed;
 }
 
-// An item's place in what was opened: its core and the start of each ciphertext (the sender's
-// key share). The digest itself is made off the UI isolate.
-String _key(Map<String, Object?> item) {
-  final b = StringBuffer('${item['kind']}.')..write(qrHexOf(item['core'] as Uint8List));
-  for (final c in (item['cts'] as List).cast<Uint8List>()) {
-    b
-      ..write('.')
-      ..write(qrHexOf(Uint8List.sublistView(c, 0, 32)));
-  }
-  return b.toString();
+// One transaction the link was sent and still lists: what the wallet read of it, and its bytes.
+class _Held {
+  const _Held(this.seen, this.bytes);
+  final QrWaitingSeen seen;
+  final int bytes;
 }
 
 /// The payments in that wait for a block in the followed node's open mempool, as the last tick
-/// read them. One tick a sync round (QrWalletController round), on the link the follow used.
+/// read them. One tick a sync round (QrWalletController round), on the link it asks on.
 class QrIncomingPoll {
   QrIncomingPoll({QrWaitingRun? run}) : _run = run ?? qrWaitingOffUi;
   final QrWaitingRun _run;
 
   List<QrIncomingWaiting> _waiting = const [];
-  final Map<String, QrWaitingSeen?> _seen = {};
+
+  // The link the view is of, and the link last found lying (it is not asked again).
+  Object? _link;
+  Object? _broken;
+  // What the link was sent and still lists, by digest (hex), in the order sent; and their bytes.
+  final Map<String, _Held> _view = {};
+  int _viewBytes = 0;
+  // Those of [_view] that make a note for this wallet.
+  final Map<String, QrWaitingSeen> _forMe = {};
   String _slots = '';
+  // Bumped when the view is let go: an answer to an ask made before is not taken in.
+  int _gen = 0;
   // The delivery keys of each slot, made once (as the ledger keeps its own), wiped on clear.
   final Map<int, QrDeliveryKeys> _delivery = {};
   bool _busy = false;
@@ -226,8 +334,11 @@ class QrIncomingPoll {
   /// How many times a node was asked.
   int asks = 0;
 
-  /// How many transactions were trial-decrypted: each once while it waits.
+  /// How many transactions were trial-decrypted: each once while its link lists it.
   int opened = 0;
+
+  /// The steps the last tick took on the UI isolate: one for each transaction new or gone.
+  int uiItems = 0;
 
   /// Why the last tick found nothing to show, or null.
   String? fault;
@@ -239,11 +350,20 @@ class QrIncomingPoll {
   /// line and the History rows show.
   List<QrIncomingWaiting> visible(QrWalletLedger ledger) => qrIncomingVisible(ledger, _waiting);
 
+  void _letGo() {
+    _view.clear();
+    _viewBytes = 0;
+    _forMe.clear();
+    _slots = '';
+    _link = null;
+    _gen += 1;
+  }
+
   /// Forget everything: the wallet locks, or follows another chain.
   void clear() {
+    _letGo();
+    _broken = null;
     _waiting = const [];
-    _seen.clear();
-    _slots = '';
     for (final k in _delivery.values) {
       k.wipe();
     }
@@ -258,77 +378,164 @@ class QrIncomingPoll {
     return changed;
   }
 
-  /// Ask `source` (the node the follow used) what waits, and read it for this wallet. `own`: the
-  /// digests of the transactions this wallet handed in (QrWalletController.handedTxs).
-  Future<QrIncomingTick> tick(QrWalletLedger ledger, Object? source, {Iterable<Uint8List> own = const []}) async {
+  /// The link could not be asked (it could not be dialled): nothing of it is kept or shown, and
+  /// the next round dials again.
+  QrIncomingTick drop(String reason) {
+    _letGo();
+    fault = reason;
+    return QrIncomingTick(asked: false, failed: true, changed: _set(const []));
+  }
+
+  // The link is to be dialled again: nothing of it is kept or shown.
+  QrIncomingTick _broke(Object source, String reason) {
+    _letGo();
+    _broken = source;
+    fault = reason;
+    return QrIncomingTick(asked: true, failed: true, changed: _set(const []));
+  }
+
+  static const QrIncomingTick _stale = QrIncomingTick(asked: true, failed: false, changed: false);
+
+  /// Ask `source` (a link to the node the follow used) what waits, and read it for this wallet.
+  /// `own`: the digests of the transactions this wallet handed in (QrWalletController.handedTxs).
+  /// `timeout`: the most the whole answer may take; past it the link is to be dialled again.
+  Future<QrIncomingTick> tick(QrWalletLedger ledger, Object? source, {Iterable<Uint8List> own = const [], Duration? timeout}) async {
     final book = ledger.book;
     if (_busy) return const QrIncomingTick(asked: false, failed: false, changed: false);
     if (source is! QrWaitingSource || book == null) {
       fault = source is QrWaitingSource ? 'no_book' : null;
-      return QrIncomingTick(asked: false, failed: false, changed: _set(const []));
+      // What a link was sent is let go here; that link sends none of it again, so it is out of
+      // step from now and is dialled again (one it was never asked on loses nothing).
+      final outOfStep = source is QrWaitingSource && identical(source, _link) && _view.isNotEmpty;
+      _letGo();
+      if (outOfStep) _broken = source;
+      return QrIncomingTick(asked: false, failed: outOfStep, changed: _set(const []));
+    }
+    if (identical(source, _broken)) {
+      fault = 'waiting_link';
+      return QrIncomingTick(asked: false, failed: true, changed: _set(const []));
+    }
+    if (!identical(source, _link)) {
+      _letGo();
+      _link = source;
+    }
+    final height = ledger.height;
+    final slots = ledger.codes.scanSlots(height + 1);
+    final slotKey = slots.join(',');
+    if (slotKey != _slots) {
+      // What the link was sent before was opened with other keys, and it is not sent again on
+      // this link: a fresh one is sent all of it.
+      if (_view.isNotEmpty) {
+        _letGo();
+        _broken = source;
+        fault = 'waiting_slots';
+        return QrIncomingTick(asked: false, failed: true, changed: _set(const []));
+      }
+      _slots = slotKey;
     }
     _busy = true;
+    final gen = _gen;
     try {
       final QrWaitingAnswer answer;
       try {
         asks += 1;
-        answer = await source.waiting();
+        final asked = source.waiting();
+        answer = await (timeout == null ? asked : asked.timeout(timeout));
       } catch (e) {
-        fault = e is QrError ? e.reason : 'waiting_node';
-        return QrIncomingTick(asked: true, failed: true, changed: _set(const []));
+        if (gen != _gen) return _stale;
+        return _broke(source, e is TimeoutException ? 'waiting_timeout' : e is QrError ? e.reason : 'waiting_node');
       }
-      final height = ledger.height;
-      final slots = ledger.codes.scanSlots(height + 1);
-      final slotKey = slots.join(',');
-      if (slotKey != _slots) {
-        _seen.clear();
-        _slots = slotKey;
+      if (gen != _gen) return _stale;
+      uiItems = 0;
+      final steps = answer.gone.length + answer.items.length;
+      // What is gone is what the link was sent and still listed, each once (the reader saw to that).
+      final gone = <String>[];
+      var bytes = _viewBytes;
+      for (final g in answer.gone) {
+        final k = qrHexOf(g);
+        final held = _view[k];
+        if (held == null) return _broke(source, 'qr_wallet_answer');
+        gone.add(k);
+        bytes -= held.bytes;
       }
-      final keys = [for (final item in answer.items) _key(item)];
-      final fresh = <int>[];
-      final asking = <String>{};
-      for (var i = 0; i < keys.length; i++) {
-        if (!_seen.containsKey(keys[i]) && asking.add(keys[i])) fresh.add(i);
+      final sizes = [for (final item in answer.items) _bytesOf(item)];
+      for (final n in sizes) {
+        bytes += n;
       }
-      if (fresh.isNotEmpty) {
-        final List<QrWaitingSeen?> got;
+      if (_view.length - gone.length + answer.items.length > qrWaitingMaxItems || bytes > qrWaitingMaxBytes) return _broke(source, 'qr_wallet_answer');
+      var got = const <QrWaitingSeen?>[];
+      if (answer.items.isNotEmpty) {
         try {
           final delivery = [for (final s in slots) _delivery.putIfAbsent(s, () => qrDeliveryKeys(ledger.keys.seed, s))];
-          got = await _run(QrWaitingJob(delivery: delivery, nk: ledger.keys.nk, book: book, items: [for (final i in fresh) answer.items[i]]));
-          if (got.length != fresh.length) throw QrError('qr_waiting_scan');
-          opened += fresh.length;
+          got = await _run(QrWaitingJob(delivery: delivery, nk: ledger.keys.nk, book: book, items: answer.items));
+          if (got.length != answer.items.length) throw QrError('qr_waiting_scan');
         } catch (e) {
-          // The wallet's own work failed: nothing is shown, and the node is not at fault.
-          fault = e is QrError ? e.reason : 'waiting_scan';
-          return QrIncomingTick(asked: true, failed: false, changed: _set(const []));
+          if (gen != _gen) return _stale;
+          // The wallet's own work failed: the node is not at fault, but the link is not sent these
+          // again, so it is dialled again.
+          return _broke(source, e is QrError ? e.reason : 'waiting_scan');
         }
-        for (var k = 0; k < fresh.length; k++) {
-          _seen[keys[fresh[k]]] = got[k];
-        }
+        if (gen != _gen) return _stale;
+        opened += answer.items.length;
       }
-      final listed = keys.toSet();
-      _seen.removeWhere((k, _) => !listed.contains(k));
-      // The wallet's own sends: they spend a note of this wallet, or the wallet handed them in.
-      final mine = {for (final n in ledger.notes) qrHexOf(n.nf)};
-      final handed = {for (final d in own) qrHexOf(d)};
-      final first = {for (final w in _waiting) qrHexOf(w.cm): w.seenAt};
-      final next = <QrIncomingWaiting>[];
-      final cms = <String>{};
-      for (final k in keys) {
-        final s = _seen[k];
-        if (s == null || s.notes.isEmpty) continue;
-        if (handed.contains(qrHexOf(s.digest)) || s.spent.any((nf) => mine.contains(qrHexOf(nf)))) continue;
-        for (final n in s.notes) {
-          final cm = qrHexOf(n.cm);
-          if (!cms.add(cm)) continue;
-          next.add(QrIncomingWaiting(amount: n.value, asset: n.asset, digest: s.digest, cm: n.cm, memo: n.memo, seenAt: first[cm] ?? height));
-        }
+      // Each new one is new to the link: not held, not named gone in this answer, not twice.
+      final fresh = <String>{};
+      final goneSet = gone.toSet();
+      for (final s in got) {
+        if (s == null || _view.containsKey(s.key) || goneSet.contains(s.key) || !fresh.add(s.key)) return _broke(source, 'qr_wallet_answer');
       }
+      for (final k in gone) {
+        _viewBytes -= _view.remove(k)!.bytes;
+        _forMe.remove(k);
+      }
+      for (var i = 0; i < got.length; i++) {
+        final s = got[i]!;
+        _view[s.key] = _Held(s, sizes[i]);
+        _viewBytes += sizes[i];
+        if (s.notes.isNotEmpty) _forMe[s.key] = s;
+      }
+      uiItems = steps;
       tip = answer.tip;
       fault = null;
-      return QrIncomingTick(asked: true, failed: false, changed: _set(next));
+      return QrIncomingTick(asked: true, failed: false, changed: _set(_shown(ledger, own, height)));
     } finally {
       _busy = false;
     }
+  }
+
+  // What of the view makes a note for this wallet and is no transaction of its own.
+  List<QrIncomingWaiting> _shown(QrWalletLedger ledger, Iterable<Uint8List> own, int height) {
+    if (_forMe.isEmpty) return const [];
+    final handed = {for (final d in own) qrHexOf(d)};
+    // The nullifiers that name the wallet's own: its notes, its live locks, the claim nullifiers of
+    // the shares it holds (made only when a claim that opens to it waits).
+    final mine = {for (final n in ledger.notes) qrHexOf(n.nf), for (final l in ledger.locks.live) qrHexOf(l.nf)};
+    var claimsRead = false;
+    void readClaims() {
+      if (claimsRead) return;
+      claimsRead = true;
+      final cks = qrClaimKeySecret(ledger.keys.sk);
+      for (final share in ledger.claimableShares) {
+        final secret = ledger.shareSecret(share.commitment);
+        if (secret != null) mine.add(qrHexOf(qrClaimNullifier(cks, secret)));
+      }
+    }
+
+    final first = {for (final w in _waiting) qrHexOf(w.cm): w.seenAt};
+    final next = <QrIncomingWaiting>[];
+    final cms = <String>{};
+    for (final s in _forMe.values) {
+      if (handed.contains(s.key) || s.spent.any((nf) => mine.contains(qrHexOf(nf)))) continue;
+      if (s.marks.isNotEmpty) {
+        if (s.kind == qrKindClaim) readClaims();
+        if (s.marks.any((nf) => mine.contains(qrHexOf(nf)))) continue;
+      }
+      for (final n in s.notes) {
+        final cm = qrHexOf(n.cm);
+        if (!cms.add(cm)) continue;
+        next.add(QrIncomingWaiting(amount: n.value, asset: n.asset, digest: s.digest, cm: n.cm, memo: n.memo, seenAt: first[cm] ?? height));
+      }
+    }
+    return next;
   }
 }

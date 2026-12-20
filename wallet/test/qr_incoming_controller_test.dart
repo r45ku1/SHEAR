@@ -1,9 +1,11 @@
 // C-1275 hook test: add as wallet/test/qr_incoming_controller_test.dart once hooks.py (and main_insert.py) are applied.
 // The controller's own round asks the node once, shows the payment, and the block takes its place.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shear_wallet/qr/qr_block.dart';
 import 'package:shear_wallet/qr/qr_claim_build.dart';
@@ -97,9 +99,36 @@ class _Chain {
 /// A transaction as a block body carries it, and as the node lists it waiting: its proof dropped.
 Map<String, Object?> _waitingForm(Map<String, Object?> item) => <String, Object?>{'kind': item['kind'], 'core': item['core'], 'cts': item['cts']};
 
-/// The stand-in node: the chain, the hand-ins it took, and what its open mempool holds, answered
-/// to getWaiting in the node's wire form (pages, then the end), read by the real reader.
-class _Node implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
+/// The frames a node sends for one getWaiting on a link that was sent `sent` (the digests, in the
+/// order sent), as sentinel/src/wallet_service.js waitingFrames makes them: pages of what that
+/// link was not sent yet, then the end with their count and the digests of what it was sent that
+/// is listed no more. `sent` is brought up to date.
+List<Uint8List> _framesFor(List<Map<String, Object?>> open, int tip, Set<String> sent, Uint8List book, {int pageItems = 2}) {
+  final listed = [for (final it in open) (id: qrHexOf(qrItemDigest(it, book)), item: it)];
+  final now = {for (final e in listed) e.id};
+  final gone = [for (final id in sent) if (!now.contains(id)) id];
+  sent.removeAll(gone);
+  final fresh = [for (final e in listed) if (!sent.contains(e.id)) e];
+  sent.addAll([for (final e in fresh) e.id]);
+  return [
+    for (var i = 0; i < fresh.length; i += pageItems)
+      qrWireEncode({'t': QrWaitingMsg.waiting, 'tip': tip, 'items': [for (final e in fresh.skip(i).take(pageItems)) _waitingForm(e.item)]}),
+    qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': tip, 'count': fresh.length, 'gone': [for (final id in gone) qrHexBytes(id, 48)]}),
+  ];
+}
+
+QrWaitingAnswer _read(List<Uint8List> frames) {
+  final reader = QrWaitingReader();
+  QrWaitingAnswer? got;
+  for (final f in frames) {
+    got = reader.take(f);
+  }
+  return got!;
+}
+
+/// The stand-in node: the chain, the hand-ins it took, and what its open mempool holds. The
+/// wallet dials it ([dial]) for each link it opens.
+class _Node {
   _Node(this.chain);
   final _Chain chain;
   final List<Map<String, Object?>> handed = [];
@@ -111,41 +140,55 @@ class _Node implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
   int pageItems = 2;
   int asked = 0;
 
+  /// getWaiting fails (`fail`), or never ends (`stall`).
+  bool fail = false;
+  bool stall = false;
+
+  /// How each link the wallet closed was closed, in order.
+  final List<String> closed = [];
+
   int get tip => chain.height;
+
+  _Link dial() => _Link(this);
+}
+
+/// One link to a [_Node].
+class _Link implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
+  _Link(this.node);
+  final _Node node;
+  final Set<String> sent = <String>{};
+  bool _closed = false;
+
+  int get tip => node.tip;
   int _end(int from) => from + qrWalletRange - 1 < tip ? from + qrWalletRange - 1 : tip;
 
   @override
-  Future<QrWalletStatus> hello() async => QrWalletStatus(tip, qrWalletRange, chain.genesis.timeMs);
+  Future<QrWalletStatus> hello() async => QrWalletStatus(tip, qrWalletRange, node.chain.genesis.timeMs);
   @override
-  Future<List<Uint8List>> headers(int from) async => [for (var h = from; h <= _end(from); h++) chain.blocks[h - 1].header];
+  Future<List<Uint8List>> headers(int from) async => [for (var h = from; h <= _end(from); h++) node.chain.blocks[h - 1].header];
   @override
-  Future<List<QrWalletBlock>> scan(int from) async => [for (var h = from; h <= _end(from); h++) QrWalletBlock(h, chain.blocks[h - 1].served, null)];
+  Future<List<QrWalletBlock>> scan(int from) async => [for (var h = from; h <= _end(from); h++) QrWalletBlock(h, node.chain.blocks[h - 1].served, null)];
   @override
   Future<QrSubmitAnswer> submit(Map<String, Object?> item) async {
-    handed.add(item);
+    node.handed.add(item);
     return const QrSubmitAnswer(true, null);
   }
 
-  /// The frames the node sends for one getWaiting.
-  List<Uint8List> frames() => [
-        for (var i = 0; i < open.length; i += pageItems)
-          qrWireEncode({'t': QrWaitingMsg.waiting, 'tip': tip, 'items': [for (final it in open.skip(i).take(pageItems)) _waitingForm(it)]}),
-        qrWireEncode({'t': QrWaitingMsg.waitingEnd, 'tip': tip, 'count': open.length}),
-      ];
-
   @override
   Future<QrWaitingAnswer> waiting() async {
-    asked += 1;
-    final reader = QrWaitingReader();
-    QrWaitingAnswer? got;
-    for (final f in frames()) {
-      got = reader.take(f);
-    }
-    return got!;
+    if (_closed) throw QrError('qr_wallet_closed');
+    node.asked += 1;
+    if (node.stall) return Completer<QrWaitingAnswer>().future;
+    if (node.fail) throw QrError('qr_wallet_answer');
+    return _read(_framesFor(node.open, tip, sent, _book, pageItems: node.pageItems));
   }
 
   @override
-  void close([String reason = 'done']) {}
+  void close([String reason = 'done']) {
+    if (_closed) return;
+    _closed = true;
+    node.closed.add(reason);
+  }
 }
 
 String _hex(List<int> bytes) => bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
@@ -186,7 +229,7 @@ QrWalletSync _freshSync(QrWalletKeys keys) =>
 QrWalletController _controller(QrWalletSync sync, _Node node, {Future<void> Function(Map<String, Object?> state)? save}) => QrWalletController(
       sync: sync,
       nodes: () => [const QrNodeAddress('own', 30604, ownMachine: true)],
-      connect: (_) async => node,
+      connect: (_) async => node.dial(),
       save: save ?? (_) async {},
     );
 
@@ -223,25 +266,260 @@ bool _holds(QrWalletController c, Uint8List cm) => c.sync.ledger.notes.any((n) =
 // ---------------------------------------------------------------------------------------------
 // With hooks.py applied (QrWalletController asks once a round; QrWalletSession answers
 // getWaiting): the controller's own round shows the payment, and the block takes its place.
-class _FailingNode extends _Node {
-  _FailingNode(super.chain);
-  bool fail = false;
+
+/// A node reached some other way, as a source of what waits.
+class _Asks implements QrWaitingSource {
+  _Asks(this.ask);
+  final Future<QrWaitingAnswer> Function() ask;
   @override
-  Future<QrWaitingAnswer> waiting() {
-    if (!fail) return super.waiting();
-    asked += 1;
-    return Future.error(QrError('qr_wallet_answer'));
+  Future<QrWaitingAnswer> waiting() => ask();
+}
+
+/// A chain on which the wallet of `keys` was credited `n` mined shares of 5 SHE each in block 10,
+/// none claimed, at block 12; and the shares file that names them.
+({_Chain chain, String file}) _creditChain(QrWalletKeys keys, int n) {
+  final file = _shares(keys, n, 0x52);
+  final maker = QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0), reserve: _regtest.reserve, book: _book)..importMinedShares(file.text);
+  final chain = _Chain(maker, _regtest.genesis);
+  chain.empty(9);
+  chain.add(credits: [
+    for (var i = 0; i < n; i++) {'amount': BigInt.from(5) * _she, 'commitment': file.cms[i]},
+  ]);
+  chain.empty(12);
+  return (chain: chain, file: file.text);
+}
+
+/// The chain of crypto/vectors/qr_wallet_lock.json (as test/qr_pending_change_test.dart reads
+/// it): a wallet with live locks, served to its tip, and what its open mempool holds.
+class _VectorNode implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
+  _VectorNode(this.blocks, this.tip, this.start, this.book, this.handed, this.mempool);
+  final List<Map<String, dynamic>> blocks;
+  final int tip;
+  final BigInt start;
+  final Uint8List book;
+  final List<Map<String, Object?>> handed;
+
+  /// What the open mempool holds (shared by the links of a test): its first entry.
+  final List<List<Map<String, Object?>>> mempool;
+  final Set<String> sent = <String>{};
+
+  int _end(int from) => from + qrWalletRange - 1 < tip ? from + qrWalletRange - 1 : tip;
+  @override
+  Future<QrWalletStatus> hello() async => QrWalletStatus(tip, qrWalletRange, start);
+  @override
+  Future<List<Uint8List>> headers(int from) async => [for (var h = from; h <= _end(from); h++) qrHexBytes(blocks[h - 1]['header'])];
+  @override
+  Future<List<QrWalletBlock>> scan(int from) async =>
+      [for (var h = from; h <= _end(from); h++) QrWalletBlock(h, qrWireDecode(qrHexBytes(blocks[h - 1]['served'])), null)];
+  @override
+  Future<QrSubmitAnswer> submit(Map<String, Object?> item) async {
+    handed.add(item);
+    return const QrSubmitAnswer(true, null);
   }
+
+  @override
+  Future<QrWaitingAnswer> waiting() async => _read(_framesFor(mempool.first, tip, sent, book));
+
+  @override
+  void close([String reason = 'done']) {}
 }
 
 void main() {
   final skip = Platform.environment['SHEAR_QR_WALLET_LIB'] == null ? 'needs the wallet native library (SHEAR_QR_WALLET_LIB)' : null;
 
+  // WH P2-1, PROT P3-2, FUX P2-1: the ask of what waits is no part of the follow's busy section.
+  test('a node that never ends getWaiting holds neither the follow nor a send: the next round reads the new block, the send is handed in', () async {
+    final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x43);
+    final chain = _chainWith(keys, [BigInt.from(144000) * _she, BigInt.from(15) * _she]);
+    final node = _Node(chain);
+    final me = _controller(_freshSync(keys), node);
+    await me.round();
+    expect(me.phase, QrWalletPhase.atTip, reason: 'control');
+    node.stall = true;
+    unawaited(me.round());
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(node.asked, 2, reason: 'control: the second ask is out and will never end');
+    chain.add();
+    await me.round().timeout(const Duration(seconds: 10));
+    expect(me.sync.ledger.height, 26, reason: 'the round read the new block');
+    expect(me.phase, QrWalletPhase.atTip);
+    final other = qrMainPayCode(QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x44), addressIndex: 0);
+    await me.send(to: other, amount: _she, fee: _levy, book: _book, prove: _prove).timeout(const Duration(seconds: 10));
+    expect(node.handed.length, 1, reason: 'the send went to the node');
+    me.dispose();
+  }, skip: skip);
+
+  // The ask has a total time bound: past it the link it was asked on is closed, and the next
+  // round dials again and asks again.
+  testWidgets('a getWaiting that has not ended at its time bound is cut: its link is closed, and the next round dials again and asks', (tester) async {
+    final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x45);
+    final chain = _chainWith(keys, [BigInt.from(15) * _she]);
+    final node = _Node(chain);
+    var dials = 0;
+    final me = QrWalletController(
+      sync: _freshSync(keys),
+      nodes: () => [const QrNodeAddress('own', 30604, ownMachine: true)],
+      connect: (_) async {
+        dials += 1;
+        return node.dial();
+      },
+      save: (_) async {},
+    );
+    await me.round();
+    expect(me.phase, QrWalletPhase.atTip, reason: 'control');
+    node.stall = true;
+    var ended = false;
+    unawaited(me.round().then((_) => ended = true));
+    await tester.pump(const Duration(seconds: 30));
+    expect(node.closed, isEmpty, reason: 'within the bound: still asking');
+    await tester.pump(const Duration(seconds: 31));
+    expect(node.closed, isNotEmpty, reason: 'past the bound: the link it was asked on is closed');
+    expect(me.incoming.fault, 'waiting_timeout');
+    await tester.pump();
+    expect(ended, isTrue, reason: 'the round that asked has ended');
+    node.stall = false;
+    final asked = node.asked, dialled = dials;
+    await me.round();
+    expect(dials, greaterThan(dialled), reason: 'dialled again');
+    expect(node.asked, asked + 1, reason: 'and asked again');
+    expect(me.incoming.fault, isNull);
+    expect(me.phase, QrWalletPhase.atTip);
+    me.dispose();
+  }, skip: skip != null);
+
+  // CA P3-1, PA P3-2: the wallet's own mined claim, while its block has not come.
+  test('the wallet\'s own mined claim waiting in the mempool is no payment in: it is a hand-in of its own (kind mined), dropped when its block is read', () async {
+    final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x46);
+    final c = _creditChain(keys, 3);
+    final node = _Node(c.chain);
+    final me = _controller(_freshSync(keys), node);
+    await me.importMinedShares(c.file);
+    await me.round();
+    expect(me.claimable, BigInt.from(15) * _she, reason: 'control');
+    final made = await me.claim(fee: _levy, book: _book, prove: _prove);
+    final item = node.handed.single;
+    node.open = [item];
+    await me.round();
+    expect(me.incoming.opened, 1, reason: 'control: opened');
+    expect(me.incoming.all, isEmpty, reason: 'its own claim is no payment in');
+    expect(qrIncomingWaitingLineOf(me.incomingWaiting), isNull);
+    final t = me.waitingTxs.single;
+    expect([t.kind, t.amount, t.fee, t.change, t.mint, t.spent, t.lock, t.state], ['mined', made.value, _levy, BigInt.zero, BigInt.zero, <int>[], null, QrHandedState.waiting]);
+    expect(qrHexOf(t.notes.single), qrHexOf(made.cm));
+    expect(qrHexOf(t.digest), qrHexOf(qrItemDigest(item, _book)));
+    expect(me.pendingChange, BigInt.zero, reason: 'a mined claim brings no change back');
+    // Its block: the record goes in the read that holds its note.
+    c.chain.add(items: [item]);
+    node.open = [];
+    await me.round();
+    expect(me.waitingTxs, isEmpty);
+    expect(me.sync.ledger.notes.any((n) => qrSameBytes(n.cm, made.cm)), isTrue, reason: 'control: landed');
+    me.dispose();
+  }, skip: skip);
+
+  // PA P3-2: the poll's own rule, alone: a transaction the wallet handed in is no payment in,
+  // even where nothing in it ties it to the keys the ledger holds.
+  test('a non-send hand-in named in `own` is no incoming line, even to a ledger that cannot tie it to itself', () async {
+    final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x47);
+    final c = _creditChain(keys, 2);
+    final node = _Node(c.chain);
+    final me = _controller(_freshSync(keys), node);
+    await me.importMinedShares(c.file);
+    await me.round();
+    await me.claim(fee: _levy, book: _book, prove: _prove);
+    final item = node.handed.single;
+    final digest = qrItemDigest(item, _book);
+    // A ledger of the same keys that never read the shares file: the claim's note opens to it,
+    // and nothing in the claim says whose credit it collects.
+    QrWalletLedger bare() => QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0), book: _book);
+    final answer = QrWaitingAnswer(c.chain.height, [_waitingForm(item)]);
+    final shown = QrIncomingPoll();
+    final l1 = bare();
+    await shown.tick(l1, _Asks(() async => answer));
+    expect(shown.visible(l1).length, 1, reason: 'control: the claim makes a note for these keys');
+    final own = QrIncomingPoll();
+    final l2 = bare();
+    await own.tick(l2, _Asks(() async => answer), own: [digest]);
+    expect(own.all, isEmpty, reason: 'handed in by the wallet: its own');
+    expect(own.visible(l2), isEmpty);
+    me.dispose();
+  }, skip: skip);
+
+  // CA P3-1 (c): another device of the same seed, with no record of the hand-in.
+  test('another device of the seed that holds the shares: the mined claim of their credit is the wallet\'s own, no payment in', () async {
+    final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x48);
+    final c = _creditChain(keys, 2);
+    final node = _Node(c.chain);
+    final me = _controller(_freshSync(keys), node);
+    await me.importMinedShares(c.file);
+    await me.round();
+    await me.claim(fee: _levy, book: _book, prove: _prove);
+    final twin = _controller(_freshSync(keys), _Node(c.chain)..open = [node.handed.single]);
+    await twin.importMinedShares(c.file);
+    await twin.round();
+    expect(twin.handedTxs, isEmpty, reason: 'control: no record of it');
+    expect(twin.incoming.opened, 1, reason: 'control: opened');
+    expect(twin.incoming.all, isEmpty, reason: 'its own credit, claimed by its own seed');
+    expect(qrIncomingWaitingLineOf(twin.incomingWaiting), isNull);
+    me.dispose();
+    twin.dispose();
+  }, skip: skip);
+
+  group('Reserve actions of another device of the seed (crypto/vectors/qr_wallet_lock.json)', () {
+    final v = jsonDecode(File('../crypto/vectors/qr_wallet_lock.json').readAsStringSync()) as Map<String, dynamic>;
+    final blocks = (v['blocks'] as List).cast<Map<String, dynamic>>();
+    final stages = (v['stages'] as List).cast<Map<String, dynamic>>();
+    final g = v['genesis'] as Map<String, dynamic>;
+    final genesis = QrChainPoint(id: qrHexBytes(g['id']), height: g['height'] as int, bits: g['bits'] as int, timeMs: BigInt.parse(g['timeMs'] as String));
+    final book = qrHexBytes(v['book']);
+    final fee = BigInt.from(1000);
+    QrWalletController device(_VectorNode Function() dial) => QrWalletController(
+          sync: QrWalletSync(
+            ledger: QrWalletLedger(keys: QrWalletKeys.fromSeed(qrHexBytes(v['seed'])), codes: QrPrivateCodes.fresh(birth: 0), book: book),
+            genesis: genesis,
+            hash: (h) => Uint8List.fromList(crypto.sha256.convert(h).bytes),
+            nowMs: () => BigInt.parse('9000000000000'),
+          ),
+          nodes: () => [const QrNodeAddress('seed-a', 30604)],
+          connect: (_) async => dial(),
+          save: (_) async {},
+        );
+
+    test('a stake claim of the seed\'s own lock, waiting: no payment in to the device that sent it, nor to another device of the seed', () async {
+      final tip = stages[1]['height'] as int;
+      final handed = <Map<String, Object?>>[];
+      final mempool = [<Map<String, Object?>>[]];
+      _VectorNode dial() => _VectorNode(blocks, tip, genesis.timeMs, book, handed, mempool);
+      final a = device(dial);
+      final b = device(dial);
+      for (final c in [a, b]) {
+        for (var i = 0; i < 40 && c.phase != QrWalletPhase.atTip; i++) {
+          await c.round();
+        }
+        expect(c.phase, QrWalletPhase.atTip);
+      }
+      final locks = [for (final l in a.sync.ledger.locks.live) l.position];
+      final claim = await a.reserve(mode: 'claim', lock: locks[2], fee: fee, book: book, prove: _prove);
+      expect(claim.mint, greaterThan(BigInt.zero), reason: 'control: a stake claim mints into a note of the seed');
+      mempool.first = [...handed];
+      for (final (name, c) in [('the device that sent it', a), ('another device of the seed', b)]) {
+        await c.round();
+        expect(c.incoming.opened, 1, reason: '$name, control: opened');
+        expect(c.incoming.all, isEmpty, reason: '$name: its own lock\'s claim');
+      }
+      expect(b.handedTxs, isEmpty, reason: 'control: the other device has no record of it');
+      a.dispose();
+      b.dispose();
+    }, skip: skip);
+  });
+
   test('hook: one ask a round after the follow; incomingWaiting shows the payment at once, then the block takes its place in the same notification', () async {
     final senderKeys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x41);
     final myKeys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x42);
     final chain = _chainWith(senderKeys, [BigInt.from(144000) * _she, BigInt.from(15) * _she, BigInt.from(10) * _she]);
-    final node = _FailingNode(chain);
+    final node = _Node(chain);
     final sender = _controller(_freshSync(senderKeys), node);
     final me = _controller(_freshSync(myKeys), node);
     await sender.round();

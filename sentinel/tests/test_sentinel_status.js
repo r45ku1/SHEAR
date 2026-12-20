@@ -17,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 
 import { linkOver } from '../../crypto/qr/link.js';
 import { QR_REGTEST_BOOK } from '../../crypto/qr/params.js';
+import { itemDigest } from '../../crypto/qr/block.js';
+import { QPeers } from '../../crypto/qr/peer.js';
+import { walletKeys, devNode, honestNodeMiner, honestQClaim, honestQTx } from '../../crypto/qr/dev_kit.js';
 import * as sentinel from '../src/sentinel.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,16 +28,15 @@ const BIN = process.env.QUILL_BINIUS_BIN;
 const WORK = process.env.QUILL_WORK_DIR;
 const GENESIS = '2026-12-20T00:00:00Z';
 
-test('the status reply names the open mempool by rate, at most STATUS_WAITING_MAX, and nothing on the stem', () => {
+test('the status reply names the open mempool by rate, at most STATUS_WAITING_MAX', () => {
   assert.equal(typeof sentinel.statusReply, 'function', 'sentinel/src/sentinel.js exports statusReply');
   assert.equal(sentinel.STATUS_WAITING_MAX, 10_000);
   const entries = Array.from({ length: 10_001 }, (_, i) => ({ id: i.toString(16).padStart(96, '0') }));
   // The order a block takes them in, which is not the order they are kept in.
   const byRate = [...entries].reverse();
-  const onStem = 'ab'.repeat(48);
   const running = {
     node: { height: 7, tip: { id: Buffer.alloc(48, 1) }, halted: null, mempool: { entries, size: entries.length, byRate: () => byRate } },
-    peers: { list: () => [{ key: 'a' }, { key: 'b' }], stemKeys: new Set([onStem]) },
+    peers: { list: () => [{ key: 'a' }, { key: 'b' }] },
     miner: null,
   };
   const r = sentinel.statusReply(running);
@@ -47,10 +49,58 @@ test('the status reply names the open mempool by rate, at most STATUS_WAITING_MA
   assert.equal(r.mined, null);
   assert.equal(r.waiting.length, sentinel.STATUS_WAITING_MAX);
   assert.deepEqual(r.waiting, byRate.slice(0, sentinel.STATUS_WAITING_MAX).map((e) => e.id));
-  assert.ok(!r.waiting.includes(onStem), 'nothing on the stem');
   // A mempool of a few: all of them.
   const few = { ...running, node: { ...running.node, mempool: { entries: entries.slice(0, 3), size: 3, byRate: () => entries.slice(0, 3).reverse() } } };
   assert.deepEqual(sentinel.statusReply(few).waiting, entries.slice(0, 3).reverse().map((e) => e.id));
+});
+
+// A developer node with its peer layer, and two payments of Alice's, each from a coin of its own:
+// one taken into the open mempool, one handed in to the peer layer, which holds it on its stem.
+function stemAndOpen() {
+  const a = devNode();
+  const { node } = a;
+  const alice = walletKeys();
+  const miner = honestNodeMiner({ node, keys: alice, clock: a.clock });
+  const send = (tx) => {
+    assert.deepEqual(node.submitTx(tx), { ok: true });
+    const mined = miner.mineHeld({ limit: node.ledger.blockBytesLimit() });
+    assert.equal(mined.txs.length, 1);
+    miner.settle();
+    return mined;
+  };
+  while (miner.credits.length < 9) miner.mine();
+  miner.settle();
+  const { d, addr } = alice.address(0);
+  const claim = honestQClaim({ ledger: node.ledger, shares: miner.credits.splice(0, 8), addr, fee: 1n });
+  const claimed = send(claim.tx);
+  const coin = { keys: alice, note: { ...claim.note, d }, index: miner.placed(claimed, claim.tx).positions[0] };
+  const half = (coin.note.value - 100n) / 2n;
+  const split = honestQTx({ ledger: node.ledger, inputs: [coin], fee: 100n, outputs: [{ addr: alice.address(1).addr, value: half }, { addr: alice.address(2).addr, value: coin.note.value - 100n - half }] });
+  const at = miner.placed(send(split.tx), split.tx).positions.flat();
+  const [one, two] = [0, 1].map((k) => ({ keys: alice, note: { ...split.notes[k], d: alice.address(1 + k).d }, index: at[k] }));
+  const bob = walletKeys();
+  const pay = (input, fee, i) => honestQTx({ ledger: node.ledger, inputs: [input], fee, outputs: [{ addr: bob.address(i).addr, value: 700n }, { addr: alice.address(10 + i).addr, value: input.note.value - 700n - fee }] }).tx;
+  return { node, open: pay(one, 300n, 1), stemmed: pay(two, 200n, 2) };
+}
+
+test('a real node and its peer layer: a transaction held on the stem is not in the status reply\'s `waiting`; the one in the open mempool is', () => {
+  const { node, open, stemmed } = stemAndOpen();
+  const peers = new QPeers({ node });
+  try {
+    assert.deepEqual(peers.submitTx(stemmed), { ok: true });
+    assert.equal(peers.stem.size, 1, 'control: held on the stem');
+    assert.deepEqual(node.submitTx(open), { ok: true });
+    assert.equal(node.mempool.size, 1, 'control: one in the open mempool');
+    const stemId = itemDigest(stemmed, QR_REGTEST_BOOK).toString('hex');
+    const openId = itemDigest(open, QR_REGTEST_BOOK).toString('hex');
+    const r = sentinel.statusReply({ node, peers, miner: null });
+    assert.deepEqual(r.waiting, [openId], 'the open mempool, and nothing else');
+    // Nothing on the stem, by the digest a block would name it by or by the stem's own key.
+    assert.ok(!r.waiting.includes(stemId), 'nothing on the stem');
+    for (const key of peers.stem.keys()) assert.ok(!r.waiting.includes(key), 'nothing on the stem');
+  } finally {
+    peers.close();
+  }
 });
 
 test('a peer fault is one log line with the reason and no address', () => {
