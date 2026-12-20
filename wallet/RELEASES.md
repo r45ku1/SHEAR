@@ -19,7 +19,7 @@ No miner inside any wallet zip. Official miner is [ShearK](https://git.shear.dig
 
 GUI Closure Export and CLI `shear backup` write the same encrypted `shewall.bin`. GUI Import and CLI `shear restore` read it. v1 files still open.
 
-Historical pins below were cut on `russell/SHEAR`. New pins (0.34+) attach here. Missing Windows on some old tags is leftover — **0.34 and later must not ship without every platform executable.**
+Historical pins below were cut in the earlier testnet repository. New pins (0.34+) attach here. Missing Windows on some old tags is leftover — **0.34 and later must not ship without every platform executable.**
 
 ## 0.71 (current)
 

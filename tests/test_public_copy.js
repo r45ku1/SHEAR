@@ -14,7 +14,6 @@ import {
   ASERT_TAU_MS,
   BLOCK_SUBSIDY_NANOS,
   GENESIS_BITS,
-  GENESIS_MAINNET_MS,
   HASH_BONUS_NANOS,
   MAGIC_TESTNET,
   MAGIC_TESTNET_V10,
@@ -256,6 +255,33 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
     expectAbsent('site/docs/content.js', /\.dmg<\/code> stays a MacBook cut/);
     expectPresent('site/docs/content.js', /Keep libssl-3-x64\.dll and libcrypto-3-x64\.dll beside the built exe/);
     assert.deepEqual(round4, []);
+  });
+
+  it('names mainnet as shear-mainnet-q1 with no countdown, no date and a 0 SHE genesis', () => {
+    const pages = [
+      'site/index.html', 'site/wallet/index.html', 'site/governance.html', 'site/get-started.html',
+      'site/network.html', 'site/mine.html', 'site/docs/content.js', 'site/docs/index.html',
+      'README.md', 'docs/MAINNET.md', 'wallet/README.md', 'specs/consensus.md', 'specs/law.md',
+      'pool/README.md', 'sheark-miner/README.md', 'sentinel/pack/README.txt',
+      'site/whitepaper/whitepaper.md', 'site/whitepaper/index.html',
+    ];
+    for (const rel of pages) {
+      const text = read(rel);
+      assert.doesNotMatch(text, /countdown|1400hrs|21st December|2026-12-21|SHEAR_MAINNET_EMIT|clock_wait|\bshear-v1\b/i, rel);
+      assert.doesNotMatch(text, /mainnet (is )?not (live|open)/i, rel);
+      assert.doesNotMatch(text, /\b3050[34]\b/, rel);
+    }
+    for (const rel of ['site/index.html', 'site/wallet/index.html', 'README.md', 'docs/MAINNET.md', 'wallet/README.md']) {
+      assert.match(read(rel), /shear-mainnet-q1/, rel);
+    }
+    for (const rel of ['site/whitepaper/whitepaper.md', 'site/whitepaper/index.html']) {
+      const paper = read(rel);
+      assert.doesNotMatch(paper, /\b144 SHE\b|meagre|coding lead;|lead\.(<\/td>| \|)/, rel);
+      assert.match(paper, /there is no developer sale and no premine: the mainnet genesis block holds nothing \(0 SHE\)\./, rel);
+      assert.match(paper, /The mainnet genesis block holds nothing: 0 SHE, no premine\./, rel);
+      assert.match(paper, /the genesis block holds only the genesis allocation: nothing \(0 SHE\) on mainnet;/, rel);
+      assert.match(paper, /On testnet, the genesis block holds 144,000 SHE to the developer coding lead so people can use and test the network/, rel);
+    }
   });
 
 });

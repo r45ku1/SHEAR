@@ -6,7 +6,7 @@ Version 3.3.7 · 18 December 2026 · shear.digital
 
 **SHE is private.** That is the goal of Shear, and every part of it serves that goal while keeping the supply public.
 
-Shear is a private, CPU-mined proof-of-work cryptocurrency whose unit is SHE. New SHE comes into being only when a block is found, or as the locked return created by The Reserve; there is no developer sale, and the only premine is a meagre 144 SHE in the mainnet genesis block, to the developer coding lead.
+Shear is a private, CPU-mined proof-of-work cryptocurrency whose unit is SHE. New SHE comes into being only when a block is found, or as the locked return created by The Reserve; there is no developer sale and no premine: the mainnet genesis block holds nothing (0 SHE).
 
 Every note on Shear must pass ADMITv3 before it can be spent, so each spend proves it belongs to the chain's full set of admitted notes without revealing which one. Mining rounds are settled by DINS (Deterministic In-Node Shares), which every node computes for itself, so no pool decides who is paid. Circulating supply is public and can be recomputed by anyone from the chain, even though amounts and recipients stay private.
 
@@ -17,7 +17,7 @@ This paper describes each part of Shear, from the block format and proof of work
 Shear rests on six commitments that are not meant to drift.
 
 - **Work decides the chain.** The tip is the chain with the most proof of work behind it. No pool, website or operator can overrule that; nodes own the tip.
-- **Coin comes from mining.** New SHE is created when a block is found, in the genesis block (a meagre 144 SHE on mainnet), and as the locked return created by The Reserve. Nothing else may print coin.
+- **Coin comes from mining.** New SHE is created when a block is found and as the locked return created by The Reserve; the mainnet genesis block holds nothing (0 SHE, no premine). Nothing else may print coin.
 - **Ordinary hardware.** The proof of work is tuned for general-purpose CPUs, not specialised chips.
 - **Privacy is the default, and it is not optional.** Every note passes ADMITv3, so every spend hides which note it spends, how much moves and who receives it. Miners log in with a worker name, and blocks never name who mined them.
 - **Supply is public.** Anyone can recompute how much SHE exists from the chain alone, and check that no block created more than the rules allow.
@@ -221,12 +221,12 @@ SHE is created in only four ways, and nothing else may print coin:
 
 | Source | Rule |
 | --- | --- |
-| Genesis | The mainnet genesis block pays a meagre 144 SHE to the developer coding lead. |
+| Genesis | The mainnet genesis block holds nothing: 0 SHE, no premine. |
 | Block pot | Starts at 1 SHE per block and falls by 0.01 SHE every epoch length in blocks from genesis (independent of Reserve deposits), to a permanent floor of 0.20 SHE per block after 80 steps. There is no halving. |
 | Hash bonus | A fixed amount per unit of share work, paid once, in the block that first commits the share (1 rho at launch), adjustable only by Reserve vote, one step per epoch. One unit of share work is one expected hash; a share at tier t is worth 2^t units, and the smallest share tier is set by the share-floor controller (section 5). The hash bonus is 1 rho per unit, and never less than 1 rho. |
 | Reserve locked return | New SHE created as the locked return on locks in The Reserve, at the Reserve rate set for the epoch (section 10). |
 
-The mainnet genesis block pays a meagre 144 SHE to the developer coding lead; there is no developer sale and no fixed maximum supply. On testnet, the genesis block holds 144,000 SHE to the developer coding lead so people can use and test the network; testnet is reset for mainnet. The 0.20 SHE floor is a deliberate tail emission: it keeps paying miners to secure the chain after the pot stops falling. With 90-second blocks that is 960 blocks a day, or about 192 SHE a day of block pot once the floor is reached. That figure counts the block pot only: the hash bonus, which depends on the work the shares carry, and the Reserve's locked return, which depends on how many locks there are and the Reserve rate, are paid on top of it.
+The mainnet genesis block holds nothing (0 SHE): there is no premine, no developer sale and no fixed maximum supply. On testnet, the genesis block holds 144,000 SHE to the developer coding lead so people can use and test the network; testnet is reset for mainnet. The 0.20 SHE floor is a deliberate tail emission: it keeps paying miners to secure the chain after the pot stops falling. With 90-second blocks that is 960 blocks a day, or about 192 SHE a day of block pot once the floor is reached. That figure counts the block pot only: the hash bonus, which depends on the work the shares carry, and the Reserve's locked return, which depends on how many locks there are and the Reserve rate, are paid on top of it.
 
 Only new coin adds to circulating supply: the genesis allocation, the block pot and the hash bonus, counted from the block that pays them as credit, and the Reserve's locked return, counted when it is claimed. A size penalty withheld from a block is not counted until a later block releases it. A block's total paid as credit also carries the transaction levies. They are not new coin: they are existing SHE passing from senders to the miners of the block, so they move coin without changing the supply. Claims move credit into notes and create nothing. No coin is burned.
 
@@ -246,7 +246,7 @@ Each term is checked block by block against its rule. If the replayed total diff
 
 The audit replays the chain from genesis and checks every block:
 
-- the genesis block holds only the genesis allocation: a meagre 144 SHE on mainnet;
+- the genesis block holds only the genesis allocation: nothing (0 SHE) on mainnet;
 - the pot equals the schedule;
 - the hash bonus paid matches the work of the shares each block commits for the first time;
 - each block pays out exactly pot plus hash bonus plus levy, less its own size penalty, plus its share of earlier penalties being released, as credit, and claims never take more than the credit they prove;

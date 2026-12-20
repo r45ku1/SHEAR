@@ -1,19 +1,18 @@
-# Mainnet (not live)
+# Mainnet
 
-This tree is prepped for `shear-v1`. **It does not emit yet.**
+Mainnet is `shear-mainnet-q1`, a network of Shear's Quantum-Immune Ledger Locks, on a pinned genesis. A send uses a live ADMITv3 proof.
 
-- Magic today: `shear-testnet-v12`. A send uses a live ADMITv3 proof. `shear-testnet-v11`, `shear-testnet-v5`, and `shear-testnet-v4` are earlier books.
-- Mainnet magic: `shear-v1`.
-- Genesis instant is in `crypto/asert.js` (`GENESIS_MAINNET` = `2026-12-21T14:00:00+00:00`, 21st December 2026 at 1400hrs UK time). It moves only with Raskul's sign-off on the mainnet pins.
-- `SHEAR_NETWORK=shear-v1 node node/src/node.js` prints `clock_wait` unless `SHEAR_MAINNET_EMIT=1` **and** `SHEAR_MAINNET_EMIT_CONFIRM=I_UNDERSTAND_SHEAR_MAINNET` **and** the genesis instant has passed.
-- Fingerprint must include `POT_SCHED=lin-epoch:…:epochDays=400` and `EPOCH_DAYS=400`. Do not emit under a perpetual 1 SHE pot.
-- Wallet CLI: `shear --network shear-v1` does the same.
-- The operator is **not** cutting over. Do not set `SHEAR_MAINNET_EMIT=1`.
-- The public countdown is 21st December 2026 at 1400hrs UK time, the genesis instant. Reaching it does not emit.
+- Mainnet network: `shear-mainnet-q1`. The public testnet `shear-testnet-q1` stays beside it, and `shear-regtest-q1` is the developer network.
+- The Sentinel node, the pool, the Continuum wallet and ShearK-Miner join mainnet when no network is named.
+- The genesis is pinned in `crypto/qr/params.js`. It moves only with Raskul's sign-off on the mainnet pins.
+- Premine: 0 SHE. The mainnet genesis block holds nothing, and the ledger opens empty. The testnet genesis holds 144,000 SHE for its faucet.
+- Starting difficulty: 17 bits. A claim has 26 slots.
+- A vote hides its lock size: a 5.17 SHE lock has 2 anonymous ballot tags, a π SHE lock has 1.
+- Ports: a mainnet node listens for other nodes on 30303 and serves wallets on 44044. A testnet node uses 2690 and 2974.
 
 ## User funds (Continuum 0.72)
 
-Mainnet uses the same coinbase rule the pool builds:
+The v12 books use the coinbase rule their pool builds:
 
 - Pot after the 1% fee is sealed to the hasher dests that proved the share batch.
 - Hash bonus is sealed to those same hasher dests. It is not custodial.
@@ -21,6 +20,6 @@ Mainnet uses the same coinbase rule the pool builds:
 - A spend of a miner note verifies only when the spend key commits to that dest. The pool operator key does not.
 - Historical testnet blocks that sealed the pot to the pool still verify. New jobs do not build that shape.
 
-`node/tests/test_pot_prop.js` is the check (`miner pot and hash notes are spendable only by the miner key`). Do not emit until that test passes. Passing it does not set `SHEAR_MAINNET_EMIT`.
+`node/tests/test_pot_prop.js` is the check (`miner pot and hash notes are spendable only by the miner key`).
 
-When the operator cuts over, follow [the node how-to](../README.md) with a **new** datadir. Testnet stays at https://git.shear.digital/russell/SHEAR.
+A Sentinel node keeps each network in its own folder, so a mainnet chain never mixes with a testnet one. This repository, https://git.shear.digital/russell/SHEAR, is the source of the mainnet programs; the testnet runs the same programs on `shear-testnet-q1`.

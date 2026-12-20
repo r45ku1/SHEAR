@@ -332,7 +332,7 @@ The node difference at `node/src/supply.js:1038` is a different identity: pot, h
 
 ## F. Consensus pin and band-2 order
 
-R78 and R136 are consensus. They change which blocks are valid: an `rr` vote becomes invalid, the rate at an epoch boundary becomes the signed integer or the carry, and a claim amount that is not the 512-period constant becomes invalid. They ride the single R14 pin, in the same bump as R144, R145, and R146. The pin is the consensus fingerprint string from `consensusFingerprint` (`crypto/asert.js:469`), hashed by `fingerprintHelloHash` (`node/src/p2p.js:1460`). The sha256 update is inside that function at line 1465. `mainnetFingerprint` (`crypto/asert.js:656`) appends `:GENESIS=` and `GENESIS_MAINNET` (`crypto/asert.js:362`, `2026-12-21T14:00:00+00:00`).
+R78 and R136 are consensus. They change which blocks are valid: an `rr` vote becomes invalid, the rate at an epoch boundary becomes the signed integer or the carry, and a claim amount that is not the 512-period constant becomes invalid. They ride the single R14 pin, in the same bump as R144, R145, and R146. The pin is the consensus fingerprint string from `consensusFingerprint` (`crypto/asert.js:469`), hashed by `fingerprintHelloHash` (`node/src/p2p.js:1460`). The sha256 update is inside that function at line 1465. `mainnetFingerprint` (`crypto/asert.js:656`) appends `:GENESIS=` and `GENESIS_MAINNET` (`crypto/asert.js:362`), the genesis constant of the retired v12 mainnet book (mainnet is now `shear-mainnet-q1`).
 
 Fields this change moves, named as they are at this tip:
 

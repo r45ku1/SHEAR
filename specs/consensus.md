@@ -2,13 +2,13 @@
 
 Network magic (testnet, ADMITv3 book): `shear-testnet-v12`  
 Frozen previous books: `shear-testnet-v11`, `shear-testnet-v9`, `shear-testnet-v8`, `shear-testnet-v6`, `shear-testnet-v5`, `shear-testnet-v4`, `shear-testnet-v3` (ADMITv1 LSAG), `shear-testnet-v2`. A v11, v9, or v8 payload does not load on this book (no soft-merge). Quarantine v8/v9-wrong packs and git head `6054186`.  
-Mainnet magic (`shear-v1`) genesis is `2026-12-21T14:00:00+00:00`. Do not merge v3 into frozen v2 or into v1 until the operator cuts over.
+Mainnet is `shear-mainnet-q1`, a network of Shear's Quantum-Immune Ledger Locks, not a book of this document: its genesis block holds nothing (0 SHE, no premine), its starting difficulty is 17 bits, a claim has 26 slots, and a vote hides its lock size (a 5.17 SHE lock has 2 anonymous ballot tags, a π SHE lock has 1). Do not merge v3 into frozen v2.
 
 Difficulty is network-wide. Every node sets the next header's bits from the canonical genesis header with genesis-anchored aserti3-2d. A pool, a solo miner, shareBits vardiff, or `SHEAR_BITS` cannot publish a private target. Hashrate fluctuates. It is not a constant and it is not linear. `T=90000` and `τ=2h` (`ASERT_TAU_MS=7200000`). `GENESIS_BITS=17` is the anchor (v10 seeded 15, v11 used a median-11 step). It is not a lasting equilibrium and not `log2(H×90)`. 288 blocks is not a Ready bar. This cut does not relax invent-must-not-return.
 
 PoW for this book is **ShearHash-v3** (RandomX light). See [shearhash-v3.md](shearhash-v3.md). Header size is still **128 bytes**.
 
-Hash-tx law is consensus, not env: `HASH_TX_LIVE=1`, `HASH_TX_COLLATE=1`, confirm on block-found. 1 hash = 1 bonus unit. Collate is O(miners), never one JSON object per hash. Mainnet genesis seals `consensusFingerprint()` (includes `HASH_TX_LIVE=1`); flipping it is a different book.
+Hash-tx law is consensus, not env: `HASH_TX_LIVE=1`, `HASH_TX_COLLATE=1`, confirm on block-found. 1 hash = 1 bonus unit. Collate is O(miners), never one JSON object per hash. The v12 `consensusFingerprint()` includes `HASH_TX_LIVE=1`; flipping it is a different book.
 
 ## Header (128 bytes, little-endian)
 

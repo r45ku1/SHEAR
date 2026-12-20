@@ -46,4 +46,4 @@ The 0.72 prebuilt is not published yet; build from source. A `flutter run` debug
 
 Idle 0.48 polls the tip every ~4s when nothing moved; 1s only when the tip, a pending receive, or history is behind.
 
-Mainnet `shear-v1` is not live. The public countdown is 21st December 2026 at 1400hrs UK time, the genesis instant. Reaching it does not emit. `shear --network shear-v1` prints `clock_wait`.
+Mainnet is `shear-mainnet-q1`, a network of Shear's Quantum-Immune Ledger Locks, and the wallet's default network. A mainnet node serves wallets on port 44044; a `shear-testnet-q1` node serves them on port 2974.

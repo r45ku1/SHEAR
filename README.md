@@ -2,12 +2,11 @@
 
 A send uses a live ADMITv3 proof. Proof of work elects the tip. Continuity-settled.
 
-This is the **main Shear tree** (`russell/SHEAR`): node, crypto, specs, wallet source, pool source, site, tests. Official miner pin lives in a **separate** repo:
+This is the **main Shear tree** (`russell/SHEAR`): node, crypto, specs, wallet source, pool source, miner source, site, tests. The official miner, ShearK-Miner, is in this repository under `sheark-miner/`.
 
 | Repo | What |
 |------|------|
-| [russell/SHEAR](https://git.shear.digital/russell/SHEAR) | **This tree** — node, wallet, pool, site, ADMITv3 (`shear-testnet-v12`; previous book `shear-testnet-v11`) |
-| [russell/SHEAR](https://git.shear.digital/russell/SHEAR) | Official miner pin + how-to (keep this repo) |
+| [russell/SHEAR](https://git.shear.digital/russell/SHEAR) | **This tree** — node, wallet, pool, miner (`sheark-miner/`), site, ADMITv3 (`shear-testnet-v12`; previous book `shear-testnet-v11`) |
 
 This cut has no macOS disk image.
 
@@ -28,7 +27,7 @@ Each found block mints **1 SHE**, split among hasher dests that produced proven 
 - Pool: https://pool.shear.digital
 - Chain: `shear-testnet-v12`
 
-Mainnet `shear-v1` is **not live**. The public countdown is 21st December 2026 at 1400hrs UK time, the mainnet genesis instant. Reaching it does not emit. Clients refuse to emit unless `SHEAR_MAINNET_EMIT=1` **and** `SHEAR_MAINNET_EMIT_CONFIRM=I_UNDERSTAND_SHEAR_MAINNET`. Fingerprint must include `POT_SCHED` + `EPOCH_DAYS=400` + oracle policy before emit. Do not set those env vars.
+Mainnet is `shear-mainnet-q1`, a network of Shear's Quantum-Immune Ledger Locks, on a pinned genesis. It is the default network of the Sentinel node (`sentinel/`), the pool, the Continuum wallet and ShearK-Miner: a start that names no network joins it. Its genesis block holds nothing (0 SHE, no premine), and its starting difficulty is 17 bits. A mainnet node listens for other nodes on port 30303 and serves wallets on port 44044. The public testnet `shear-testnet-q1` stays beside it (ports 2690 and 2974); its genesis holds 144,000 SHE for its faucet.
 
 Block pot starts at **1.00 SHE** and falls **0.01 SHE per Vortex epoch** to a **0.20 SHE** floor. Testnet epochs are **4 days** (so rollovers can be watched); mainnet epochs are **150 days**. Hash bonus stays governance-voted. The Reserve rate is set automatically by the protocol inside every node before each epoch. No operator, developer or vote can enter, set or change it. It is fixed for the epoch. Withdraw after the lock's epoch ends returns the locked principal plus the part-period locked return from the lock block to the first period. Each full period's locked return is claimed with its stake claim. The locked return is newly minted by the protocol: a period's locked return in the block that mines its stake claim, the part-period locked return in the block that mines the withdraw. It doesn't come from any pool or pot of existing Shear, and nobody holds your coins. The pot schedule is not votable.
 
@@ -121,9 +120,9 @@ Solo is **node + thin stratum + CLI + ShearK**. The pool (`SHEAR_NETWORK=shear-t
 
 IBD: headers then a window of getblocks (default 16 in flight). First checkpoint at height **1000**, then every **400**. Heavier fork that replaces a checkpoint hash is rejected (`reorg_checkpoint`).
 
-### Mainnet later
+### Mainnet
 
-Do **not** set `SHEAR_NETWORK=shear-v1` or `SHEAR_MAINNET_EMIT=1`. The process prints `clock_wait`. When mainnet is cut, use a **new** datadir.
+The steps above run the v12 testnet node (`node/src/node.js`). The mainnet node is the Sentinel in `sentinel/`: started with no network option it joins `shear-mainnet-q1`. It keeps each network in its own folder of its data folder, so a mainnet chain never mixes with a testnet one.
 
 ## Mine
 

@@ -113,7 +113,7 @@ window.SHEAR_DOCS = {
     crumb: 'start / testnet',
     html:
       '<p>This is testnet. Balances can vanish. Treat them as a practice run before mainnet.</p>' +
-      '<p>This public testnet is the privacy-class book (<code>shear-testnet-v12</code>). Mainnet <code>shear-v1</code> is not live. The public countdown is 21st December 2026 at 1400hrs UK time. Do not cut a mainnet genesis zip from these pages.</p>' +
+      '<p>This public testnet is the privacy-class book (<code>shear-testnet-v12</code>). Mainnet is <code>shear-mainnet-q1</code>, the network every Shear program joins by default. Its genesis block holds nothing (0 SHE, no premine).</p>' +
       '<p>The 0.72 prebuilt is not published yet; build from source. The 3.1 prebuilt is not published yet; build from source. Build Continuum from <code>wallet/</code> and ShearK from <code>sheark-miner/</code> in this tree.</p>'
   };
 
@@ -500,7 +500,7 @@ window.SHEAR_DOCS = {
     html:
       '<p><code>shear-testnet-v12</code> settles a mining round as DINS (Deterministic In-Node Shares). The book fingerprint carries <code>DINS=pot+hash</code> and <code>ROOTA=pot-spine+dag-fluxset</code>. Eligible shares are the blue set, sorted by identity. Arrival order is not membership. Each eligible share is counted once. A blue share is not dropped to favour another set.</p>' +
       '<p>The mint is the spine pot plus the rho, once. 1 SHE = 10^11 rho. That mint is not paid again from a second hash leg. Miners receive the epoch pot in the coinbase and the hash bonus on the next sealed block. Epoch 0 pot is 1.00 SHE. It steps down 0.01 SHE each 4-day testnet epoch to a 0.20 SHE floor. The hash unit is 1 rho. The explorer hash-bonus figure shows the full 11-decimal SHE amount and the raw rho count. Other public SHE cards use eight fractional digits.</p>' +
-      '<p>Wallet pin Continuum 0.72. Miner pin ShearK 3.1. BluNotes (BLU) is a link in the client navbar. Mainnet is not live.</p>'
+      '<p>Wallet pin Continuum 0.72. Miner pin ShearK 3.1. BluNotes (BLU) is a link in the client navbar. Mainnet is <code>shear-mainnet-q1</code>.</p>'
   };
   // The old #/dins-dag link still opens this page (BluNotes rename, 27 Oct).
   P['dins-dag'] = P['dins'];

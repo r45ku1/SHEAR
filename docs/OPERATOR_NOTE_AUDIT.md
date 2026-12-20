@@ -12,7 +12,7 @@ Workstream IDs in this branch (A1–E):
 - **B1** Trusted skip-pow unreachable from P2P.
 - **B2** MAX_PEERS + DEFAULT_SEEDS match docs.
 - **B3** ADMITv1 grep CI; native pin file; zero-challenge still reject.
-- **B4** Emit requires `SHEAR_MAINNET_EMIT=1` **and** `SHEAR_MAINNET_EMIT_CONFIRM=I_UNDERSTAND_SHEAR_MAINNET`. Defaults unset.
+- **B4** A two-key emit guard for the v12 mainnet book. It is retired: mainnet is `shear-mainnet-q1`, on a pinned genesis.
 - **C1–C4** Refuse plaintext session; POST-only viewKey; Dart ADMITv1 quarantined; prove temp wiped; wallet **0.36** / ShearK **≥ 2.4**.
 - **D1–D5** Apex `/docs/`; 0.36 / 2.4 pins; unpublished dmg hidden; explorer vhost; cleartext warning; stale 0.34/2.2 scrubbed from primary CTAs.
 - **E** ShearK banner 2.4.
@@ -28,5 +28,4 @@ Also in this branch (post-audit book law):
 - `docs.shear.digital` SAN/vhost is retired in public nav: href `https://shear.digital/docs/` only. Ops may DNS-retire the `docs.` name; do not invent a cert in-repo.
 - Second physical pool / extra hashrate.
 - External ADMIT/BP+ audit engagement.
-- `SHEAR_MAINNET_EMIT` decision — **do not set**. Double-key still required. The public countdown is 21st December 2026 at 1400hrs UK time, the genesis instant. Reaching it does not emit.
 - macOS `.dmg` for wallet 0.36 (MacBook). Android APK was packed on Windows.
