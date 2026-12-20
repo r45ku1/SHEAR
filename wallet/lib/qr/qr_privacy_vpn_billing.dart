@@ -46,6 +46,7 @@ const int kQrVpnHistoryMax = 8;
 
 const String kQrVpnCapReached = 'This month\'s cap is reached. Auto-pay waits for the next month, or a higher cap.';
 const String kQrVpnShort = 'Spendable does not cover the next top-up and its levy. Auto-pay waits.';
+const String kQrVpnSpendableUnknown = 'Spendable is not known yet: the wallet is catching up with the chain. Auto-pay waits.';
 const String kQrVpnWaitReceipt = 'The last top-up is on its way: the Finland node counts it once it has enough confirmations.';
 const String kQrVpnPaying = 'Topping up 10 GiB from Spendable…';
 const String kQrVpnNeedConsent = 'Auto-pay is off. Nothing is paid until you agree to the rate, the payee and the cap.';
@@ -394,6 +395,12 @@ class QrVpnShort extends QrVpnStep {
   const QrVpnShort();
 }
 
+/// Spendable is not known (the wallet is not at the tip): nothing is paid, and nothing is said
+/// about whether it would cover the top-up.
+class QrVpnSpendableUnknown extends QrVpnStep {
+  const QrVpnSpendableUnknown();
+}
+
 /// Another window on this wallet holds the billing.
 class QrVpnOtherPayer extends QrVpnStep {
   const QrVpnOtherPayer();
@@ -425,7 +432,8 @@ QrVpnStep qrVpnNextStep({required QrVpnPlan plan, required QrVpnBill? bill, requ
   if (last != null && t - last < kQrVpnTopUpGap.inMilliseconds && last <= t) return const QrVpnSoon();
   final amount = bill.rate * kQrVpnTopUpGib;
   if (p.spent + amount > p.cap) return const QrVpnCapReached();
-  if (spendable == null || spendable < amount + levy) return const QrVpnShort();
+  if (spendable == null) return const QrVpnSpendableUnknown();
+  if (spendable < amount + levy) return const QrVpnShort();
   return QrVpnPay(amount, bill.payCode);
 }
 
@@ -477,6 +485,8 @@ class QrVpnBiller extends ChangeNotifier {
     required this.spendable,
     required this.levy,
     QrVpnClaimFn? claim,
+    this.release,
+    this.onDisk,
     DateTime Function()? now,
   })  : _plan = plan,
         _claim = claim,
@@ -488,6 +498,12 @@ class QrVpnBiller extends ChangeNotifier {
   final BigInt? Function() spendable;
   final BigInt levy;
   final QrVpnClaimFn? _claim;
+
+  /// Lets the wallet file's billing lock go (another window may pay from then on).
+  final void Function()? release;
+
+  /// The plan on disk as this window last read it: what a window that does not pay shows.
+  final QrVpnPlan? Function()? onDisk;
   final DateTime Function() _now;
 
   QrVpnPlan _plan;
@@ -538,6 +554,21 @@ class QrVpnBiller extends ChangeNotifier {
     _owner = true;
     notifyListeners();
     return true;
+  }
+
+  /// The tab closed: once no round and no save is running, the billing is let go, so another
+  /// window on this wallet pays and hands in a kept receipt from then on, instead of being
+  /// told forever that this one does. The next round here claims it again if it is free.
+  Future<void> letGo() async {
+    while (_inRound || _paying) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await _saves;
+    final free = release;
+    if (!_owner || _claim == null || free == null) return;
+    _owner = false;
+    free();
+    notifyListeners();
   }
 
   /// Applies [change] to the plan as it is when its turn comes, saves it, and only then keeps it.
@@ -633,7 +664,12 @@ class QrVpnBiller extends ChangeNotifier {
     Future<Map<String, Object?>?> Function(Map<String, Object?> receipt) receipt,
   ) async {
     if (bill == null) return _show(const QrVpnIdle());
-    if (!await _ensureOwner()) return _show(const QrVpnOtherPayer());
+    if (!await _ensureOwner()) {
+      // Another window pays: its figures, as on disk, not this window's stale copy.
+      final seen = onDisk?.call();
+      if (seen != null) _plan = seen;
+      return _show(const QrVpnOtherPayer());
+    }
     final now = _now();
     await _update((p) => qrVpnClamped(qrVpnRolled(p, now), now));
     if (bill.creditId != _plan.creditId) {

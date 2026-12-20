@@ -105,7 +105,8 @@ void main() {
       final amount = _rate * BigInt.from(10);
       expect(_next(_plan(consented: _rate), _bill(), spendable: amount + _levy), isA<QrVpnPay>());
       expect(_next(_plan(consented: _rate), _bill(), spendable: amount + _levy - BigInt.one), isA<QrVpnShort>());
-      expect(qrVpnNextStep(plan: _plan(consented: _rate), bill: _bill(), spendable: null, levy: _levy, now: _july), isA<QrVpnShort>());
+      // Not known is not "does not cover": the user is told the wallet is catching up.
+      expect(qrVpnNextStep(plan: _plan(consented: _rate), bill: _bill(), spendable: null, levy: _levy, now: _july), isA<QrVpnSpendableUnknown>());
     });
 
     test('a node that does not bill is never paid', () {
@@ -532,6 +533,49 @@ void main() {
       final paidOnce = biller(plan: _plan(lastTopUp: _july.millisecondsSinceEpoch), pay: (code, amount, before) async {});
       await paidOnce.round(bill: _bill(credit: false), credit: give, receipt: okReceipt);
       expect(handed, hasLength(1), reason: 'stopped after paying: the GiB bought stay usable');
+    });
+
+    test('a closed tab lets the billing go once its round is done, and claims it again later', () async {
+      var released = 0;
+      var claims = 0;
+      final b = QrVpnBiller(
+        plan: _plan(consented: _rate),
+        save: (p) async {},
+        pay: (code, amount, before) async => before(opening(amount)),
+        spendable: () => BigInt.from(10).pow(12),
+        levy: _levy,
+        now: () => _july,
+        claim: () async {
+          claims++;
+          return _plan(consented: _rate);
+        },
+        release: () => released++,
+      );
+      await b.round(bill: _bill(state: 'ok', left: _gib * BigInt.from(5)), credit: credit, receipt: okReceipt);
+      expect((b.isPayer, claims), (true, 1));
+      await b.letGo();
+      expect((b.isPayer, released), (false, 1), reason: 'another window may pay from here on');
+      await b.letGo();
+      expect(released, 1, reason: 'let go once');
+      await b.round(bill: _bill(state: 'ok', left: _gib * BigInt.from(5)), credit: credit, receipt: okReceipt);
+      expect((b.isPayer, claims), (true, 2), reason: 'the tab open again claims it again');
+    });
+
+    test('a window that does not pay shows the plan on disk, not its own old copy', () async {
+      final onDisk = _plan(consented: _rate).copy(spent: _rate * BigInt.from(30));
+      final b = QrVpnBiller(
+        plan: _plan(consented: _rate),
+        save: (p) async {},
+        pay: (code, amount, before) async {},
+        spendable: () => BigInt.from(10).pow(12),
+        levy: _levy,
+        now: () => _july,
+        claim: () async => null,
+        onDisk: () => onDisk,
+      );
+      await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
+      expect(b.step, isA<QrVpnOtherPayer>());
+      expect(b.plan.spent, _rate * BigInt.from(30));
     });
 
     test('a claim whose save fails says so, not "another window"', () async {

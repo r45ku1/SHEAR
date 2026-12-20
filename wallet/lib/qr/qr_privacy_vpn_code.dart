@@ -10,7 +10,7 @@ const List<String> kQrPrivacyVpnFiles = [
 ];
 
 /// The SHA-384 hash of that code as this wallet ships it.
-const String kQrPrivacyVpnCodeHash = '321aa71f02b4f36980b327417614f41d6b0cc7905e8acf55e13cd300e60fdcf823d327d202bc0f62e13e6f3299a87101';
+const String kQrPrivacyVpnCodeHash = 'b943b2a2c3bbb5953584cec207f65dc8fb2b66444b2305bbf6b6905458503bd57f19eea82386237c539a7abdf2ea37c7';
 
 /// The vortice key that adds the Privacy VPN to this build of the wallet.
-const String kQrPrivacyVpnKey = 'vort1qy28x6r9v9ez6urjd9mxzcme94m8qm3dwccnyx48ruptfumfszejwstkzn6p66cvc7g9azk02hsne5cquc8ae7pr6vnayq4upa3wz0n0x2v6sugp04dvlx';
+const String kQrPrivacyVpnKey = 'vort1qy28x6r9v9ez6urjd9mxzcme94m8qm3dwccmjsaj5tpmhdv4xkzvass87ewu37etvezykgc9h0mtdyz5tpgrh4tlr8h2sguxyd798xn6hhew5d78vv58za';

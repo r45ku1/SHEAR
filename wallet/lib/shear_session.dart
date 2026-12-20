@@ -1074,7 +1074,11 @@ class ShearSession {
     // starts still has this write carry the state it asked to save.
     final plain = _plainBody();
     final bio = biometricsEnabled;
-    final done = _persistQueued(gen, plain, bio, reseal);
+    // Whether the snapshot's Privacy VPN plan is the owner's: decided now, with the snapshot.
+    // A snapshot taken before a claim landed holds a plan that is not (the claim reads the
+    // disk's), and is never written as the owner's, even when the write runs after the claim.
+    final ownedAtAsk = _ownsVpnPlan;
+    final done = _persistQueued(gen, plain, bio, reseal, ownedAtAsk);
     final saves = _saves;
     if (reseal == null) {
       saves.latestGen = gen;
@@ -1108,6 +1112,7 @@ class ShearSession {
   String? _lastWriteFor;
   Map<String, String> _lastWriteStealth = const {};
   Object? _lastWriteVpnPlan;
+  bool _lastWroteOwnVpnPlan = false;
 
   /// Whether this session owns the Privacy VPN plan: it holds the lock beside the wallet file
   /// ([claimPrivacyVpn]). Only the owner's saves write its plan; every other save of the file
@@ -1158,8 +1163,12 @@ class ShearSession {
     privacyVpnPlan = plan;
     try {
       await persistDurable();
+      // The write that carried it kept the disk's plan (the plan was let go meanwhile): the
+      // plan is not on disk, and the caller must not act as if it were (hand in a payment
+      // whose opening is not kept).
+      if (!_ownsVpnPlan || !_lastWroteOwnVpnPlan) throw StateError('privacy_vpn_plan_not_saved');
     } catch (_) {
-      privacyVpnPlan = before;
+      if (identical(privacyVpnPlan, plan)) privacyVpnPlan = before;
       rethrow;
     }
   }
@@ -1202,7 +1211,7 @@ class ShearSession {
     }
   }
 
-  Future<void> _persistQueued(int gen, Map<String, dynamic> plain, bool bio, String? reseal) async {
+  Future<void> _persistQueued(int gen, Map<String, dynamic> plain, bool bio, String? reseal, bool ownedAtAsk) async {
     final path = store.path;
     // fcntl locks are per process, so two sessions in one isolate do not
     // exclude each other. flock is per open-file description and does.
@@ -1269,6 +1278,7 @@ class ShearSession {
       // A save seals with the key kept for this password (fresh nonce); a
       // reseal (password change) derives a new salt and key.
       final sealKey = reseal == null ? _keptKey(password) : null;
+      final keepDisk = !(ownedAtAsk && _ownsVpnPlan);
       // One hop off this isolate reads the disk copy, joins its stealth
       // dests and seals: nothing of the file is read or decoded here.
       final sealedEnv = await _sealSaveOff(
@@ -1285,7 +1295,9 @@ class ShearSession {
         // which refuses it.
         last: (_lastWriteAt == target && _lastWriteFor == plain['address']?.toString()) ? _lastWrite : null,
         lastStealth: _lastWriteStealth,
-        keepDiskVpnPlan: !_ownsVpnPlan,
+        // The snapshot's plan is written only when it was the owner's when asked and still is
+        // (a release meanwhile hands the plan back to the disk copy).
+        keepDiskVpnPlan: keepDisk,
         lastVpnPlan: _lastWriteVpnPlan,
       );
       _countDerivations(sealedEnv);
@@ -1300,9 +1312,9 @@ class ShearSession {
       // link and the save lands where the lock is (round 15 CA P2-1).
       final hook = debugSessionPersistWriteHook;
       if (hook != null) await hook();
-      // CA-R13-1: Windows has no session file lock, so another process may
-      // have saved the file while this one sealed off the isolate. The guard
-      // is checked again right before the write, on every platform.
+      // CA-R13-1: another process may have saved the file while this one
+      // sealed off the isolate (a writer that takes no lock, as older builds
+      // on Windows did). The guard is checked again right before the write.
       if (guard != null && !sessionFileIs(File(target), guard)) throw StateError(kErrSessionChanged);
       final mark = await _writeOff(target, env);
       // Remembered only when the mark holds this write's nonce and tag.
@@ -1324,8 +1336,10 @@ class ShearSession {
           : const {};
       final plan = sealedEnv['vpnPlan'];
       _lastWriteVpnPlan = plan;
-      // A save that does not own the plan wrote the disk's back: this session now holds that one.
-      if (!_ownsVpnPlan) privacyVpnPlan = plan is Map ? Map<String, dynamic>.from(plan) : null;
+      _lastWroteOwnVpnPlan = !keepDisk;
+      // A save that does not own the plan wrote the disk's back: this session now holds that
+      // one. An owner never takes it from a stale snapshot's write: its own newer plan stays.
+      if (keepDisk && !_ownsVpnPlan) privacyVpnPlan = plan is Map ? Map<String, dynamic>.from(plan) : null;
       if (reseal != null) _password = reseal;
       // The key this write sealed with is the one kept for its password: a
       // password change replaces the old key, which never seals again.

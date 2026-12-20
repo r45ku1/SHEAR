@@ -2325,6 +2325,11 @@ class ShearWalletAppState extends State<ShearWalletApp>
         },
         // On disk before it counts: the field changes only once the write landed.
         save: (plan) => session.savePrivacyVpnPlan(plan.toJson()),
+        release: session.releasePrivacyVpn,
+        onDisk: () {
+          final kept = session.privacyVpnPlan; // a save that does not own it reads it back from disk
+          return kept == null ? null : QrVpnPlan.fromJson(kept);
+        },
         pay: _payPrivacyVpn,
         spendable: () => _qr?.controller.spendable,
         levy: kQrSendLevy,

@@ -64,6 +64,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
   void dispose() {
     _timer?.cancel();
     widget.biller?.removeListener(_onBill);
+    unawaited(widget.biller?.letGo()); // the tab closed: another window may pay from here on
     _codeCtrl.dispose();
     _capCtrl.dispose();
     super.dispose();
@@ -132,6 +133,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
         QrVpnWaitUse() => kQrVpnWaitUse,
         QrVpnCapReached() => kQrVpnCapReached,
         QrVpnShort() => kQrVpnShort,
+        QrVpnSpendableUnknown() => kQrVpnSpendableUnknown,
         _ => '',
       };
 
@@ -142,7 +144,11 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
     final plan = biller.plan;
     final step = biller.step;
     final askConsent = biller.isPayer && (plan.consentedRate == null || plan.payee != qrVpnPayee(bill.payCode) || bill.rate > plan.consentedRate!);
-    final line = biller.note ?? _stepLine(step);
+    // The step says what auto-pay does now; the note, what last happened to money. Both are
+    // shown, so an old note never hides a step that asks something of the user.
+    final stepLine = _stepLine(step);
+    final note = biller.note;
+    final line = stepLine;
     final month = qrVpnRolled(plan, DateTime.now());
     return [
       const SizedBox(height: 12),
@@ -164,6 +170,10 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
             '$kQrVpnWhatTheNodeSees',
             style: const TextStyle(fontSize: 11),
           ),
+          if (note != null && note.isNotEmpty && note != stepLine) ...[
+            const SizedBox(height: 6),
+            Text(note, key: const Key('vpn-money-note')),
+          ],
           if (line.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(line, key: Key(step is QrVpnReconsent ? 'vpn-reconsent' : 'vpn-pay-line'), style: TextStyle(color: step is QrVpnReconsent ? scheme.error : null)),

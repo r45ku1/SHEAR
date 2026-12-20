@@ -141,4 +141,75 @@ void main() {
     await back.unlock('test-pass-1');
     expect(back.privacyVpnPlan?['secret'], 'cd' * 32, reason: 'the paying window\'s plan, not the stale one');
   }, timeout: const Timeout(Duration(minutes: 4)));
+
+  test('a save asked while the claim is being written never writes its stale plan as the owner', () async {
+    final path = '${_dir('vpn-plan-claim-').path}/session.json';
+    final first = ShearSession(store: File(path));
+    await first.loadOrCreate();
+    await first.setPassword('test-pass-1');
+    expect(await first.claimPrivacyVpn(), isTrue);
+    await first.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '10', 'pending': {'value': 10}});
+    first.releasePrivacyVpn();
+
+    final w = ShearSession(store: File(path));
+    await w.loadOrCreate();
+    await w.unlock('test-pass-1');
+    addTearDown(w.releasePrivacyVpn);
+    w.privacyVpnPlan = {'secret': 'cd' * 32, 'spent': '0'}; // stale: what w held before it claimed
+
+    // The claim's own write pauses just before it lands; meanwhile w asks another save.
+    final paused = Completer<void>();
+    final go = Completer<void>();
+    var hooks = 0;
+    debugSessionPersistWriteHook = () async {
+      if (hooks++ == 0) {
+        paused.complete();
+        await go.future;
+      }
+    };
+    addTearDown(() => debugSessionPersistWriteHook = null);
+    final claimed = w.claimPrivacyVpn();
+    await paused.future;
+    w.darkMode = !w.darkMode;
+    final other = w.persistDurable(); // its snapshot holds the stale plan
+    go.complete();
+    expect(await claimed, isTrue);
+    await other;
+    debugSessionPersistWriteHook = null;
+
+    final read = ShearSession(store: File(path));
+    await read.loadOrCreate();
+    await read.unlock('test-pass-1');
+    expect(read.privacyVpnPlan?['secret'], 'ab' * 32, reason: 'the stale plan never landed as the owner\'s');
+    expect(read.privacyVpnPlan?['pending'], {'value': 10}, reason: 'the kept payment survives');
+    expect(w.privacyVpnPlan?['secret'], 'ab' * 32, reason: 'the owner holds the plan it claimed');
+    expect(read.darkMode, w.darkMode, reason: 'the other save\'s own change landed');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a plan whose write lands after the plan was let go is said not saved', () async {
+    final path = '${_dir('vpn-plan-release-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '10'});
+    final paused = Completer<void>();
+    final go = Completer<void>();
+    debugSessionPersistWriteHook = () async {
+      if (!paused.isCompleted) paused.complete();
+      await go.future;
+    };
+    addTearDown(() => debugSessionPersistWriteHook = null);
+    final saving = a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '30', 'pending': {'value': 20}});
+    await paused.future;
+    a.releasePrivacyVpn(); // the tab closes while its save is on its way
+    go.complete();
+    await expectLater(saving, throwsA(isA<StateError>()));
+    debugSessionPersistWriteHook = null;
+    final read = ShearSession(store: File(path));
+    await read.loadOrCreate();
+    await read.unlock('test-pass-1');
+    expect(read.privacyVpnPlan?['spent'], '10', reason: 'the disk kept the plan the owner had saved');
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }
