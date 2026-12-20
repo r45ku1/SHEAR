@@ -215,7 +215,7 @@ void main() {
       expect(b.plan.spent, _rate * BigInt.from(10));
     });
 
-    // ---- round-2 lane findings
+    // ---- the node's word, one payer, a wallet file that may be damaged
 
     test('an app that restarted, or a session the node has not answered yet, buys nothing', () async {
       var pays = 0;
@@ -339,6 +339,9 @@ void main() {
       expect(b.plan.history.single['why'], 'rejected ?');
       expect(qrVpnRejectedLine('old'), contains('too old'));
       expect(QrVpnPlan.fromJson(b.plan.toJson()).history, b.plan.history);
+      final long = [for (var i = 0; i < 12; i++) {'receipt': {'value': i}, 'why': 'forgotten', 'at': i}];
+      final read = QrVpnPlan.fromJson({...b.plan.toJson(), 'history': long}).history;
+      expect(read.map((e) => e['at']), [4, 5, 6, 7, 8, 9, 10, 11], reason: 'the newest eight, as discarding keeps them');
     });
 
     test('a time ahead of the clock is brought back to now, so auto-pay goes on', () async {
@@ -393,7 +396,9 @@ void main() {
       final bad = QrVpnPlan.fromJson({...good, 'secret': 'zz'}, now: _july);
       expect(bad.secret, isNot('zz'));
       expect((bad.consentedRate, bad.spent), (null, BigInt.from(7)));
-      expect(bad.pending, {'creditId': _mine, 'value': 5});
+      expect(bad.pending?['value'], 5);
+      expect(bad.pending?['creditId'], isNot(_mine), reason: 'what it buys goes to the credit this wallet now holds');
+      expect(bad.pending?['creditId'], bad.creditId);
       final noSpend = QrVpnPlan.fromJson({...good, 'spent': 'x'}..remove('pending'), now: _july);
       expect(noSpend.spent, noSpend.cap);
       expect(_next(noSpend, _bill()), isA<QrVpnCapReached>());
@@ -435,15 +440,113 @@ void main() {
       expect(receipts.single, contains('"value":10000000000'));
     });
 
-    test('a hand-in the node refused paid nothing: the spend is taken back', () async {
-      final b = biller(pay: (code, amount, before) async {
-        await before(opening(amount));
-        throw QrError('qr_send_refused:fee');
-      });
+    test('a hand-in the node says it refused stays counted against the cap, its opening kept', () async {
+      // Only the node says so: a node that "refuses" and relays anyway never gets past the cap.
+      var t = _july;
+      var pays = 0;
+      final b = biller(
+        plan: _plan(consented: _rate, cap: _rate * BigInt.from(20)),
+        now: () => t,
+        pay: (code, amount, before) async {
+          pays++;
+          await before(opening(amount));
+          throw QrError('qr_send_refused:fee');
+        },
+      );
       await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
       expect(b.plan.pending, isNull);
-      expect(b.plan.spent, BigInt.zero);
-      expect(b.note, contains('Nothing was paid'));
+      expect(b.plan.spent, _rate * BigInt.from(10));
+      expect(b.note, kQrVpnRefusedKept);
+      expect(b.plan.history.single['why'], 'refused');
+      expect(b.plan.history.single['receipt'], containsPair('rho', 'cd' * 48));
+      for (var i = 0; i < 6; i++) {
+        t = t.add(const Duration(minutes: 11));
+        await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
+      }
+      expect(pays, 2, reason: 'the cap binds: 20 GiB, two refused top-ups, then nothing');
+      expect(b.step, isA<QrVpnCapReached>());
+    });
+
+    test('a top-up that could not be made waits before the next proof', () async {
+      var t = _july;
+      var pays = 0;
+      final b = biller(
+        now: () => t,
+        pay: (code, amount, before) async {
+          pays++;
+          throw QrError('qr_send_not_at_tip');
+        },
+      );
+      await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
+      for (var i = 0; i < 30; i++) {
+        t = t.add(const Duration(seconds: 2));
+        await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
+      }
+      expect(pays, 1, reason: 'not one proof every poll');
+      expect(b.step, isA<QrVpnSoon>());
+      t = t.add(kQrVpnRetryAfter);
+      await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
+      expect(pays, 2);
+    });
+
+    test('a counted top-up whose credit is already used up never wedges auto-pay', () async {
+      var t = _july;
+      var pays = 0;
+      final b = biller(
+        plan: _plan(consented: _rate, pending: {'creditId': _mine, 'value': 10}),
+        now: () => t,
+        pay: (code, amount, before) async {
+          pays++;
+          await before(opening(amount));
+        },
+      );
+      // The resend answers ok (redeemed); the node's word on the credit is that it is empty.
+      await b.round(bill: _bill(state: 'empty'), credit: credit, receipt: okReceipt);
+      expect(b.plan.awaitingUse, isTrue);
+      await b.round(bill: _bill(state: 'empty'), credit: credit, receipt: pendingReceipt);
+      expect(b.plan.awaitingUse, isTrue, reason: 'a status may predate the ok for a little while');
+      t = t.add(kQrVpnReceiptEvery);
+      await b.round(bill: _bill(state: 'empty'), credit: credit, receipt: pendingReceipt);
+      expect(b.plan.awaitingUse, isFalse);
+      expect(pays, 1, reason: 'the credit is empty: the next top-up goes ahead');
+      // Read back from the file, the flag is cleared by the first status about this credit.
+      final c = biller(plan: _plan(consented: _rate, awaitingUse: true), pay: (code, amount, before) async => before(opening(amount)));
+      await c.round(bill: _bill(state: 'none'), credit: credit, receipt: pendingReceipt);
+      expect(c.plan.awaitingUse, isFalse);
+      // Stop and Agree clear it too.
+      final d = biller(plan: _plan(consented: _rate, awaitingUse: true), pay: (code, amount, before) async {});
+      await d.stop();
+      expect(d.plan.awaitingUse, isFalse);
+    });
+
+    test('no credit goes to the app before consent, a top-up or a payment to count', () async {
+      final handed = <String>[];
+      Future<bool> give(String s, BigInt? r) async {
+        handed.add(s);
+        return true;
+      }
+
+      final b = biller(plan: _plan(), pay: (code, amount, before) async {});
+      await b.round(bill: _bill(credit: false), credit: give, receipt: okReceipt);
+      expect(handed, isEmpty);
+      final paidOnce = biller(plan: _plan(lastTopUp: _july.millisecondsSinceEpoch), pay: (code, amount, before) async {});
+      await paidOnce.round(bill: _bill(credit: false), credit: give, receipt: okReceipt);
+      expect(handed, hasLength(1), reason: 'stopped after paying: the GiB bought stay usable');
+    });
+
+    test('a claim whose save fails says so, not "another window"', () async {
+      final b = QrVpnBiller(
+        plan: _plan(consented: _rate),
+        save: (p) async {},
+        pay: (code, amount, before) async {},
+        spendable: () => BigInt.from(10).pow(12),
+        levy: _levy,
+        now: () => _july,
+        claim: () async => throw StateError('session_locked'),
+      );
+      await b.round(bill: _bill(), credit: credit, receipt: okReceipt);
+      expect(b.note, kQrVpnCannotSave);
+      expect(b.step, isNot(isA<QrVpnOtherPayer>()));
     });
 
     test('Stop auto-pay or a lower cap while a top-up is proved stops it before it is handed in', () async {
@@ -575,14 +678,19 @@ void main() {
       expect(find.textContaining('to she1test, up to'), findsOneWidget, reason: 'the consent names the payee');
       expect(find.textContaining('while this tab is open'), findsOneWidget);
       expect(paid, isEmpty);
-      // The app is handed the credit secret over loopback, and nothing else of the wallet.
-      expect(link.calls.where((x) => x.startsWith('credit ')).single, 'credit ${'ab' * 32} null');
+      // Before consent the app is not even handed the credit: the node is shown nothing to link.
+      expect(link.calls.where((x) => x.startsWith('credit ')), isEmpty);
+      expect(find.textContaining('sees this device\'s IP address'), findsOneWidget, reason: 'the node sees the IP: said plainly');
+      expect(find.textContaining('never who you are'), findsNothing);
       await t.ensureVisible(find.byKey(const Key('vpn-consent')));
       await t.tap(find.byKey(const Key('vpn-consent')));
       await t.pump();
       await t.pump();
       expect(saved.last.consentedRate, _rate);
       expect(saved.last.payee, qrVpnPayee('she1test'));
+      await t.pump(const Duration(seconds: 3));
+      // Once agreed, the app is handed the credit secret over loopback, and nothing else of the wallet.
+      expect(link.calls.where((x) => x.startsWith('credit ')).first, 'credit ${'ab' * 32} $_rate');
     });
 
     testWidgets('an app without this wallet\'s credit is handed it, and nothing is paid on that status', (t) async {

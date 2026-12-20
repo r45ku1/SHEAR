@@ -143,7 +143,7 @@ Future<Socket> qrPrivacyVpnDial() =>
 
 /// The app's loopback control API.
 class QrPrivacyVpnLink {
-  QrPrivacyVpnLink({QrVpnDial? dial, DateTime Function()? now, Random? random})
+  QrPrivacyVpnLink({QrVpnDial? dial, DateTime Function()? now, Random? random, this.callLimit = const Duration(seconds: 20)})
       : _dial = dial ?? qrPrivacyVpnDial,
         _clock = now ?? DateTime.now,
         _random = random ?? Random.secure();
@@ -151,9 +151,16 @@ class QrPrivacyVpnLink {
   final DateTime Function() _clock;
   final Random _random;
 
+  /// How long one call may take, its whole answer included (a disconnect, three times this).
+  final Duration callLimit;
+
   /// code 0: nothing answered; -1: not an answer; -2: an answer that does not prove itself.
   /// [seal] names the body fields sealed for this call.
-  Future<({int code, Object? body})> _call(String method, String path, String? code, [Map<String, Object?>? body, Set<String> seal = const {}]) async {
+  /// [limit] bounds the whole answer, not only the gap between its bytes: a program that
+  /// sends a byte now and then holds a call no longer than this.
+  Future<({int code, Object? body})> _call(String method, String path, String? code,
+      [Map<String, Object?>? body, Set<String> seal = const {}, Duration? limit]) async {
+    final within = limit ?? callLimit;
     final Socket s;
     try {
       s = await _dial();
@@ -182,14 +189,19 @@ class QrPrivacyVpnLink {
       if (raw != null) s.add(raw);
       await s.flush();
       final got = <int>[];
-      await for (final chunk in s.timeout(const Duration(seconds: 15))) {
+      var tooBig = false;
+      await s.timeout(within).takeWhile((chunk) {
         got.addAll(chunk);
-        if (got.length > kQrPrivacyVpnAnswerCap) return (code: -1, body: null);
-      }
+        tooBig = got.length > kQrPrivacyVpnAnswerCap;
+        return !tooBig;
+      }).drain<void>().timeout(within);
+      if (tooBig) return (code: -1, body: null);
       final a = qrPrivacyVpnParse(got);
       if (key == null || a.code == 401 || a.code < 0) return (code: a.code, body: a.body);
-      // Nothing is taken from an answer that does not prove the app holds the code.
-      if (a.proof == null || !_same(a.proof!, qrVpnProof(key, n, a.code, a.raw))) return (code: -2, body: null);
+      // Nothing is taken from an answer that does not prove the app holds the code. The app
+      // itself refuses some calls before it can prove anything (busy, too large): an unproved
+      // refusal is only "refused", and only an unproved yes is an impostor's.
+      if (a.proof == null || !_same(a.proof!, qrVpnProof(key, n, a.code, a.raw))) return (code: a.code >= 400 ? -3 : -2, body: null);
       return (code: a.code, body: a.body);
     } catch (_) {
       return (code: -1, body: null);
@@ -210,6 +222,7 @@ class QrPrivacyVpnLink {
     if (r.code == 0) return const QrVpnStatus(state: 'noApp');
     if (r.code == 401) return const QrVpnStatus(state: 'pairing');
     if (r.code == -2) return const QrVpnStatus(state: 'impostor');
+    if (r.code == -3) return const QrVpnStatus(state: 'error', error: kQrVpnRefused);
     if (r.code != 200) return const QrVpnStatus(state: 'error', error: 'The app did not answer as it should.');
     return QrVpnStatus.fromJson(r.body);
   }
@@ -217,7 +230,8 @@ class QrPrivacyVpnLink {
   Future<QrVpnStatus> status(String code) async => _of(await _call('GET', '/v1/status', code));
   Future<QrVpnStatus> connect(String code, {required bool killSwitch}) async =>
       _of(await _call('POST', '/v1/connect', code, {'country': 'FI', 'killSwitch': killSwitch}));
-  Future<QrVpnStatus> disconnect(String code) async => _of(await _call('POST', '/v1/disconnect', code, {}));
+  // The app answers a disconnect once its tunnel is down, which can take it up to 45 s.
+  Future<QrVpnStatus> disconnect(String code) async => _of(await _call('POST', '/v1/disconnect', code, {}, const {}, callLimit * 3));
 
   /// Hands the app this wallet's bearer credit, sealed (the app keeps it in memory only), and
   /// the rate the user agreed to. True only when the app proved it took it.
@@ -271,7 +285,14 @@ const String kQrVpnIntro =
     'The tunnel runs in the Shear Privacy VPN app; this vortice shows it and switches it on and off.';
 const String kQrVpnNoApp = 'The Shear Privacy VPN app is not running on this device. Open it (or install it), then come back.';
 const String kQrVpnPairing = 'Paste the pairing code from the app: Settings, Pairing code for Continuum.';
-const String kQrVpnPairingWrong = 'The app refused this pairing code. Copy it again from the app\'s Settings.';
+const String kQrVpnPairingWrong =
+    'The app, or a program on its port, did not accept this pairing code. Copy it again from the app\'s Settings.';
+const String kQrVpnRefused = 'The app refused the request. Try again in a moment.';
+const String kQrVpnCapShape = 'A monthly cap is an amount in SHE, up to 1,000,000.';
+const String kQrVpnWhatTheNodeSees =
+    'No account. While connected, the Finland node sees this device\'s IP address, as any VPN server does, the amount '
+    'of each payment and an anonymous credit. It never sees your wallet address or your other payments, and it can tell '
+    'which sessions used one credit.';
 const String kQrVpnCodeShape = 'A pairing code is 24 letters and digits, in six groups of four.';
 const String kQrVpnImpostor =
     'Something that is not the Shear Privacy VPN app answers on its port, and it does not hold the pairing code. '

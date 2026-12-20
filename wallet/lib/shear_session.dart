@@ -245,7 +245,8 @@ Future<Map<String, dynamic>> sealSessionSave({
   final stamp = identityHashCode(Isolate.current).toString();
   // The Privacy VPN plan on disk, when the disk copy is known: a save that does not own the
   // plan (ShearSession.claimPrivacyVpn) writes that one back, never its own.
-  var diskVpnPlanKnown = false;
+  // No file yet: no plan on disk either.
+  var diskVpnPlanKnown = !(File(path).existsSync() && File(path).lengthSync() > 0);
   Object? diskVpnPlan;
   var derivations = 0;
   var opens = 0;
@@ -1118,7 +1119,7 @@ class ShearSession {
 
   /// Takes the Privacy VPN billing for this session if no other session or process holds it,
   /// and starts from the plan on disk (a save made under the lock, before owning, reads it).
-  /// False when another holds it, or the save fails.
+  /// False when another holds it; throws (and holds nothing) when the save fails.
   Future<bool> claimPrivacyVpn() async {
     if (_ownsVpnPlan) return true;
     final lockPath = '${_resolvedSessionPath(store.path)}.privacy-vpn.lock';
@@ -1140,8 +1141,9 @@ class ShearSession {
     try {
       await persistDurable();
     } catch (_) {
+      // Not another window: this one could not save. Said apart from "another window pays".
       releasePrivacyVpn();
-      return false;
+      rethrow;
     }
     _ownsVpnPlan = true;
     return true;
@@ -1162,7 +1164,7 @@ class ShearSession {
     }
   }
 
-  /// Lets the Privacy VPN billing go (the session locked or closed).
+  /// Lets the Privacy VPN billing go (the app's state is disposed; process exit lets it go too).
   void releasePrivacyVpn() {
     _ownsVpnPlan = false;
     final f = _vpnLockFile;
@@ -1240,6 +1242,7 @@ class ShearSession {
       return;
     }
     var fd = -1;
+    RandomAccessFile? winLock;
     try {
       // Resolved once: the lock sits beside the file the write lands in, so
       // every spelling locks and writes one file (round 17 CA P3-1).
@@ -1247,7 +1250,16 @@ class ShearSession {
       // A first save into folders not made yet: the lock sits beside the
       // file, so its folder is made before the lock is opened (round 19).
       Directory(p.dirname(target)).createSync(recursive: true);
-      if (!Platform.isWindows) fd = _openSessionLock('$target.lock');
+      if (!Platform.isWindows) {
+        fd = _openSessionLock('$target.lock');
+      } else {
+        // The same lock file through LockFileEx (per handle), so another process's
+        // read, merge and write of this file never interleaves with this one's: a
+        // window that does not hold the Privacy VPN plan writes back the plan it read,
+        // and must not write it over one the owner wrote meanwhile.
+        winLock = File('$target.lock').openSync(mode: FileMode.append);
+        await winLock.lock(FileLock.blockingExclusive);
+      }
       // CA-R12-1: under the lock, a session that guards its file never
       // replaces a copy another process wrote since it loaded. Checked here
       // so a changed file is refused before the seal opens it, and again
@@ -1325,6 +1337,12 @@ class ShearSession {
       }
     } finally {
       if (fd >= 0) _unlockSessionLock(fd);
+      if (winLock != null) {
+        try {
+          await winLock.unlock();
+        } catch (_) {}
+        await winLock.close();
+      }
       gate.complete();
       // The last writer in the queue drops the key, so the map holds only files with a write queued.
       if (identical(_persistTails[key], gate.future)) _persistTails.remove(key);

@@ -42,6 +42,8 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
   bool _busy = false;
   bool _killSwitch = false;
   String? _codeLine;
+  String? _capLine;
+  bool _asking = false; // one status call at a time: a slow program on the port piles up nothing
   QrVpnStatus _s = const QrVpnStatus(state: 'unknown');
   Timer? _timer;
   final _capCtrl = TextEditingController();
@@ -68,7 +70,16 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
   }
 
   Future<void> _refresh() async {
-    if (_busy) return;
+    if (_busy || _asking) return;
+    _asking = true;
+    try {
+      await _ask();
+    } finally {
+      _asking = false;
+    }
+  }
+
+  Future<void> _ask() async {
     final QrVpnStatus next;
     if (_code.isEmpty) {
       next = await _link.present() ? const QrVpnStatus(state: 'pairing') : const QrVpnStatus(state: 'noApp');
@@ -101,9 +112,13 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
 
   Future<void> _setCap() async {
     final cap = qrParseVpnShe(_capCtrl.text);
-    if (cap == null) return;
+    if (cap == null) {
+      setState(() => _capLine = kQrVpnCapShape);
+      return;
+    }
     await widget.biller?.setCap(cap);
     _capCtrl.clear();
+    if (mounted) setState(() => _capLine = 'The monthly cap is now ${qrVpnShe(cap)}.');
   }
 
   String _stepLine(QrVpnStep s) => switch (s) {
@@ -144,9 +159,9 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
           Text('This month: ${qrVpnShe(month.month == plan.month ? plan.spent : month.spent)} of a ${qrVpnShe(plan.cap)} cap', key: const Key('vpn-spent')),
           const SizedBox(height: 6),
           Text(
-            'Auto-pay buys 10 GiB (${qrVpnShe(bill.rate * kQrVpnTopUpGib)} at this rate) from Spendable when less than 2 GiB is left, '
-            'never past your monthly cap, while this tab is open. Unused GiB carry over. No account: the node sees the payment '
-            'and an anonymous credit, never who you are; it can tell which sessions used one credit.',
+            'Auto-pay buys 10 GiB (${qrVpnShe(bill.rate * kQrVpnTopUpGib)} at this rate, plus the network levy) from Spendable '
+            'when less than 2 GiB is left, never past your monthly cap, while this tab is open. Unused GiB carry over. '
+            '$kQrVpnWhatTheNodeSees',
             style: const TextStyle(fontSize: 11),
           ),
           if (line.isNotEmpty) ...[
@@ -192,6 +207,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
             const SizedBox(width: 8),
             OutlinedButton(key: const Key('vpn-cap-set'), onPressed: () => unawaited(_setCap()), child: const Text('Set cap')),
           ]),
+          if (_capLine != null) Text(_capLine!, key: const Key('vpn-cap-line'), style: const TextStyle(fontSize: 11)),
         ]),
       ),
     ];

@@ -14,11 +14,14 @@ import { H } from '../../crypto/qr/suite.js';
 import { bech32mEncode } from '../../crypto/qr/bech32m.js';
 
 export const PRIVACY_VPN_PROGRAM = 'shear-privacy-vpn-v1';
-// The vortice's code: its loopback link to the Shear Privacy VPN app, and its tab.
+// The vortice's code: its loopback link to the Shear Privacy VPN app, its tab, its billing and
+// its top-up (where the money goes). The wallet file's lock and save (shear_session.dart) are the
+// wallet's own code, under the wallet's own review, and are not in this hash.
 export const PRIVACY_VPN_FILES = Object.freeze([
   'wallet/lib/qr/qr_privacy_vpn.dart',
   'wallet/lib/qr/qr_privacy_vpn_panel.dart',
   'wallet/lib/qr/qr_privacy_vpn_billing.dart',
+  'wallet/lib/qr/qr_privacy_vpn_pay.dart',
 ]);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

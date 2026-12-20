@@ -1,5 +1,6 @@
 // The Privacy VPN vortice: its code hash and key, the loopback link to the Shear Privacy VPN
 // app, and its tab. The tunnel is never in the wallet (qr_guard_sites_test.dart).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -32,6 +33,8 @@ class FakeApp {
   String code = _code;
   String? forge; // null, 'noProof' or 'otherCode'
   final credits = <String>[]; // the credits it unsealed
+  final receipts = <Map<String, Object?>>[]; // receipts as unsealed, with the raw request
+  int? refuseWith; // answer every signed call with this status, unproved (the app's own refusals)
 
   Future<void> start() async {
     server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -75,6 +78,18 @@ class FakeApp {
         forge == null && qrVpnAuthHeader(key, parts[0], parts[1], int.parse(auth.group(1)!), [for (var i = 0; i < 32; i += 2) int.parse(auth.group(2)!.substring(i, i + 2), radix: 16)], body) !=
             '${auth.group(1)}.${auth.group(2)}.${auth.group(3)}') {
       return forge == null ? reply(401, {'error': 'pairing'}, prove: false) : reply(200, {'state': 'on', 'billing': null});
+    }
+    if (refuseWith != null) return reply(refuseWith!, {'error': 'busy'}, prove: false);
+    if (line.startsWith('POST /v1/receipt ')) {
+      final j = Map<String, Object?>.from(jsonDecode(utf8.decode(body)) as Map);
+      final n = auth.group(2)!;
+      receipts.add({
+        ...j,
+        'rho': qrVpnSeal(key, 'rho', n, j['rho']! as String),
+        'r': qrVpnSeal(key, 'r', n, j['r']! as String),
+        'request': req,
+      });
+      return reply(200, {'state': 'ok', 'bytesLeft': 7, 'reason': null});
     }
     if (line.startsWith('POST /v1/credit ')) {
       final sealed = (jsonDecode(utf8.decode(body)) as Map)['credit'] as String;
@@ -144,7 +159,7 @@ class MemoryLink extends QrPrivacyVpnLink {
 void main() {
   group('code and key', () {
     test('the shipped hash is the hash of the vortice files as they are', () {
-      expect(kQrPrivacyVpnFiles, ['wallet/lib/qr/qr_privacy_vpn.dart', 'wallet/lib/qr/qr_privacy_vpn_panel.dart', 'wallet/lib/qr/qr_privacy_vpn_billing.dart']);
+      expect(kQrPrivacyVpnFiles, ['wallet/lib/qr/qr_privacy_vpn.dart', 'wallet/lib/qr/qr_privacy_vpn_panel.dart', 'wallet/lib/qr/qr_privacy_vpn_billing.dart', 'wallet/lib/qr/qr_privacy_vpn_pay.dart']);
       expect(qrHexOf(qrVorticeCodeHash(kQrPrivacyVpnProgram, _files())), kQrPrivacyVpnCodeHash);
     });
 
@@ -222,6 +237,16 @@ void main() {
         expect(await app.link().credit(_code, secret, null), isFalse, reason: forge);
         expect(await app.link().receipt(_code, {'creditId': 'cd' * 48, 'value': 1, 'rho': 'ef' * 48, 'r': '01' * 32}), isNull, reason: forge);
       }
+      app.forge = null;
+      // The opening goes sealed: neither rho nor r is on the wire in clear.
+      final rho = '6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90919293';
+      final r = 'a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf';
+      final ans = await app.link().receipt(_code, {'creditId': 'cd' * 48, 'value': 10, 'rho': rho, 'r': r});
+      expect(ans?['state'], 'ok');
+      final got = app.receipts.single;
+      expect((got['rho'], got['r'], got['value']), (rho, r, 10));
+      expect((got['request']! as String).contains(rho), isFalse);
+      expect((got['request']! as String).contains(r), isFalse);
       expect(qrVpnTitle(const QrVpnStatus(state: 'impostor')), 'Not the app');
       expect(qrVpnLine(const QrVpnStatus(state: 'impostor')), kQrVpnImpostor);
     });
@@ -239,6 +264,40 @@ void main() {
           'a3666cc5d485735f90cc8745cbb093792bbcaa7e43827a527355ef8c69d6a748');
       expect(qrVpnSeal(key, 'rho', n, '6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90919293'),
           'ebc951df0e86df732177fccd65cf4445a0b449aaa0ae28b502727bed8d9f97e988e33cf096283c44928beec5a342f1c3');
+      expect(qrVpnSeal(key, 'r', n, 'a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf'),
+          '18d8359b5c710a75747fa33c02b4c4b8202866cb0f653444fc747776d1fd76a9');
+      expect(qrVpnAuthHeader(key, 'GET', '/v1/status', 1767225600, unhex(n), const []),
+          '1767225600.$n.d534921d34e939871363df32ff5882faa28005922f124df989e9e97888630844');
+    });
+
+    test('the app\'s own unproved refusals read as refused, never as an impostor', () async {
+      final app = FakeApp();
+      await app.start();
+      addTearDown(app.server.close);
+      for (final code in [400, 403, 413, 415, 503]) {
+        app.refuseWith = code;
+        final st = await app.link().status(_code);
+        expect((st.state, st.error), ('error', kQrVpnRefused), reason: '$code');
+      }
+      expect(kQrVpnPairingWrong, contains('or a program on its port'));
+    });
+
+    test('a program that drips its answer holds a call no longer than the limit', () async {
+      final drip = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(drip.close);
+      drip.listen((s) {
+        final tm = Timer.periodic(const Duration(milliseconds: 50), (_) => s.add([0x48]));
+        s.done.then((_) {}, onError: (_) {});
+        s.listen((_) {}, onDone: () {
+          tm.cancel();
+          s.destroy();
+        }, onError: (_) => tm.cancel());
+      });
+      final link = QrPrivacyVpnLink(dial: () => Socket.connect(InternetAddress.loopbackIPv4, drip.port), callLimit: const Duration(milliseconds: 400));
+      final clock = Stopwatch()..start();
+      final st = await link.status(_code);
+      expect(st.state, 'error');
+      expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
     });
 
     test('a wrong code is "pairing", no app is "noApp", never connected', () async {

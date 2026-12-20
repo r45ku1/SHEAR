@@ -1,11 +1,30 @@
-// The Privacy VPN vortice's billing plan is written by one process only (wallet lane, round 2,
-// MEDIUM-4): the one that holds the lock beside the wallet file. Every other save of the same
+// The Privacy VPN vortice's billing plan is written by one process only: the one that holds
+// the lock beside the wallet file. Every other save of the same
 // file keeps the plan that is on disk, so a second window can neither pay nor wipe out a
 // payment the first one has kept but the node has not counted yet.
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shear_wallet/shear_session.dart';
+
+/// The paying window, in its own isolate (its own save queue, as another process has): it
+/// claims the plan, says so, then on "go" saves a new plan and says when it is on disk.
+Future<void> _payingWindow(List<Object?> args) async {
+  final out = args[0]! as SendPort;
+  final inbox = ReceivePort();
+  out.send(inbox.sendPort);
+  final a = ShearSession(store: File(args[1]! as String));
+  await a.loadOrCreate();
+  await a.unlock(args[2]! as String);
+  out.send(await a.claimPrivacyVpn());
+  await inbox.first;
+  await a.savePrivacyVpnPlan({'secret': 'cd' * 32, 'spent': '20', 'pending': {'value': 20}});
+  out.send('saved');
+  a.releasePrivacyVpn();
+  inbox.close();
+}
 
 Directory _dir(String label) {
   final dir = Directory.systemTemp.createTempSync(label);
@@ -77,4 +96,49 @@ void main() {
     await b.unlock('test-pass-1');
     expect(b.privacyVpnPlan?['secret'], 'ab' * 32);
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a save by the other window never lands over a plan the paying window wrote meanwhile', () async {
+    // The other window reads the plan on disk, then the paying window writes a new one, then
+    // the other window writes: under the file lock the paying window waits for it, so the
+    // file ends with the paying window's plan. Without the lock (as Windows had none) the
+    // stale plan the other window read would land last.
+    final path = '${_dir('vpn-plan-race-').path}/session.json';
+    final first = ShearSession(store: File(path));
+    await first.loadOrCreate();
+    await first.setPassword('test-pass-1');
+    expect(await first.claimPrivacyVpn(), isTrue);
+    await first.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '10'});
+    first.releasePrivacyVpn();
+    final other = ShearSession(store: File(path));
+    await other.loadOrCreate();
+    await other.unlock('test-pass-1');
+
+    final from = ReceivePort();
+    addTearDown(from.close);
+    final said = StreamIterator(from);
+    await Isolate.spawn(_payingWindow, [from.sendPort, path, 'test-pass-1']);
+    expect(await said.moveNext(), isTrue);
+    final toPayer = said.current as SendPort;
+    expect(await said.moveNext(), isTrue);
+    expect(said.current, isTrue, reason: 'the paying window claims the plan');
+
+    var once = true;
+    debugSessionPersistWriteHook = () async {
+      if (!once) return;
+      once = false;
+      toPayer.send('go'); // the paying window saves now, while this save is between its read and its write
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    };
+    addTearDown(() => debugSessionPersistWriteHook = null);
+    other.darkMode = !other.darkMode;
+    await other.persistDurable();
+    debugSessionPersistWriteHook = null;
+    expect(await said.moveNext().timeout(const Duration(seconds: 90)), isTrue);
+    expect(said.current, 'saved');
+
+    final back = ShearSession(store: File(path));
+    await back.loadOrCreate();
+    await back.unlock('test-pass-1');
+    expect(back.privacyVpnPlan?['secret'], 'cd' * 32, reason: 'the paying window\'s plan, not the stale one');
+  }, timeout: const Timeout(Duration(minutes: 4)));
 }

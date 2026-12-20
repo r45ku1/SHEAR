@@ -47,6 +47,7 @@ import 'qr/qr_launchpad_code.dart';
 import 'qr/qr_launchpad_panel.dart';
 import 'qr/qr_privacy_vpn.dart' show kQrPrivacyVpnProgram;
 import 'qr/qr_privacy_vpn_billing.dart';
+import 'qr/qr_privacy_vpn_pay.dart';
 import 'qr/qr_privacy_vpn_panel.dart';
 import 'qr/qr_vortices.dart';
 import 'qr/qr_send_panel.dart';
@@ -815,6 +816,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
     _qr?.controller.removeListener(_onQrWallet);
     _qr?.controller.dispose();
     unawaited(_followKeeper.release());
+    session.releasePrivacyVpn(); // another window on this wallet may pay from here on
     _qrNodeCtrl.dispose();
     _ownNodeCtrl.dispose();
     _reserveLockSetsCtrl.dispose();
@@ -2333,15 +2335,13 @@ class ShearWalletAppState extends State<ShearWalletApp>
   Future<void> _payPrivacyVpn(String payCode, BigInt amount, Future<void> Function(QrVpnOpening opening) beforeHandIn) async {
     final w = _qr;
     if (w == null) throw QrError('qr_send_not_at_tip');
-    final to = qrDecodePayCode(payCode);
-    await w.controller.send(
-      to: to,
-      amount: amount,
-      fee: kQrSendLevy,
+    await qrVpnPay(
+      controller: w.controller,
       book: w.network.book,
       prove: widget.qrProve ?? qrProve,
-      // The opening as built, checked against the send's own commitment (qrVpnOpeningOf).
-      beforeHandIn: (made) => beforeHandIn(qrVpnOpeningOf(made, to.addr)),
+      payCode: payCode,
+      amount: amount,
+      beforeHandIn: beforeHandIn,
     );
   }
   bool _qrJoining = false;
