@@ -74,7 +74,7 @@ test('the command refuses settings it cannot take with 2, and its help names mai
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /Shear's Quantum-Immune Ledger Locks/);
   // Mainnet, the default network, has no corner label: the help starts with the usage.
-  assert.equal(help.stdout.split('\n')[0], "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node.");
+  assert.equal(help.stdout.split('\n')[0], "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node, or on a pool.");
   assert.doesNotMatch(help.stdout, /Public Testnet/);
   assert.match(help.stdout, /default: mainnet/);
 });

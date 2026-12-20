@@ -42,7 +42,7 @@ test('over TLS the miner is given a job and its share is taken; a certificate th
   const { poolMiner, dialPool } = await import('../quill/pool.js');
   const { startShearPool } = await import('../../pool/src/shear_boot.js');
   const dir = mkdtempSync(join(tmpdir(), 'sheark-tls-'));
-  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { encoding: 'utf8' });
+  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { encoding: 'utf8', timeout: 60_000 });
   assert.equal(made.status, 0, made.stderr);
   const cert = readFileSync(join(dir, 'cert.pem'));
   const live = await startShearPool({ book: QR_REGTEST_NAME });

@@ -32,7 +32,7 @@ function run(set) {
     writeFileSync(join(dir, 'example.sh'), text);
     writeFileSync(join(dir, 'shear-k'), '#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done\n');
     chmodSync(join(dir, 'shear-k'), 0o755);
-    const r = spawnSync('sh', [join(dir, 'example.sh')], { encoding: 'utf8' });
+    const r = spawnSync('sh', [join(dir, 'example.sh')], { encoding: 'utf8', timeout: 30_000 });
     return { status: r.status, args: r.stdout.split('\n').filter((l) => l !== ''), err: r.stderr };
   } finally {
     rmSync(dir, { recursive: true, force: true });

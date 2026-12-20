@@ -51,7 +51,7 @@ MINER_PACKAGE = "sheark-miner/quill/package.json"
 TESTNET_LABEL = "Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)"
 # The first line of --help when no network is named: mainnet, the default, has no corner label.
 SENTINEL_HELP_FIRST = "Shear Sentinel: a full node of Shear's Quantum-Immune Ledger Locks."
-MINER_HELP_FIRST = "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node."
+MINER_HELP_FIRST = "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node, or on a pool."
 COMMON = (
     "runtime/PIN",
     "sentinel/package.json",
