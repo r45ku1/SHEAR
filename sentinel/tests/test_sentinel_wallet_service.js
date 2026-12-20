@@ -17,6 +17,7 @@ import { blockBody } from '../../crypto/qr/block.js';
 import { QPeers } from '../../crypto/qr/peer.js';
 import { walletKeys, devNode, honestNodeMiner, honestQClaim, honestQTx, attackQTx } from '../../crypto/qr/dev_kit.js';
 import { walletService, walletAnswer, WALLET_MSG as W, WALLET_RANGE, WALLET_SUBMIT, WALLET_SUBMIT_MAX } from '../src/wallet_service.js';
+import * as walletServiceModule from '../src/wallet_service.js';
 
 let made = null;
 function chain() {
@@ -219,6 +220,72 @@ test('past the connection limit a new connection is closed at once; the others g
     b.close();
     c.close();
   }, { maxConnections: 2 });
+});
+
+// PROT P2-2 (round 2): the port has two bounds besides its count. A link that has completed no
+// request for the idle time is closed by the node (a wallet at the tip asks on each of its links
+// every round), and one remote address (IPv4, or an IPv6 /64) holds at most WALLET_PER_ADDRESS
+// links; loopback (a pool or a desktop wallet beside its own node) is not capped by address.
+const standIn = { height: 7, network: { genesis: { timeMs: 1 } }, mempool: { byRate: () => [] } };
+async function standInServing(fn, more = {}) {
+  const svc = walletService({ node: standIn, book: QR_REGTEST_BOOK, host: '127.0.0.1', port: 0, ...more });
+  const port = await svc.listen();
+  try {
+    await fn({ svc, port });
+  } finally {
+    await svc.close();
+  }
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a link that asks nothing for the idle time is closed by the node; one that keeps asking is not', async () => {
+  await standInServing(async ({ port }) => {
+    const quiet = await dial(port);
+    const busy = await dial(port);
+    const started = Date.now();
+    let quietAt = null;
+    quiet.closed().then(() => (quietAt = Date.now() - started));
+    for (let i = 0; i < 12; i++) {
+      busy.say({ t: W.hello, v: 1 });
+      assert.equal((await busy.next())?.t, W.status, `ask ${i + 1} is served`);
+      await pause(100);
+    }
+    assert.ok(quietAt !== null && quietAt >= 250, `the quiet link was closed after the idle time (${quietAt} ms)`);
+    assert.equal(busy.isClosed, false, 'a link that asks is kept');
+    busy.close();
+  }, { idleMs: 300 });
+  assert.equal(walletServiceModule.WALLET_IDLE_MS, 120_000);
+});
+
+test('one address holds at most WALLET_PER_ADDRESS links: the next from it is closed at once, another address is served; an IPv6 /64 is one address; loopback is not capped', async () => {
+  const PER = 16;
+  const from = [];
+  await standInServing(async ({ port }) => {
+    const open = [];
+    const served = async (address, why) => {
+      from.push(address);
+      const w = await dial(port);
+      open.push(w);
+      w.say({ t: W.hello, v: 1 });
+      assert.equal((await w.next())?.t, W.status, why);
+    };
+    for (let i = 0; i < PER; i++) await served('192.0.2.7', `link ${i + 1} of 192.0.2.7`);
+    from.push('192.0.2.7');
+    await assert.rejects(dial(port), 'one link more from 192.0.2.7 is closed at once');
+    await served('192.0.2.8', 'another address is served');
+    from.push('::ffff:192.0.2.7');
+    await assert.rejects(dial(port), 'the same IPv4 address written as IPv6');
+    for (let i = 0; i < PER; i++) await served(`2001:db8:1:2::${(i + 1).toString(16)}`, `link ${i + 1} of the /64`);
+    from.push('2001:db8:1:2:ffff:ffff:ffff:ffff');
+    await assert.rejects(dial(port), 'one link more from the same /64 is closed at once');
+    await served('2001:db8:1:3::1', 'another /64 is served');
+    for (let i = 0; i < PER + 4; i++) await served(i % 2 ? '::1' : '127.0.0.1', `loopback link ${i + 1}`);
+    open[0].close();
+    await pause(100);
+    await served('192.0.2.7', 'a place of the address that came free is given to the next');
+    for (const w of open) w.close();
+  }, { remoteOf: (socket) => from.shift() ?? socket.remoteAddress });
+  assert.equal(walletServiceModule.WALLET_PER_ADDRESS, PER);
 });
 
 test('a block the node cannot serve is answered with its reason in the range, not a broken one', () => {

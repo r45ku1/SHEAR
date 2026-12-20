@@ -163,5 +163,43 @@ void main() {
       expect((await poll.tick(l, fresh)).failed, isFalse);
       expect(poll.uiItems, 1);
     }, skip: skip);
+
+    // PA P2-1 (round 2): a change of the scan slots (a private code made or entered, the restore
+    // tick) is no network event: the link is kept and asked as before, at its time. What it was
+    // sent is opened again here, with the new slots, from the bytes the view keeps.
+    test('a private code made while the link lists things keeps the link: it is asked as before, not dialled again; a payment to the new code already listed shows with no new page', () async {
+      // The stand-in job: item 2 makes a note that only a second slot's keys open.
+      final slotsSeen = <int>[];
+      Future<List<QrWaitingSeen?>> runSlots(QrWaitingJob job) async {
+        slotsSeen.add(job.delivery.length);
+        return [
+          for (final it in job.items)
+            () {
+              final k = (it['core'] as Uint8List)[0] | (it['core'] as Uint8List)[1] << 8;
+              final opens = k == 2 && job.delivery.length >= 2;
+              return QrWaitingSeen(_digest(k), const [], [if (opens) QrWaitingOpened(Uint8List(48)..[0] = 0xc2, BigInt.from(700), Uint8List(48), Uint8List(0))]);
+            }(),
+        ];
+      }
+
+      final poll = QrIncomingPoll(run: runSlots);
+      final l = ledger();
+      final link = _Scripted([_answer([1, 2]), _answer([3]), _answer([])]);
+      final t1 = await poll.tick(l, link);
+      expect([t1.asked, t1.failed], [true, false]);
+      expect(poll.all, isEmpty, reason: 'no slot opens item 2 yet');
+      final before = l.codes.scanSlots(l.height + 1).length;
+      l.codes.make(l.keys, height: l.height);
+      expect(l.codes.scanSlots(l.height + 1).length, before + 1, reason: 'control: the slots changed');
+      final t2 = await poll.tick(l, link);
+      expect([t2.asked, t2.failed, poll.fault], [true, false, null], reason: 'the link is asked as before');
+      expect(link._at, 2, reason: 'the same link, asked once more, no other ask');
+      expect([for (final w in poll.all) w.amount], [BigInt.from(700)], reason: 'the payment to the new code, already listed, shows from what the view keeps');
+      expect(t2.changed, isTrue);
+      expect(slotsSeen.last, before + 1, reason: 'what was held was opened with the new slots');
+      final t3 = await poll.tick(l, link);
+      expect([t3.asked, t3.failed, t3.changed, poll.fault], [true, false, false, null]);
+      expect(poll.all.length, 1, reason: 'still listed, still shown');
+    }, skip: skip);
   });
 }

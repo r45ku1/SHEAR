@@ -191,6 +191,38 @@ class _Link implements QrWalletSource, QrWalletSubmitter, QrWaitingSource {
   }
 }
 
+/// A wire a real QrWalletSession reads: each getWaiting is answered with what the node's open
+/// mempool holds that this link was not sent (as [_framesFor]), at once, or held back for the
+/// test to send when `hold` is set.
+class _Wire implements QrWalletTransport {
+  _Wire(this.node);
+  final _Node node;
+  final StreamController<Uint8List> _in = StreamController<Uint8List>();
+  final Set<String> sent = <String>{};
+  final List<Uint8List> held = [];
+  bool hold = false;
+  int asks = 0;
+  String? closedWith;
+
+  void push(Uint8List frame) => _in.add(frame);
+
+  @override
+  Stream<Uint8List> get frames => _in.stream;
+  @override
+  void send(Uint8List frame) {
+    asks += 1;
+    final answer = _framesFor(node.open, node.tip, sent, _book, pageItems: node.pageItems);
+    if (hold) {
+      held.addAll(answer);
+    } else {
+      answer.forEach(push);
+    }
+  }
+
+  @override
+  void close(String reason) => closedWith ??= reason;
+}
+
 String _hex(List<int> bytes) => bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 
 ({String text, List<Uint8List> cms}) _shares(QrWalletKeys keys, int n, int tag) {
@@ -351,15 +383,103 @@ void main() {
     me.dispose();
   }, skip: skip);
 
-  // The ask has a total time bound: past it the link it was asked on is closed, and the next
-  // round dials again and asks again.
-  testWidgets('a getWaiting that has not ended at its time bound is cut: its link is closed, and the next round dials again and asks', (tester) async {
-    final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x45);
-    final chain = _chainWith(keys, [BigInt.from(15) * _she]);
-    final node = _Node(chain);
+  // The ask is bounded by the wallet's own session (qr_wallet_client.dart): no bytes for its idle
+  // bound cut it; an answer that keeps coming is read to the end however long it takes in all
+  // (PROT P3-2, CA P3-2, FUX P3-1, round 2). The follow is the stand-in link; the waiting link is
+  // a real session over a stand-in wire, in fake time.
+  ({QrWalletController me, List<_Wire> wires, int Function() dials}) sessionWaits(QrWalletKeys keys, _Node node) {
+    final wires = <_Wire>[];
     var dials = 0;
     final me = QrWalletController(
       sync: _freshSync(keys),
+      nodes: () => [const QrNodeAddress('own', 30604, ownMachine: true)],
+      connect: (_) async {
+        dials += 1;
+        if (dials == 1) return node.dial();
+        final w = _Wire(node);
+        wires.add(w);
+        return QrWalletSession(w);
+      },
+      save: (_) async {},
+    );
+    return (me: me, wires: wires, dials: () => dials);
+  }
+
+  testWidgets('a waiting link that sends nothing for the idle bound is cut: its link is closed, and the next round dials again and asks', (tester) async {
+    final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x45);
+    final node = _Node(_chainWith(keys, [BigInt.from(15) * _she]));
+    final (:me, :wires, :dials) = sessionWaits(keys, node);
+    await me.round();
+    expect(me.phase, QrWalletPhase.atTip, reason: 'control');
+    expect([wires.length, wires.single.asks, me.incoming.fault], [1, 1, null], reason: 'control: the waiting link was asked and answered');
+    final w = wires.single..hold = true;
+    var ended = false;
+    unawaited(me.round().then((_) => ended = true));
+    await tester.pump(const Duration(seconds: 59));
+    expect([w.asks, w.closedWith], [2, null], reason: 'within the bound: still asking');
+    await tester.pump(const Duration(seconds: 2));
+    expect(w.closedWith, isNotNull, reason: 'no bytes for the bound: the link it was asked on is closed');
+    expect(me.incoming.fault, isNotNull);
+    await tester.pump();
+    expect(ended, isTrue, reason: 'the round that asked has ended');
+    await me.round();
+    expect([dials(), wires.length, wires.last.asks], [3, 2, 1], reason: 'dialled again, and asked again');
+    expect(me.incoming.fault, isNull);
+    expect(me.lastFault, isNull, reason: 'nothing held against the node');
+    expect(me.phase, QrWalletPhase.atTip);
+    me.dispose();
+  }, skip: skip != null);
+
+  testWidgets('a waiting answer that keeps coming within the idle bound is read to the end and shown, past 60 s in all; its link is kept, not dialled again', (tester) async {
+    final senderKeys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x47);
+    final myKeys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x48);
+    final node = _Node(_chainWith(senderKeys, [BigInt.from(144000) * _she, BigInt.from(15) * _she]));
+    final sender = _controller(_freshSync(senderKeys), node);
+    final (:me, :wires, :dials) = sessionWaits(myKeys, node);
+    await me.round();
+    expect([me.phase, wires.length, me.incoming.fault], [QrWalletPhase.atTip, 1, null], reason: 'control');
+    final amount = BigInt.from(20) * _she;
+    await tester.runAsync(() async {
+      await sender.round();
+      await sender.send(to: qrMainPayCode(myKeys, addressIndex: 0), amount: amount, fee: _levy, book: _book, prove: _prove);
+    });
+    node.open = [node.handed.single];
+    final w = wires.single..hold = true;
+    var ended = false;
+    unawaited(me.round().then((_) => ended = true));
+    await tester.pump();
+    expect([w.asks, w.held.length], [2, 2], reason: 'asked: one page and the end, held back by the test');
+    await tester.pump(const Duration(seconds: 40));
+    w.push(w.held.removeAt(0));
+    await tester.pump(const Duration(seconds: 40));
+    w.push(w.held.removeAt(0));
+    await tester.pump();
+    for (var i = 0; i < 100 && !ended; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    expect(ended, isTrue);
+    expect([me.incoming.fault, w.closedWith, dials()], [null, null, 2], reason: 'read to the end after 80 s, the link kept');
+    expect(qrIncomingWaitingLineOf(me.incomingWaiting), 'Incoming: ${sheText(amount)} SHE · waiting for block');
+    w.hold = false;
+    await me.round();
+    expect([dials(), w.asks, w.closedWith, me.incoming.fault], [2, 3, null, null], reason: 'the next round asks the same link');
+    expect(qrIncomingWaitingLineOf(me.incomingWaiting), 'Incoming: ${sheText(amount)} SHE · waiting for block');
+    sender.dispose();
+    me.dispose();
+  }, skip: skip != null);
+
+  // PA P2-1 (round 2): a change of the scan slots is no network event. The wait link is kept and
+  // asked at its time; nothing is closed or dialled for it.
+  test('a private code made while the wait link lists things keeps that link: the next round asks it as before, and nothing is dialled', () async {
+    final senderKeys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x49);
+    final myKeys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x4a);
+    final chain = _chainWith(senderKeys, [BigInt.from(144000) * _she, BigInt.from(15) * _she]);
+    final node = _Node(chain);
+    final sender = _controller(_freshSync(senderKeys), node);
+    var dials = 0;
+    final me = QrWalletController(
+      sync: _freshSync(myKeys),
       nodes: () => [const QrNodeAddress('own', 30604, ownMachine: true)],
       connect: (_) async {
         dials += 1;
@@ -367,27 +487,24 @@ void main() {
       },
       save: (_) async {},
     );
+    await sender.round();
     await me.round();
-    expect(me.phase, QrWalletPhase.atTip, reason: 'control');
-    node.stall = true;
-    var ended = false;
-    unawaited(me.round().then((_) => ended = true));
-    await tester.pump(const Duration(seconds: 30));
-    expect(node.closed, isEmpty, reason: 'within the bound: still asking');
-    await tester.pump(const Duration(seconds: 31));
-    expect(node.closed, isNotEmpty, reason: 'past the bound: the link it was asked on is closed');
-    expect(me.incoming.fault, 'waiting_timeout');
-    await tester.pump();
-    expect(ended, isTrue, reason: 'the round that asked has ended');
-    node.stall = false;
-    final asked = node.asked, dialled = dials;
+    final amount = BigInt.from(20) * _she;
+    await sender.send(to: qrMainPayCode(myKeys, addressIndex: 0), amount: amount, fee: _levy, book: _book, prove: _prove);
+    node.open = [node.handed.single];
     await me.round();
-    expect(dials, greaterThan(dialled), reason: 'dialled again');
-    expect(node.asked, asked + 1, reason: 'and asked again');
-    expect(me.incoming.fault, isNull);
-    expect(me.phase, QrWalletPhase.atTip);
+    expect(qrIncomingWaitingLineOf(me.incomingWaiting), 'Incoming: ${sheText(amount)} SHE · waiting for block', reason: 'control');
+    final dialled = dials, asked = node.asked;
+    final ledger = me.sync.ledger;
+    final slots = ledger.codes.scanSlots(ledger.height + 1).length;
+    ledger.codes.make(ledger.keys, height: ledger.height);
+    expect(ledger.codes.scanSlots(ledger.height + 1).length, slots + 1, reason: 'control: the slots changed');
+    await me.round();
+    expect([node.closed, dials, node.asked, me.incoming.fault], [isEmpty, dialled, asked + 1, null], reason: 'the same link asked as before; nothing closed, nothing dialled');
+    expect(qrIncomingWaitingLineOf(me.incomingWaiting), 'Incoming: ${sheText(amount)} SHE · waiting for block');
+    sender.dispose();
     me.dispose();
-  }, skip: skip != null);
+  }, skip: skip);
 
   // CA P3-1, PA P3-2: the wallet's own mined claim, while its block has not come.
   test('the wallet\'s own mined claim waiting in the mempool is no payment in: it is a hand-in of its own (kind mined), dropped when its block is read', () async {

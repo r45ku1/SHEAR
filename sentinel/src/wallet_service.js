@@ -22,7 +22,8 @@
 // that are not a request, an unknown or malformed request, an unaligned range, or a third waiting
 // request is hung up on. Nothing is held against it: it can dial again at once. A scan range is
 // sent as the wallet reads it (the link's flow control), so a slow honest reader is never cut
-// off for being slow. Past `maxConnections` a new connection is closed at once.
+// off for being slow. Past `maxConnections`, or past WALLET_PER_ADDRESS from one remote address, a
+// new connection is closed at once; a link that completes no request for WALLET_IDLE_MS is closed.
 import net from 'node:net';
 import { linkOver } from '../../crypto/qr/link.js';
 import { wireEncode, wireDecode } from '../../crypto/qr/wire.js';
@@ -83,11 +84,48 @@ export const WALLET_SUBMIT = Object.freeze({ burst: 4, everyMs: 10_000, allBurst
 const ITEM_CTS_MAX = 64;
 const REASON_MAX = 96;
 export const WALLET_RANGE = 16;
-export const WALLET_MAX_CONNECTIONS = 64;
+// The most wallet links a node serves at once (PROT P2-1, round 2): a wallet at the tip keeps two
+// to the node it follows (its follow and its waiting link), so this is 64 such wallets. What one
+// link can hold, by the bounds of this file and the link's: an answer is made a frame at a time
+// only while less than `sendAhead` (1 MiB) waits to be sent, so what waits is at most that and
+// one frame (a page of WALLET_WAITING.pageBytes, 4 MiB, or a block's scan-only body, within the
+// link's LINK.maxFrame, 16 MiB); one frame of the wallet not yet whole (within LINK.maxFrame; a
+// request is at most WALLET_SUBMIT_MAX, 2 MiB, and anything longer is hung up on once whole); and
+// the digests it was sent of what waits (at most MAX_NEXT_ITEMS of 96 hex characters, about
+// 1.5 MiB). An honest link holds about 1 MiB and a frame, at most about 1 + 16 + 16 + 1.5 =
+// 34.5 MiB at the worst; 128 links at the worst about 4.3 GiB, as 64 were about 2.2 GiB. No bound
+// of one link is changed by the count.
+export const WALLET_MAX_CONNECTIONS = 128;
+// A link that has completed no request for this long, with none in hand, is closed by the node
+// (PROT P2-2, round 2). A wallet asks on each of its links every round (10 s at the tip: hello on
+// its follow, getWaiting on its waiting link), so 120 s is twelve rounds; a wallet that was
+// stopped longer (put to sleep by its system) dials again, as after any dropped link. A link that
+// never completes its handshake is closed sooner, by the link itself (LINK.handshakeMs, 10 s).
+export const WALLET_IDLE_MS = 120_000;
+// The most links one remote address holds at once (an IPv4 address; an IPv6 address's /64, which
+// one host is given): one host cannot take every place. Loopback (a pool or a desktop wallet beside
+// its own node) is not counted by address.
+export const WALLET_PER_ADDRESS = 16;
 const WAITING_MAX = 2;
 // The largest request: a few small fields. Anything longer is not a request.
 const REQUEST_MAX = 256;
 const W = WALLET_MSG;
+
+// What a remote address counts as for WALLET_PER_ADDRESS: the IPv4 address, or the first 64 bits
+// of an IPv6 one; null for loopback, which is not counted.
+export function walletAddressKey(address) {
+  let a = String(address ?? '').toLowerCase().split('%')[0];
+  if (a.startsWith('::ffff:') && net.isIPv4(a.slice(7))) a = a.slice(7);
+  if (net.isIPv4(a)) return a.startsWith('127.') ? null : a;
+  if (!net.isIPv6(a)) return a;
+  if (a === '::1') return null;
+  const [head, tail] = a.includes('::') ? a.split('::') : [a, null];
+  const groups = (s) => (s ? s.split(':').flatMap((g) => (g.includes('.') ? ['0', '0'] : [g])) : []);
+  const h = groups(head);
+  const t = tail === null ? [] : groups(tail);
+  const all = tail === null ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${all.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
 
 const aligned = (from) => Number.isSafeInteger(from) && from >= 1 && (from - 1) % WALLET_RANGE === 0;
 
@@ -229,9 +267,14 @@ export function* walletAnswer(node, msg, waiting = WALLET_WAITING, sent = new Se
 // unless given; a test makes it small so that a range waits on the reader).
 // peers: the node's peer layer (crypto/qr/peer.js QPeers), which takes the sends wallets hand in;
 // without it the service reads the chain to wallets and takes none. now(): the time in ms.
-export function walletService({ node, book, peers = null, host = '127.0.0.1', port, maxConnections = WALLET_MAX_CONNECTIONS, sendAhead, now = Date.now, log = () => {} }) {
+// idleMs: WALLET_IDLE_MS unless given (a test makes it short); perAddress: WALLET_PER_ADDRESS;
+// remoteOf(socket): the remote address of a connection (a test names its own).
+export function walletService({ node, book, peers = null, host = '127.0.0.1', port, maxConnections = WALLET_MAX_CONNECTIONS, idleMs = WALLET_IDLE_MS, perAddress = WALLET_PER_ADDRESS, remoteOf = (socket) => socket.remoteAddress, sendAhead, now = Date.now, log = () => {} }) {
   if (!node || !Buffer.isBuffer(book) || (peers !== null && typeof peers?.submitTx !== 'function') || typeof now !== 'function') throw new Error('sentinel_wallet_service');
+  if (!Number.isSafeInteger(idleMs) || idleMs < 1 || !Number.isSafeInteger(perAddress) || perAddress < 1 || typeof remoteOf !== 'function') throw new Error('sentinel_wallet_service');
   const open = new Set();
+  // The links open from each remote address (walletAddressKey), loopback not counted.
+  const byAddress = new Map();
   let server = null;
   const allMay = allowance(WALLET_SUBMIT.allBurst, () => WALLET_SUBMIT.allEveryMs, now);
   // A connection's own share fills by one send in the time every open connection gets one. It
@@ -276,12 +319,19 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
 
   function serveOne(socket) {
     socket.on('error', () => {});
-    if (open.size >= maxConnections) {
+    let from;
+    try {
+      from = walletAddressKey(remoteOf(socket));
+    } catch {
+      from = '';
+    }
+    if (open.size >= maxConnections || (from !== null && (byAddress.get(from) ?? 0) >= perAddress)) {
       socket.destroy();
       return;
     }
+    if (from !== null) byAddress.set(from, (byAddress.get(from) ?? 0) + 1);
     const conn = {
-      socket, link: null, queue: [], busy: false, closed: false,
+      socket, link: null, queue: [], busy: false, closed: false, idle: null,
       // What waits that this link was sent (waitingFrames): digests, at most an answer's items.
       sent: new Set(),
       may: allowance(WALLET_SUBMIT.burst, () => WALLET_SUBMIT.everyMs, now),
@@ -289,7 +339,19 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
     };
     settle();
     open.add(conn);
-    const hangUp = () => (conn.link ? conn.link.close('wallet_request') : socket.destroy());
+    const hangUp = (reason = 'wallet_request') => (conn.link ? conn.link.close(reason) : socket.destroy());
+    // The idle bound: from the open (the link's own handshake bound comes first) and from each
+    // request completed; none runs while a request is in hand. It keeps nothing alive.
+    const idleFrom = () => {
+      clearTimeout(conn.idle);
+      conn.idle = null;
+      if (conn.closed || conn.busy) return;
+      conn.idle = setTimeout(() => {
+        conn.idle = null;
+        if (!conn.closed && !conn.busy) hangUp('wallet_idle');
+      }, idleMs);
+      conn.idle.unref?.();
+    };
 
     function answer(msg) {
       if (msg.t === W.submit) {
@@ -312,6 +374,7 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
         conn.busy = true;
         answer(conn.queue.shift());
       }
+      if (!conn.busy) idleFrom();
     }
 
     conn.link = linkOver(socket, {
@@ -327,17 +390,27 @@ export function walletService({ node, book, peers = null, host = '127.0.0.1', po
         if (conn.busy) conn.queue.push(msg);
         else {
           conn.busy = true;
+          clearTimeout(conn.idle);
+          conn.idle = null;
           answer(msg);
         }
       },
       onClose: () => {
         conn.closed = true;
+        clearTimeout(conn.idle);
+        conn.idle = null;
         conn.queue.length = 0;
         conn.sent.clear();
         settle();
         open.delete(conn);
+        if (from !== null) {
+          const left = (byAddress.get(from) ?? 1) - 1;
+          if (left > 0) byAddress.set(from, left);
+          else byAddress.delete(from);
+        }
       },
     });
+    idleFrom();
   }
 
   return {

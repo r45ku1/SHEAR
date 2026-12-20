@@ -11,7 +11,8 @@
 // link was sent that is listed no more. Asked again with nothing changed, the node sends the end
 // alone, one short frame. Two links of the same asks get the same bytes; a link dialled again
 // starts from nothing and is sent all of it. The wallet keeps its view of the link to match
-// ([QrIncomingPoll]): what was opened stays opened while it is listed, and a link that breaks the
+// ([QrIncomingPoll]): what was opened stays opened while it is listed (and is opened again here,
+// from the bytes the view keeps, when the scan slots change: no network event), and a link that breaks the
 // rule (a transaction sent twice, a digest named gone it never sent, more than a fresh block
 // holds) is lying: nothing is shown and the link is dialled again.
 //
@@ -62,7 +63,11 @@ const int qrWaitingMaxItems = (48 * 1024 * 1024) ~/ qrDeliveryCtBytes;
 /// lists on a link is within this bound. The smallest item the chain has is a Reserve action of
 /// 359 + 4,873 = 5,232 bytes, so no more than 9,620 items fit and the item bound above is never
 /// the one reached first. While one answer is read the wallet holds the new items' bytes (at most
-/// this) and a copy for the trial decryption; what it keeps after is no bytes, only what it found.
+/// this) and a copy for the trial decryption. What it keeps after, for each item the link still
+/// lists, is its kind, core and ciphertexts, a copy of their own (PA P2-1, round 2: so that a change
+/// of the scan slots opens them again here and asks the node nothing): at most this bound in all,
+/// 48 MiB, with a small map for each of at most [qrWaitingMaxItems] items, and nothing once the
+/// node names an item gone, the link is let go, or the wallet locks.
 const int qrWaitingMaxBytes = 48 * 1024 * 1024;
 
 // A batch holds 2 to 8 spends (crypto/qr/batch.js QBATCH_MIN, QBATCH_MAX).
@@ -298,12 +303,24 @@ class QrIncomingTick {
   final bool changed;
 }
 
-// One transaction the link was sent and still lists: what the wallet read of it, and its bytes.
+// One transaction the link was sent and still lists: what the wallet read of it, its bytes, and
+// the item as it was sent (its own copy of the kind, core and ciphertexts: no page is held for
+// it), so that a change of the scan slots opens it again here and asks the node nothing (PA P2-1,
+// round 2).
 class _Held {
-  const _Held(this.seen, this.bytes);
+  const _Held(this.seen, this.bytes, this.item);
   final QrWaitingSeen seen;
   final int bytes;
+  final Map<String, Object?> item;
 }
+
+// The kind, core and ciphertexts of an item as a waiting page carries it (as [_item] read it), in
+// bytes of their own.
+Map<String, Object?> _kept(Map<String, Object?> item) => <String, Object?>{
+      'kind': item['kind'],
+      'core': Uint8List.fromList(item['core'] as Uint8List),
+      'cts': [for (final c in item['cts'] as List) Uint8List.fromList(c as Uint8List)],
+    };
 
 /// The payments in that wait for a block in the followed node's open mempool, as the last tick
 /// read them. One tick a sync round (QrWalletController round), on the link it asks on.
@@ -422,20 +439,43 @@ class QrIncomingPoll {
     final height = ledger.height;
     final slots = ledger.codes.scanSlots(height + 1);
     final slotKey = slots.join(',');
-    if (slotKey != _slots) {
-      // What the link was sent before was opened with other keys, and it is not sent again on
-      // this link: a fresh one is sent all of it.
-      if (_view.isNotEmpty) {
-        _letGo();
-        _broken = source;
-        fault = 'waiting_slots';
-        return QrIncomingTick(asked: false, failed: true, changed: _set(const []));
-      }
-      _slots = slotKey;
-    }
     _busy = true;
     final gen = _gen;
     try {
+      if (slotKey != _slots) {
+        // The scan slots changed (a private code made or entered, the restore tick): what the link
+        // was sent before was opened with other keys, and it is not sent again on this link. It
+        // is opened again here, off the UI isolate, from the bytes the view keeps; the link is
+        // kept and asked as ever (PA P2-1, round 2: a link closed and dialled again for this would
+        // show the node, and any watcher, when this wallet made a private code).
+        if (_view.isNotEmpty) {
+          final held = _view.values.toList();
+          final List<QrWaitingSeen?> again;
+          try {
+            final delivery = [for (final s in slots) _delivery.putIfAbsent(s, () => qrDeliveryKeys(ledger.keys.seed, s))];
+            again = await _run(QrWaitingJob(delivery: delivery, nk: ledger.keys.nk, book: book, items: [for (final h in held) h.item]));
+            if (again.length != held.length) throw QrError('qr_waiting_scan');
+            for (var i = 0; i < held.length; i++) {
+              if (again[i]?.key != held[i].seen.key) throw QrError('qr_waiting_scan');
+            }
+          } catch (e) {
+            if (gen != _gen) return _stale;
+            // The wallet's own work failed: the view stays as it was, opened with the slots before,
+            // and the next tick opens it again. Nothing goes to the node for it.
+            fault = e is QrError ? e.reason : 'waiting_scan';
+            return const QrIncomingTick(asked: false, failed: false, changed: false);
+          }
+          if (gen != _gen) return _stale;
+          _forMe.clear();
+          for (var i = 0; i < held.length; i++) {
+            final s = again[i]!;
+            _view[s.key] = _Held(s, held[i].bytes, held[i].item);
+            if (s.notes.isNotEmpty) _forMe[s.key] = s;
+          }
+          opened += held.length;
+        }
+        _slots = slotKey;
+      }
       final QrWaitingAnswer answer;
       try {
         asks += 1;
@@ -490,7 +530,7 @@ class QrIncomingPoll {
       }
       for (var i = 0; i < got.length; i++) {
         final s = got[i]!;
-        _view[s.key] = _Held(s, sizes[i]);
+        _view[s.key] = _Held(s, sizes[i], _kept(answer.items[i]));
         _viewBytes += sizes[i];
         if (s.notes.isNotEmpty) _forMe[s.key] = s;
       }

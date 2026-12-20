@@ -331,3 +331,27 @@ test('getWaiting over the link: the second ask on a link with nothing changed is
     w.close();
   });
 });
+
+// PROT P2-1 (round 2): a wallet at the tip keeps two links to the node it follows, its follow and
+// its waiting link, so the port's place for 64 wallets is 128 links.
+test('64 wallets, each with its follow and waiting link, are all served; one link more is closed at once', async () => {
+  const node = { height: 7, network: { genesis: { timeMs: 1 } }, mempool: { byRate: () => [] } };
+  const svc = walletService({ node, book: QR_REGTEST_BOOK, host: '127.0.0.1', port: 0 });
+  const port = await svc.listen();
+  const links = [];
+  try {
+    for (let i = 0; i < 64; i++) {
+      const follow = await dial(port);
+      const waits = await dial(port);
+      links.push(follow, waits);
+      follow.say({ t: W.hello, v: 1 });
+      assert.equal((await follow.next())?.t, W.status, `wallet ${i + 1}: its follow is served`);
+      assert.deepEqual((await askWaiting(waits)).end, { t: W.waitingEnd, tip: 7, count: 0, gone: [] }, `wallet ${i + 1}: its waiting link is served`);
+    }
+    assert.equal(svc.connections, 128);
+    await assert.rejects(dial(port), 'the 129th link is closed at once');
+  } finally {
+    for (const l of links) l.close();
+    await svc.close();
+  }
+});

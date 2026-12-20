@@ -199,7 +199,6 @@ class QrWalletController extends ChangeNotifier {
     required this.connect,
     required this.save,
     this.pickTimeout = const Duration(seconds: 5),
-    this.waitingTimeout = const Duration(seconds: 60),
     this.faultHold = const Duration(minutes: 10),
     this.progressSave = const Duration(seconds: 30),
     this.hold = false,
@@ -232,10 +231,6 @@ class QrWalletController extends ChangeNotifier {
   /// Writes the wallet's state into the wallet file.
   final Future<void> Function(Map<String, Object?> state) save;
   final Duration pickTimeout;
-
-  /// The most one ask of what waits ([incoming]) may take, from the ask to the end of its
-  /// answer. Past it the link it was asked on is closed, and the next round dials again.
-  final Duration waitingTimeout;
 
   /// How long a node that failed or lied is not asked again.
   final Duration faultHold;
@@ -311,8 +306,13 @@ class QrWalletController extends ChangeNotifier {
   /// Payments in that wait for their block in the followed node's open mempool (C-1275): asked
   /// once a round, after the follow, on a link of its own to the followed node, outside the
   /// follow's busy section: a send, a hand-in or the next round never waits for it, and a round
-  /// that finds it still asking does not ask again. Each ask is bounded by [waitingTimeout].
-  /// Part of no figure; in memory only.
+  /// that finds it still asking does not ask again. Each ask is bounded by its link's session
+  /// (qr_wallet_client.dart qrWalletIdleTimeout): no bytes for the bound cut it, and the link it
+  /// was asked on is closed and dialled again next round; an answer whose bytes keep coming is
+  /// read to the end however long it takes in all (PROT P3-2, round 2: a whole-answer bound cut
+  /// a large first answer on a slow link every round, and the node sent it all again), within
+  /// the answer's own bounds (qrWaitingMaxBytes, qrWaitingMaxItems). Part of no figure; in
+  /// memory only.
   final QrIncomingPoll incoming = QrIncomingPoll();
 
   // The link what waits is asked on, the node it goes to, and the ask in flight.
@@ -362,7 +362,7 @@ class QrWalletController extends ChangeNotifier {
     try {
       final link = await _waitingLinkTo(picked);
       if (_disposed) return;
-      waited = await incoming.tick(sync.ledger, link, own: [for (final t in _handed) t.digest], timeout: waitingTimeout);
+      waited = await incoming.tick(sync.ledger, link, own: [for (final t in _handed) t.digest]);
     } catch (_) {
       // The link could not be dialled: nothing is shown, and the next round dials again.
       if (_disposed) return;
