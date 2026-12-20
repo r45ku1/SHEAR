@@ -89,6 +89,7 @@ flutter:
     - assets/brand/wordmark-text-dark.png
     - assets/brand/misty-harbour-light.jpg
     - assets/brand/misty-harbour-dark.jpg
+    - assets/brand/misty-harbour-dark-landscape.jpg
     - assets/licenses/THIRD_PARTY_NOTICES.txt
 
   # To add assets to your application, add an assets section, like this:

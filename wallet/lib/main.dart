@@ -3694,7 +3694,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         children: [
           Positioned.fill(
             child: Image.asset(
-              mistyHarbourAsset(Theme.of(context).brightness),
+              mistyHarbourAssetFor(Theme.of(context).brightness, MediaQuery.sizeOf(context)),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               excludeFromSemantics: true,

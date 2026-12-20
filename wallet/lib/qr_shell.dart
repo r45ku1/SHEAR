@@ -163,7 +163,7 @@ class _QrShellState extends State<QrShell> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: Image.asset(mistyHarbourAsset(Theme.of(context).brightness), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true),
+            child: Image.asset(mistyHarbourAssetFor(Theme.of(context).brightness, MediaQuery.sizeOf(context)), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true),
           ),
           SafeArea(
             child: Column(

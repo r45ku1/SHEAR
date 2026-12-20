@@ -10,6 +10,9 @@ const kReleaseName = 'Shear Continuum, Misty Harbour';
 const kMistyHarbourLight = 'assets/brand/misty-harbour-light.jpg';
 const kMistyHarbourDark = 'assets/brand/misty-harbour-dark.jpg';
 
+/// The dark background of a window wider than it is tall (a desktop, a phone on its side).
+const kMistyHarbourDarkLandscape = 'assets/brand/misty-harbour-dark-landscape.jpg';
+
 /// Pool light palette.
 const shearBg = Color(0xFFEEF3F8);
 const shearCard = Color(0xFFFFFFFF);
@@ -232,6 +235,11 @@ String shearWordmarkAsset(Brightness b) =>
 
 String mistyHarbourAsset(Brightness b) =>
     b == Brightness.dark ? kMistyHarbourDark : kMistyHarbourLight;
+
+/// The background of a window of this size: the dark theme has a wide picture for a window
+/// wider than it is tall; the light theme has one picture at every shape.
+String mistyHarbourAssetFor(Brightness b, Size size) =>
+    b == Brightness.dark && size.width > size.height ? kMistyHarbourDarkLandscape : mistyHarbourAsset(b);
 
 Color shearMutedOf(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? shearDarkMuted : shearMuted;
