@@ -139,7 +139,7 @@ class QrLedgerSnapshot {
       ? this
       : (QrLedgerSnapshot._(height, _tree, _claimTree, _notes, _spentAt, _sizes, null, null, _claimSizes, const {}, null, creditCount: creditCount, claimNullifierCount: claimNullifierCount)
         .._frontiers = _frontiers
-        .._locks = _locks);
+        .._locks = _locks?.lighten());
   final QrTreeSnapshot _tree;
   final QrTreeSnapshot _claimTree;
   final List<QrOwnNote> _notes;
@@ -752,7 +752,7 @@ class QrWalletLedger {
           claimNullifierCount: _seenClaimNullifiers.length,
         )
         .._frontiers = Map.of(_frontiers)
-        .._locks = locks.snapshot())
+        .._locks = locks.snapshot(light: true))
       : (QrLedgerSnapshot._(
           height,
           tree.snapshot(),

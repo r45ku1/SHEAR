@@ -10,8 +10,12 @@
 // the unit, the wallet's own address, the slot's public rho and the wallet's blinding for that
 // rho (qr_reserve.dart qrLockBlind). So a wallet that reads the chain with its seed alone finds
 // every lock it made, and follows each through its claims and votes to its withdrawal.
+//
+// The same pass reads every block's votes and lock counts for the ballot counts the Vortex
+// screen shows (qr_ballot_tally.dart, Owner order C-1270): every vote is public in its block.
 import 'dart:typed_data';
 
+import 'qr_ballot_tally.dart';
 import 'qr_block.dart';
 import 'qr_keys.dart';
 import 'qr_reserve.dart';
@@ -81,13 +85,19 @@ class QrOwnLock {
 
 /// The lock book at one height, to go back to (a reorg) or to save.
 class QrLockBookSnapshot {
-  QrLockBookSnapshot._(this.height, this._tree, this._locks, this._spentAt, this._starts, this._frontiers);
+  QrLockBookSnapshot._(this.height, this._tree, this._locks, this._spentAt, this._starts, this._frontiers, this._ballots);
   final int height;
   final QrTreeSnapshot _tree;
   final List<QrOwnLock> _locks;
   final List<int?> _spentAt;
   final List<int> _starts;
   final Map<int, QrTreeFrontier> _frontiers;
+
+  /// The ballot counts at this block; null for a wallet file written before they were kept.
+  final QrBallotTallySnapshot? _ballots;
+
+  /// The same state, its ballot counts in their light form (a state kept to go back to).
+  QrLockBookSnapshot lighten() => QrLockBookSnapshot._(height, _tree, _locks, _spentAt, _starts, _frontiers, _ballots?.lighten());
 
   Map<String, Object?> toJson() => {
         'height': height,
@@ -97,6 +107,7 @@ class QrLockBookSnapshot {
         'locks': [
           for (var i = 0; i < _locks.length; i++) (_locks[i].toJson()..['spentAt'] = _spentAt[i]),
         ],
+        if (_ballots != null) 'ballot': _ballots.toJson(),
       };
 
   /// Read back from [toJson] for the wallet of `keys`. What is not the form is qr_state_shape; a
@@ -161,23 +172,29 @@ class QrLockBookSnapshot {
       locks.add(lock);
       spentAt.add(lock.spentAt);
     }
-    return QrLockBookSnapshot._(height, tree, locks, spentAt, starts, frontiers);
+    // The ballot counts, when the file keeps them (optional: an older file loads without them).
+    final rawBallot = j['ballot'];
+    final ballots = rawBallot == null ? null : QrBallotTallySnapshot.fromJson(rawBallot, height);
+    return QrLockBookSnapshot._(height, tree, locks, spentAt, starts, frontiers, ballots);
   }
 }
 
 /// What a block does to the lock tree, worked out with nothing changed.
 class QrLockPlan {
-  QrLockPlan._(this.height, this.leaves, this.marks, this.made, this.spent, this.opens);
+  QrLockPlan._(this.height, this.leaves, this.marks, this.made, this.spent, this.opens, this.ballot);
   final int height;
   final List<Uint8List> leaves;
   final Set<int> marks;
   final List<QrOwnLock> made;
   final List<QrOwnLock> spent;
   final bool opens;
+
+  /// What the block does to the ballot counts.
+  final QrBallotPlan ballot;
 }
 
 class QrLockBook {
-  QrLockBook(this.net) {
+  QrLockBook(this.net) : ballots = QrBallotTally(net) {
     _frontiers[0] = _tree.frontier();
   }
 
@@ -189,6 +206,9 @@ class QrLockBook {
   // holds the first lock deposit after the epoch before it ended (ledger.js).
   final List<int> _starts = [0];
   final Map<int, QrTreeFrontier> _frontiers = {};
+
+  /// The chain's Reserve ballots, counted from every vote of every block read.
+  final QrBallotTally ballots;
 
   /// The last block read.
   int height = 0;
@@ -213,6 +233,9 @@ class QrLockBook {
 
   /// The epoch the next block is in, or the one that waits.
   int get nextEpoch => epoch.epoch;
+
+  /// The ballot a vote in the next block counts on, as counted so far.
+  QrBallotView get ballotView => ballots.view(epoch);
 
   /// The epoch whose ballot a vote in the next block counts for, or null while an epoch waits
   /// (no vote is taken then). A vote names this epoch + 1.
@@ -367,7 +390,7 @@ class QrLockBook {
         leaves.add(newLeaf);
       }
     }
-    return QrLockPlan._(height, leaves, marks, made, spent, opens);
+    return QrLockPlan._(height, leaves, marks, made, spent, opens, ballots.plan(height, items, before, start));
   }
 
   /// The lock root after the block of `plan`.
@@ -387,6 +410,7 @@ class QrLockBook {
       _byNf[qrHexOf(l.nf)] = l;
     }
     if (plan.opens) _starts.add(height);
+    ballots.apply(plan.ballot);
     height = plan.height;
     if (height % qrAnchorStep == 0) {
       _frontiers[height] = _tree.frontier();
@@ -394,8 +418,10 @@ class QrLockBook {
     }
   }
 
-  QrLockBookSnapshot snapshot() =>
-      QrLockBookSnapshot._(height, _tree.snapshot(), List.of(_locks), [for (final l in _locks) l.spentAt], List.of(_starts), Map.of(_frontiers));
+  /// The lock book at this block. `light`: a state kept to go back to (its ballot counts are
+  /// written in their light form).
+  QrLockBookSnapshot snapshot({bool light = false}) => QrLockBookSnapshot._(
+      height, _tree.snapshot(), List.of(_locks), [for (final l in _locks) l.spentAt], List.of(_starts), Map.of(_frontiers), ballots.snapshot(light: light));
 
   void restore(QrLockBookSnapshot s) {
     _tree.restore(s._tree);
@@ -415,5 +441,12 @@ class QrLockBook {
       ..clear()
       ..addAll(s._frontiers);
     height = s.height;
+    // A state from a file written before the counts were kept: the ballots open there, not read.
+    final kept = s._ballots;
+    if (kept != null) {
+      ballots.restore(kept);
+    } else {
+      ballots.unread(height, epoch);
+    }
   }
 }
