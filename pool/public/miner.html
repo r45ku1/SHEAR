@@ -184,7 +184,8 @@
     </section>
   </div>
   <script>
-    const tag = decodeURIComponent((location.pathname.split('/miner/')[1] || '').split('/')[0] || '');
+    // (A name with a broken escape is no name: the page says so, and its script goes on.)
+    const tag = (() => { try { return decodeURIComponent((location.pathname.split('/miner/')[1] || '').split('/')[0] || ''); } catch { return '%'; } })();
     const BOOT = /*MINER_BOOT*/null;
     function fmtRate(n) {
       const v = Number(n) || 0;
@@ -314,12 +315,24 @@
       paintWorkers(d.workers);
       document.title = d.tag + ' · Shear miner';
     }
+    // The pool's worker-name rule (crypto/qr/miner_login.js, the rule its /api/miner/ route
+    // takes): 1 to 32 of A-Z, a-z, 0-9, _ and -, not a wallet name, not 32 hex characters.
+    function minerTagOk(name) {
+      if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(name)) return false;
+      if (/^(shear1|she1|ssa1)/i.test(name)) return false;
+      return !/^[0-9a-fA-F]{32}$/.test(name);
+    }
+    // The pool's path for what it has seen of a worker name, or null for no worker name.
+    function minerApi(name) {
+      return minerTagOk(name) ? '/api/miner/' + encodeURIComponent(name) : null;
+    }
     function tick() {
-      if (!/^m[0-9a-f]{8}$/i.test(tag)) {
+      const path = minerApi(tag);
+      if (path === null) {
         set('live-pulse', 'bad miner tag');
         return;
       }
-      fetch('/api/miners/' + encodeURIComponent(tag) + '?_=' + Date.now(), {
+      fetch(path + '?_=' + Date.now(), {
         cache: 'no-store',
       })
         .then(function (r) { return r.json(); })

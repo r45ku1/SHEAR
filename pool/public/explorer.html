@@ -166,7 +166,7 @@
       <article class="panel-card"><div class="label">Circulating Shear</div><div class="value" id="ex-circ-she">—</div></article>
       <article class="panel-card"><div class="label">Average block reward since genesis</div><div class="value" id="ex-avg-reward">—</div></article>
       <article class="panel-card"><div class="label">Nodes online</div><div class="value" id="ex-nodes-online">—</div></article>
-      <article class="panel-card"><div class="label">VAULT · staked + accruing BPS</div><div class="value" id="ex-reserve-vault">—</div></article>
+      <article class="panel-card"><div class="label">VAULT · SHE in locks</div><div class="value" id="ex-reserve-vault">—</div></article>
     </div>
     <section class="panel-card" id="tx-cli-card">
       <h2>Resistance  η  —  Tx detail</h2>
@@ -228,15 +228,6 @@
     const API_BASE = '/api';
     let lastBlockAt = 0;
     let filled = false;
-    function fmtShe(n) {
-      const v = Number(n);
-      if (!Number.isFinite(v)) return '0.00000000';
-      const trunc = (v < 0 ? Math.ceil(v * 1e8 - 1e-9) : Math.floor(v * 1e8 + 1e-9)) / 1e8;
-      if (trunc === 0 && v !== 0) return (v < 0 ? '-' : '') + '0.00000000';
-      const s = trunc.toFixed(8);
-      if (/^-?\d+\.00000000$/.test(s)) return String(Math.trunc(trunc));
-      return s;
-    }
     function fmtRate(n) {
       const v = Number(n) || 0;
       if (!Number.isFinite(v) || v <= 0) return '0.0 R/s';
@@ -533,26 +524,54 @@
       const q = queryFromForm();
       return q.has('height') || q.has('id') || q.has('from') || q.has('to');
     }
+    // A figure in rho as the pool gives it: plain decimal text, since a JSON number cannot hold
+    // every figure. null for anything that is no figure.
+    function rhoOf(text) {
+      if (typeof text !== 'string' || !/^(0|[1-9][0-9]*)$/.test(text)) return null;
+      return BigInt(text);
+    }
+    // A figure in rho shown in SHE with integer arithmetic only: 10^11 rho a SHE, to eight
+    // places, rounded down. null for no figure.
+    function rhoShe(rho) {
+      if (typeof rho !== 'bigint') return null;
+      const one = 100000000000n;
+      return (rho / one).toString() + '.' + ((rho % one) / 1000n).toString().padStart(8, '0');
+    }
+    // The status words the pool's supply answer carries (pool/src/shear_supply.js), or null
+    // for any other: a word the pool did not send is never shown as one.
     function supplyWord(status) {
-      if (status === 'verified' || status === 'pending' || status === 'unverifiable') return status;
-      return 'mismatch';
+      if (status === 'verified' || status === 'unproven' || status === 'mismatch' || status === 'pending') return status;
+      return null;
     }
-    function supplyPaint(amount, status) {
-      const word = supplyWord(status);
-      if (word === 'pending' || word === 'unverifiable') return word;
-      return amount + ' · ' + word;
+    // The supply cards, from the pool's /api/explorer/circulation answer alone: each figure in
+    // SHE with the audit's word beside it, 'pending' while the audit is behind the chain, and
+    // '—' where the answer gave no figure or could not be read. The pool keeps no count of
+    // sealed notes.
+    function supplyCards(circ) {
+      const body = circ && typeof circ === 'object' ? circ : {};
+      const word = supplyWord(body.status);
+      const fig = function (rho) {
+        if (word === 'pending') return 'pending';
+        const she = word === null ? null : rhoShe(rho);
+        return she === null ? '—' : she + ' SHE · ' + word;
+      };
+      const pot = rhoOf(body.potEmitted);
+      const bonus = rhoOf(body.hashBonusEmitted);
+      const emitted = pot === null || bonus === null ? null : pot + bonus;
+      const height = Number.isSafeInteger(body.height) && body.height > 0 ? BigInt(body.height) : null;
+      return {
+        'ex-circ-she': fig(rhoOf(body.circulating)),
+        'ex-avg-reward': fig(emitted === null || height === null ? null : emitted / height),
+        'ex-reserve-vault': fig(rhoOf(body.lockedShe)),
+        'ex-circulating': fig(rhoOf(body.circulating)),
+        'ex-emitted': fig(emitted),
+        'ex-note-count': '—',
+        'ex-reserve-minted': fig(rhoOf(body.lockedReturnMinted)),
+      };
     }
-    function paintHolders(circ) {
-      setText('ex-circulating', supplyPaint(fmtShe(circ.circulating) + ' SHE', circ.supplyStatus));
-      setText('ex-emitted', fmtShe(circ.emitted) + ' SHE');
-      setText('ex-note-count', circ.noteCount ?? 0);
-      var minted = circ && circ.reserveMintedNanos;
-      var mintedWord = circ && circ.supplyStatus;
-      if (minted == null || mintedWord === 'pending' || mintedWord === 'unverifiable') {
-        setText('ex-reserve-minted', '—');
-      } else {
-        setText('ex-reserve-minted', supplyPaint(fmtShe(Number(minted) / 100000000000) + ' SHE', mintedWord));
-      }
+    function paintSupply(circ) {
+      const cards = supplyCards(circ);
+      Object.keys(cards).forEach(function (id) { setText(id, cards[id]); });
     }
     // Mainnet is the default: the testnet labels are served hidden and shown only when the
     // pool's stats name shear-testnet-q1. The pill matches the one the shared chrome draws.
@@ -591,17 +610,7 @@
         || 9;
       setText('ex-height', stats.height ?? 0);
       setText('ex-hashrate', fmtRate(stats.hashrate));
-      const NANOS = 100000000000;
-      setText('ex-circ-she', supplyPaint(fmtShe(Number(stats.circulatingNanos || 0) / NANOS) + ' SHE', stats.supplyStatus));
-      var avgPot = Number(stats.potEmittedNanos);
-      var avgBonus = Number(stats.hashBonusEmittedNanos);
-      var avgH = Number(stats.height) || 0;
-      var avgShe = (avgH > 0 && isFinite(avgPot) && isFinite(avgBonus) && avgPot >= 0 && avgBonus >= 0)
-        ? fmtShe((avgPot + avgBonus) / avgH / NANOS) + ' SHE'
-        : '—';
-      setText('ex-avg-reward', avgShe);
       setText('ex-nodes-online', String(Math.max(0, Number(stats.nodesOnline) || 0)));
-      setText('ex-reserve-vault', fmtShe(Number(stats.reserveVaultNanos || 0) / NANOS) + ' SHE');
       filled = true;
       liveStats = stats;
       loadFindLedger();
@@ -621,10 +630,10 @@
       }
       lastBlockAt = blockAt > 0 ? blockAt : 0;
       setText('ex-updated', lastBlockAt ? fmtSinceBlock(lastBlockAt) : '—');
-      const circ = await fetchJson('/explorer/circulation').catch(function () { return { holders: [] }; });
+      const circ = await fetchJson('/explorer/circulation').catch(function () { return null; });
       paintTxs(poolBlockRows(stats, findLedger), '');
       saveFindLedger();
-      paintHolders(circ);
+      paintSupply(circ);
     }
     async function runSearch(ev) {
       if (ev) ev.preventDefault();
