@@ -76,15 +76,18 @@ class QrOwnNote {
 /// One transaction of a block that made or spent a note of this wallet, as the block shows it:
 /// its block and its place there, its kind (the chain's item kind, block.js KIND), the digest
 /// that names it (block.js itemDigest; null when the wallet was not given its network's book),
+/// for a Reserve action its mode (1 a withdrawal, 2 a claim of one period, 3 a vote; null for
+/// any other item, and in a wallet file written before modes were kept),
 /// the levy its core names, the block's time, and the places in the note tree of the wallet's
 /// notes it made and spent. A Shearview History row is built from it and from the notes
 /// (qr_history.dart); nothing in it is the wallet's own memory, so a read of the chain from its
 /// start gives the same list.
 class QrLanding {
-  QrLanding({required this.height, required this.item, required this.kind, required this.digest, required this.fee, required this.timeMs, required this.made, required this.spent});
+  QrLanding({required this.height, required this.item, required this.kind, this.mode, required this.digest, required this.fee, required this.timeMs, required this.made, required this.spent});
   final int height;
   final int item;
   final int kind;
+  final int? mode;
   final Uint8List? digest;
   final BigInt? fee;
   final BigInt timeMs;
@@ -95,6 +98,7 @@ class QrLanding {
         'h': height,
         'item': item,
         'kind': kind,
+        if (mode != null) 'mode': mode,
         'digest': digest == null ? null : qrHexOf(digest!),
         'fee': fee?.toString(),
         'timeMs': timeMs.toString(),
@@ -381,8 +385,10 @@ class QrLedgerSnapshot {
         final levy = fee == null ? null : BigInt.tryParse(fee as String);
         if (timeMs == null || timeMs.isNegative || '$timeMs' != time || (fee != null && (levy == null || levy.isNegative || '$levy' != fee))) throw QrError('qr_state_shape');
         if (made.any((p) => p is! int || byPos[p]?.height != h) || spent.any((p) => p is! int || byPos[p]?.spentAt != h)) throw QrError('qr_state_shape');
+        final mode = raw['mode'];
+        if (mode != null && (mode is! int || kind != qrKindReserve || mode < 1 || mode > 3)) throw QrError('qr_state_shape');
         final digest = raw['digest'] == null ? null : qrHexBytes(raw['digest'], 48);
-        landings.add(QrLanding(height: h, item: item, kind: kind, digest: digest, fee: levy, timeMs: timeMs, made: made.cast<int>(), spent: spent.cast<int>()));
+        landings.add(QrLanding(height: h, item: item, kind: kind, mode: mode as int?, digest: digest, fee: levy, timeMs: timeMs, made: made.cast<int>(), spent: spent.cast<int>()));
       }
     }
     if (light) {
@@ -616,10 +622,16 @@ class QrWalletLedger {
       final item = items[i];
       Uint8List? digest;
       BigInt? fee;
+      int? mode;
       try {
         digest = book == null ? null : qrItemDigest(item, book!);
       } on QrError {
         digest = null;
+      }
+      try {
+        mode = qrItemMode(item);
+      } on QrError {
+        mode = null;
       }
       try {
         fee = qrItemFee(item);
@@ -630,6 +642,7 @@ class QrWalletLedger {
         height: height,
         item: i,
         kind: (item as Map)['kind'] as int,
+        mode: mode,
         digest: digest,
         fee: fee,
         timeMs: timeMs,

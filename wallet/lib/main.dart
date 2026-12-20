@@ -385,6 +385,7 @@ class ShearWalletApp extends StatefulWidget {
   /// Test hook: the clock blocks are checked against (default: this machine's).
   final BigInt Function()? qrNowMs;
 
+
   @override
   ShearWalletAppState createState() => ShearWalletAppState();
 }
@@ -4993,8 +4994,12 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final w = _qr;
     if (w == null) return const [];
     final sync = w.controller.sync;
-    return _qrHistory.rows(sync.ledger, timeAt: sync.timeMsAt);
+    return _qrHistory.rows(sync.ledger, timeAt: sync.timeMsAt, waiting: _v13Waiting());
   }
+
+  /// What the wallet handed in and a node took, not yet in a block (C-1269): the controller's
+  /// own record of each hand-in, wallet memory that is not saved.
+  List<QrHandedTx> _v13Waiting() => _qr?.controller.waitingTxs ?? const [];
 
   /// Shearview on the new chain: the same History layout, fed from the new chain's ledger. A
   /// tap opens the row's Advanced / raw Tx detail.

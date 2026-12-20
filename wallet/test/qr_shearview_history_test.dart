@@ -21,6 +21,9 @@ import 'package:shear_wallet/qr/qr_header_check.dart';
 import 'package:shear_wallet/qr/qr_keys.dart';
 import 'package:shear_wallet/qr/qr_networks.dart';
 import 'package:shear_wallet/qr/qr_private_codes.dart';
+import 'package:shear_wallet/qr/qr_reserve.dart';
+import 'package:shear_wallet/qr/qr_vortex_panel.dart';
+import 'package:shear_wallet/qr/qr_send_panel.dart' show kQrSendLevy;
 import 'package:shear_wallet/qr/qr_spend.dart';
 import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
@@ -138,8 +141,14 @@ class _Node implements QrWalletSource, QrWalletSubmitter {
   Future<List<Uint8List>> headers(int from) async => [for (var h = from; h <= _end(from); h++) chain.blocks[h - 1].header];
   @override
   Future<List<QrWalletBlock>> scan(int from) async => [for (var h = from; h <= _end(from); h++) QrWalletBlock(h, chain.blocks[h - 1].served, null)];
+  /// What the wallet handed in, in order.
+  final List<Map<String, Object?>> handed = [];
+
   @override
-  Future<QrSubmitAnswer> submit(Map<String, Object?> item) async => const QrSubmitAnswer(true, null);
+  Future<QrSubmitAnswer> submit(Map<String, Object?> item) async {
+    handed.add(item);
+    return const QrSubmitAnswer(true, null);
+  }
   @override
   void close([String reason = 'done']) {}
 }
@@ -242,6 +251,8 @@ Future<void> _pumpApp(WidgetTester tester, ShearSession session, QrWalletSource 
     // A hash that meets any work: the stand-in node made no real work.
     qrHash: (_) => Uint8List(32)..[31] = 1,
     qrNowMs: () => now,
+    // No proof is checked by the stand-in node.
+    qrProve: (_) async => Uint8List(0),
   ));
 }
 
@@ -400,6 +411,64 @@ void main() {
     final rows = _rows(tester);
     expect(rows.length, 1, reason: 'only the claim of block 11 is still on the chain: $rows');
     expect(rows.single, allOf(contains('h=11'), contains('Mined claim')));
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: noLib != null);
+
+  testWidgets('a Vortex lock made in Vortex is a History row waiting for its block as soon as the node takes it, a tap opens the raw detail of what was handed in, and once mined the landed row takes its place', (tester) async {
+    final session = await _session(tester);
+    final s = _Story.make(session.identity!.seedBytes, _net);
+    // An anchor holds the coins of blocks 25 and 26 from block 41 on.
+    s.chain.empty(40);
+    final node = _Node(s.chain);
+    await _pumpApp(tester, session, () => node);
+    await _atTip(tester, 40);
+    // Two locks of pi SHE, from the Vortex tab.
+    await tester.tap(_dest(3));
+    await _pumpUntil(tester, () => false, rounds: 6);
+    await tester.enterText(find.byKey(const Key('reserve-lock-sets')), '2');
+    await _pumpUntil(tester, () => false, rounds: 2);
+    await tester.ensureVisible(find.byKey(const Key('reserve-lock')));
+    await tester.tap(find.byKey(const Key('reserve-lock')));
+    final taken = await _pumpUntil(tester, () => _text(tester, const Key('reserve-lock-status')) == kQrLockDone);
+    expect(taken, isTrue, reason: _text(tester, const Key('reserve-lock-status')));
+    expect(node.handed.length, 1);
+    final digest = qrHexOf(qrItemDigest(node.handed.single, _net.book));
+    final locked = qrLockUnits[0] * BigInt.two;
+
+    await _openShearview(tester);
+    var rows = _rows(tester);
+    expect(rows.length, 4, reason: 'the three landings and the lock waiting: $rows');
+    expect(rows[0], allOf(contains('waiting for block'), contains('Vortex lock'), contains('${sheText(locked)} SHE'), isNot(contains('h='))), reason: 'what waits is on top');
+    Future<String> raw(int n) async {
+      await tester.ensureVisible(find.byKey(_row(n), skipOffstage: false));
+      await tester.tap(find.byKey(_row(n), skipOffstage: false));
+      await _pumpUntil(tester, () => false, rounds: 4);
+      expect(find.byKey(const Key('resistance-cli')), findsOneWidget);
+      final text = tester.widget<SelectableSheText>(find.byKey(const Key('resistance-tx-header'))).data;
+      await tester.tap(find.byKey(const Key('shearview-mode-history')));
+      await _pumpUntil(tester, () => false, rounds: 4);
+      return text;
+    }
+
+    final waitRaw = await raw(0);
+    expect(waitRaw, contains(digest), reason: 'the digest of what the wallet handed in: $waitRaw');
+    expect(waitRaw, contains('status      waiting'));
+    expect(waitRaw, contains('kind        Vortex lock'));
+    expect(waitRaw, contains('note out    #'), reason: 'the notes it spends: $waitRaw');
+    expect(waitRaw, contains('note in '), reason: 'the change it makes: $waitRaw');
+
+    // Block 41 mines it.
+    s.chain.add(items: [node.handed.single]);
+    await tester.tap(_dest(0));
+    await _atTip(tester, 41);
+    await _openShearview(tester);
+    rows = _rows(tester);
+    expect(rows.length, 4, reason: 'the landed row in place of the waiting row, never both: $rows');
+    expect(rows.where((r) => r.contains('waiting for block')), isEmpty, reason: '$rows');
+    expect(rows[0], allOf(contains('h=41'), contains('Vortex lock'), contains('${sheText(locked)} SHE'), contains('levy ${sheText(kQrSendLevy)} SHE')));
+    final landedRaw = await raw(0);
+    expect(landedRaw, contains(digest), reason: 'the same transaction, now in its block');
+    expect(landedRaw, matches(RegExp(r'height\s+41\b')));
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: noLib != null);
 

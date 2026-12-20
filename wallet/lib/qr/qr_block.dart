@@ -447,3 +447,13 @@ BigInt qrItemFee(Object? raw) {
       throw QrError('qr_tx_kind');
   }
 }
+
+/// The mode a Reserve action of a scan-only body names (reserve_tx.js): 1 a withdrawal, 2 a claim
+/// of one period, 3 a vote; null for any other item.
+int? qrItemMode(Object? raw) {
+  final item = _item(raw);
+  if (item['kind'] != qrKindReserve) return null;
+  final core = item['core'];
+  if (core is! Uint8List || core.length != qrReserveCoreLen) throw QrError('qr_tx_core_len');
+  return core[4 + 7 * qrDigestLen + 16];
+}
