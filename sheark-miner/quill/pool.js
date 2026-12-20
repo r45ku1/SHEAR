@@ -10,9 +10,19 @@
 // secret is lost can never be claimed. One secret, one share.
 //
 // A pool gives one job to a login. So the next job is asked for on a new connection, and the
-// old one is closed only once the new one has its job: the worker stays connected. A job is
-// left after jobMaxMs without a share, so its time and what it holds stay fresh; the pool tells
-// no tips, and a share on a tip the chain has left is answered `share_stale`.
+// old one is closed only once the new one has its job (and every share sent on it has its
+// answer): the worker stays connected. A pool's job changes only at a new tip or at the start
+// of a minute (JOB_MINUTE_MS; the job's time is the minute's start), so a job is kept until
+// its minute is over on the miner's clock, or a new tip is known: the miner's own
+// block taken, or a share answered `share_stale` (the pool tells no tips). The next job is
+// dialled while the job is still hashed, and a share's answer is waited for while the hashing
+// goes on. A job with a fee takes one share (its pool commitment pays one); a job with none
+// takes a share for each fresh secret, one waiting for its answer at a time.
+//
+// A dial for the next job that gives no seat leaves the live one mining: its shares are good
+// while their parent is in the chain's last SHARE_VALID_BLOCKS blocks (crypto/qr/share_dag.js
+// shareBefore), and it is left once a share on it is answered `share_stale`, or once it is
+// older than those blocks take (jobLifeMs). It is dialled again every retryMs.
 //
 // A hash that fails, or a secret that cannot be kept, stops the miner: hashing on would be work
 // thrown away. A pool that is away, or still syncing, is dialled again, every retryMs.
@@ -23,15 +33,24 @@ import { closeSync, existsSync, fchmodSync, fsyncSync, openSync, writeSync } fro
 import { dirname } from 'node:path';
 import { QHEADER_VERSION, TEMPLATE_KEYS, bodyRootFrom, encodeHeader } from '../../crypto/qr/block.js';
 import { shareCommit } from '../../crypto/qr/dins.js';
-import { coinbaseDigest, encodeCoinbase, meetsWork, shareFloorTier, shareTopTier, tierWork, POOL_FEE_RATES_BPS } from '../../crypto/qr/share_dag.js';
+import { blockWork, coinbaseDigest, encodeCoinbase, meetsWork, shareFloorTier, shareTopTier, tierWork, POOL_FEE_RATES_BPS, SHARE_VALID_BLOCKS } from '../../crypto/qr/share_dag.js';
+import { BLOCK_INTERVAL_MS } from '../../crypto/qr/difficulty.js';
 import { parseMinerLogin } from '../../crypto/qr/miner_login.js';
-import { pickTier, SHARE_EVERY_MS, CANDIDATE_MAX_MS } from '../../sentinel/src/solo.js';
+import { pickTier, SHARE_EVERY_MS } from '../../sentinel/src/solo.js';
 
 // The headers given to the batch hash at once (the addon's own limit is 256).
 export const BATCH = 256;
 export const DIAL_MS = 20_000;
 export const REPLY_MS = 30_000;
 export const RETRY_MS = 5_000;
+// The pool's job minute: a job is made at a new tip or at a minute's start of the pool's clock.
+export const JOB_MINUTE_MS = 60_000;
+// The next minute's job is asked for this long after the minute's start on the miner's clock,
+// so a clock a little ahead of the pool's is not given the minute's old job again.
+export const MINUTE_SLACK_MS = 2_000;
+// How long a job may be mined with no newer one had: about as long as the last
+// SHARE_VALID_BLOCKS blocks, which its parent must be in, take at the chain's block interval.
+export const JOB_LIFE_MS = SHARE_VALID_BLOCKS * Number(BLOCK_INTERVAL_MS);
 // The longest line the pool may answer with: a job is a few hundred bytes.
 const LINE_MAX = 65_536;
 const NONCE_LOW = (1n << 56n) - 1n;
@@ -237,15 +256,20 @@ export function dialPool({ host, port, worker, book, timeoutMs = DIAL_MS, replyM
 // keep(record): store a share's secret ({ s, commitment }), durably; it throws when it cannot.
 // hashBatch(headers): a promise of their proof-of-work hashes, 32 bytes each, in order.
 // onEvent({ type, ... }): 'share', 'stale', 'refused', 'stopped', and 'unreached' (no job was
-// given) or 'lost' (the pool hung up), each with its reason; and 'fee' ({ feeBps }) when the
+// given) or 'lost' (the pool hung up), each with its reason; 'expired' when a job mined with
+// no newer one had is left at jobLifeMs (its parent may have left the chain's last blocks);
+// and 'fee' ({ feeBps }) when the
 // pool's fee for a share is first known (also when it is none), and when it changes. A pool whose fee
 // is above what the dial allows stops the miner: 'stopped', reason `pool_fee`, with the
 // pool's `feeBps`. No event holds the claim key, a secret or a commitment.
 // onAccepted({ s, commitment, reply }): told of every share the pool took, with the pool's
 // answer; what it does never stops or delays the mining (its faults are its own).
+// wall(): the miner's clock, in ms since 1970, for the pool's minute (minuteMs, read
+// minuteSlackMs late); clock(): a steady clock in ms, for the hash rate and a job's age.
 export function poolMiner({
-  dial, claimKey, keep, hashBatch, batch = BATCH, everyMs = SHARE_EVERY_MS, jobMaxMs = CANDIDATE_MAX_MS, retryMs = RETRY_MS,
-  clock = () => performance.now(), onEvent = () => {}, onAccepted = null,
+  dial, claimKey, keep, hashBatch, batch = BATCH, everyMs = SHARE_EVERY_MS, retryMs = RETRY_MS,
+  minuteMs = JOB_MINUTE_MS, minuteSlackMs = MINUTE_SLACK_MS, jobLifeMs = JOB_LIFE_MS,
+  clock = () => performance.now(), wall = () => Date.now(), onEvent = () => {}, onAccepted = null,
 }) {
   if (typeof dial !== 'function') throw new Error('sheark_dial');
   if (!Buffer.isBuffer(claimKey) || claimKey.length !== 48) throw new Error('sheark_claim_key');
@@ -253,20 +277,33 @@ export function poolMiner({
   if (typeof hashBatch !== 'function') throw new Error('sheark_hash');
   if (!Number.isInteger(batch) || batch < 1 || batch > BATCH) throw new Error('sheark_batch');
   let running = false;
-  let seat = null;
+  // Whether this run's 'stopped' is told: it is told once.
+  let told = false;
   let wake = null;
   let ended = Promise.resolve();
   // The fee of the last job that was mined, in basis points; null before the first.
   let feeSeen = null;
+  // The seat whose job is hashed, or null; and every seat not closed yet: the live one, and
+  // those left whose shares still wait for their answers.
+  let live = null;
+  const open = new Set();
+  // The dial on its way, or null; and what it gave that is not taken up yet ({ seat, n }).
+  let dialing = null;
+  let given;
+  let dialsBegun = 0;
+  // The dials begun before the miner's own block was taken: their jobs may be of the tip before.
+  let tipDials = 0;
+  // No dial is begun for retryMs after one that gave no seat, or after a seat was lost.
+  let held = false;
+  let holdTimer = null;
+  // The answers of the share that was the miner's own block: the next job is asked for once
+  // they are in, so it is a job of that block's tip.
+  let afterBlock = null;
   const rate = { hashes: 0, ms: 0 };
   const stats = { hashes: 0, batches: 0, shares: 0, stale: 0, refused: 0, dials: 0 };
-  const sleep = (ms) => new Promise((r) => {
-    const t = setTimeout(() => {
-      wake = null;
-      r();
-    }, ms);
+  // Until woken: by a dial that ends, by the end of a hold, by an answer, or by stop().
+  const nap = () => new Promise((r) => {
     wake = () => {
-      clearTimeout(t);
       wake = null;
       r();
     };
@@ -276,16 +313,107 @@ export function poolMiner({
     e.stop = true;
     return e;
   };
+  const halt = (reason, more = {}) => {
+    running = false;
+    if (!told) {
+      told = true;
+      onEvent({ type: 'stopped', reason, ...more });
+    }
+    wake?.();
+  };
+  const hold = () => {
+    held = true;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      held = false;
+      holdTimer = null;
+      wake?.();
+    }, retryMs);
+  };
+  const minuteOf = (ms) => Math.floor((ms - minuteSlackMs) / minuteMs);
+  // A job is due to change when its minute is over, or when it may be of the tip before the
+  // miner's own block.
+  const due = (l) => l.redo || minuteOf(wall()) !== l.minute;
   // A job of the developer book names the developer hash: SHA-256 of the header (the same as
   // devShareHash of the developer kit, which is test code and is never loaded by this program;
   // a packed miner does not carry it). A share DAG refuses that hash on any other book.
   const devBatch = async (headers) => headers.map((h) => createHash('sha256').update(h).digest());
 
-  // One search on one job: a fresh secret and commitment, and nonces until a share or until
-  // the job is old. Returns when the search is over; throws a stop, or the pool's loss.
-  async function search(l) {
-    const { job } = l;
-    const hash = job.dev ? devBatch : hashBatch;
+  // A seat taken up: its job, the minute it was had in, and the shares sent on it, one after
+  // another (`chain`; `pending` of them not answered yet).
+  function adopt(seat, n) {
+    const l = { seat, job: seat.job, minute: minuteOf(wall()), since: clock(), redo: n <= tipDials, search: null, ended: null, refused: false, pending: 0, chain: Promise.resolve() };
+    open.add(l);
+    return l;
+  }
+
+  // A seat left: nothing more is hashed on it, and it is closed once its shares have their answers.
+  function retire(l, why) {
+    if (l.ended === null) l.ended = why;
+    l.chain = l.chain.then(() => {
+      if (open.delete(l)) l.seat.close();
+    });
+    return l.chain;
+  }
+
+  // A share found on seat l: sent once the share before it on that seat has its answer, and its
+  // secret kept first. One that is not sent (the miner was stopped, or the seat's job was left
+  // on a refused share, or the pool hung up) keeps no secret.
+  function send(l, share) {
+    l.pending += 1;
+    l.chain = l.chain.then(async () => {
+      try {
+        if (!running || l.refused || l.seat.closed) return;
+        try {
+          keep({ s: share.s, commitment: share.commitment });
+        } catch (e) {
+          halt(String(e?.message ?? e));
+          return;
+        }
+        let reply = null;
+        try {
+          reply = await l.seat.submit(share.bytes);
+        } catch {
+          reply = null;
+        }
+        answered(l, share, reply);
+      } finally {
+        l.pending -= 1;
+        wake?.();
+      }
+    });
+  }
+
+  function answered(l, share, reply) {
+    if (reply !== null && reply.ok === true) {
+      stats.shares += 1;
+      onEvent({ type: 'share', tier: share.tier });
+      if (onAccepted !== null) {
+        try {
+          Promise.resolve(onAccepted({ s: share.s, commitment: share.commitment, reply })).catch(() => {});
+        } catch {
+          // Its faults are its own.
+        }
+      }
+      // The miner's own block: the chain is on it now.
+      if (share.block) tipDials = dialsBegun;
+      return;
+    }
+    if (reasonOf(reply, '') === 'share_stale') {
+      stats.stale += 1;
+      onEvent({ type: 'stale' });
+    } else {
+      stats.refused += 1;
+      onEvent({ type: 'refused', reason: reasonOf(reply, 'no_answer') });
+    }
+    // The job is left, as a refused share has always left it: nothing more is sent on it.
+    // (`share_stale`: its parent is no longer in the chain's last blocks.)
+    l.refused = true;
+    if (l.ended === null) l.ended = 'refused';
+  }
+
+  // A fresh search on a job: a fresh secret and commitment, at the tier the hash rate gives.
+  function searchOf(job) {
     const floor = shareFloorTier(job.bits);
     const tier = pickTier({ floor, top: Math.max(floor, shareTopTier(job.bits)), hashesPerSec: rate.ms > 0 ? (rate.hashes * 1000) / rate.ms : 0, everyMs });
     const s = randomBytes(32);
@@ -297,64 +425,53 @@ export function poolMiner({
       onEvent({ type: 'fee', feeBps: job.feeBps });
     }
     const coinbase = { commitment, tier, feeBps: job.feeBps, poolCommitment: job.poolCommitment };
-    const bodyRoot = bodyRootFrom({ ...job.template, coinbase: coinbaseDigest(coinbase) });
-    const work = tierWork(tier);
-    const high = BigInt(tier) << 56n;
-    let n = BigInt(randomBytes(6).readUIntBE(0, 6));
-    const since = clock();
-    while (running) {
-      if (l.closed) throw new Error('closed');
-      if (clock() - since > jobMaxMs) return;
-      const headers = [];
-      for (let i = 0; i < batch; i++, n++) {
-        headers.push(encodeHeader({ version: QHEADER_VERSION, prev: job.prev, bodyRoot, timeMs: job.timeMs, bits: job.bits, nonce: high | (n & NONCE_LOW) }));
-      }
-      const from = clock();
-      let digests;
-      try {
-        digests = await hash(headers);
-      } catch {
-        throw fail('sheark_hash_failed');
-      }
-      rate.hashes += headers.length;
-      rate.ms += clock() - from;
-      stats.hashes += headers.length;
-      stats.batches += 1;
-      if (!Array.isArray(digests) || digests.length !== headers.length) throw fail('sheark_hash_failed');
-      let hit = -1;
-      for (let i = 0; i < digests.length; i++) {
-        const d = digests[i];
-        // A failed hash must never read as a digest: all zeros would meet any target.
-        if (!Buffer.isBuffer(d) || d.length !== 32 || d.every((x) => x === 0)) throw fail('sheark_hash_failed');
-        if (hit < 0 && meetsWork(d, work)) hit = i;
-      }
-      if (hit < 0) continue;
-      if (!running) return;
-      try {
-        keep({ s, commitment });
-      } catch (e) {
-        throw fail(String(e?.message ?? e));
-      }
-      const reply = await l.submit(Buffer.concat([headers[hit], encodeCoinbase(coinbase)]));
-      if (reply !== null && reply.ok === true) {
-        stats.shares += 1;
-        onEvent({ type: 'share', tier });
-        if (onAccepted !== null) {
-          try {
-            Promise.resolve(onAccepted({ s, commitment, reply })).catch(() => {});
-          } catch {
-            // Its faults are its own.
-          }
-        }
-      } else if (reasonOf(reply, '') === 'share_stale') {
-        stats.stale += 1;
-        onEvent({ type: 'stale' });
-      } else {
-        stats.refused += 1;
-        onEvent({ type: 'refused', reason: reasonOf(reply, 'no_answer') });
-      }
-      return;
+    return {
+      hash: job.dev ? devBatch : hashBatch, tier, s, commitment, coinbase,
+      bodyRoot: bodyRootFrom({ ...job.template, coinbase: coinbaseDigest(coinbase) }),
+      work: tierWork(tier), high: BigInt(tier) << 56n, n: BigInt(randomBytes(6).readUIntBE(0, 6)),
+    };
+  }
+
+  // One batch of nonces on the live job; a share it finds is sent (not waited for). Throws a stop.
+  async function step(l) {
+    const { job } = l;
+    if (l.search === null) l.search = searchOf(job);
+    const q = l.search;
+    const headers = [];
+    for (let i = 0; i < batch; i++, q.n++) {
+      headers.push(encodeHeader({ version: QHEADER_VERSION, prev: job.prev, bodyRoot: q.bodyRoot, timeMs: job.timeMs, bits: job.bits, nonce: q.high | (q.n & NONCE_LOW) }));
     }
+    const from = clock();
+    let digests;
+    try {
+      digests = await q.hash(headers);
+    } catch {
+      throw fail('sheark_hash_failed');
+    }
+    rate.hashes += headers.length;
+    rate.ms += clock() - from;
+    stats.hashes += headers.length;
+    stats.batches += 1;
+    if (!Array.isArray(digests) || digests.length !== headers.length) throw fail('sheark_hash_failed');
+    let hit = -1;
+    for (let i = 0; i < digests.length; i++) {
+      const d = digests[i];
+      // A failed hash must never read as a digest: all zeros would meet any target.
+      if (!Buffer.isBuffer(d) || d.length !== 32 || d.every((x) => x === 0)) throw fail('sheark_hash_failed');
+      if (hit < 0 && meetsWork(d, q.work)) hit = i;
+    }
+    // What came meanwhile (an answer, a dial, a stop) is seen to between batches.
+    await new Promise((r) => setImmediate(r));
+    if (hit < 0 || !running || l.refused) return;
+    // One secret, one share: the next search has its own.
+    l.search = null;
+    const block = meetsWork(digests[hit], blockWork(job.bits));
+    send(l, { s: q.s, commitment: q.commitment, tier: q.tier, block, bytes: Buffer.concat([headers[hit], encodeCoinbase(q.coinbase)]) });
+    if (l.ended !== null) return;
+    // After the miner's own block the chain is on another tip; a job with a fee takes one
+    // share, since its pool commitment pays one (pool/src/shear_share.js admit).
+    if (block) l.ended = 'block';
+    else if (job.feeBps !== 0) l.ended = 'spent';
   }
 
   // A seat, or null: why there is none is told, once for the caller to say.
@@ -365,8 +482,7 @@ export function poolMiner({
     } catch (e) {
       // A refusal that dialling again would not change ends the mining.
       if (e?.stop) {
-        running = false;
-        onEvent({ type: 'stopped', reason: String(e.message), ...(Number.isInteger(e.feeBps) ? { feeBps: e.feeBps } : {}) });
+        halt(String(e.message), Number.isInteger(e.feeBps) ? { feeBps: e.feeBps } : {});
         return null;
       }
       onEvent({ type: 'unreached', reason: String(e?.message ?? e) });
@@ -374,38 +490,97 @@ export function poolMiner({
     }
   }
 
+  function begin() {
+    const n = ++dialsBegun;
+    dialing = take().then((seat) => {
+      dialing = null;
+      given = { seat, n };
+      wake?.();
+    });
+  }
+
+  // What the dial gave: a seat is moved to at once, and the one before goes once its shares
+  // have their answers; with none, the live seat (if any) is mined on, and the next dial
+  // waits retryMs.
+  function takeUp() {
+    if (given === undefined) return;
+    const { seat, n } = given;
+    given = undefined;
+    if (seat === null) {
+      if (running) hold();
+      return;
+    }
+    if (!running) {
+      seat.close();
+      return;
+    }
+    if (live !== null) retire(live, 'replaced');
+    live = adopt(seat, n);
+  }
+
   async function run() {
     while (running) {
-      if (seat === null) {
-        seat = await take();
-        if (seat === null) {
-          if (running) await sleep(retryMs);
+      takeUp();
+      if (live !== null && live.ended === null) {
+        if (live.seat.closed) {
+          live.ended = 'closed';
+          onEvent({ type: 'lost', reason: 'closed' });
+          // As with no seat: the next dial waits retryMs, unless one is on its way.
+          if (dialing === null) hold();
+        } else if (clock() - live.since > jobLifeMs) {
+          // No newer job for as long as its parent's window takes: its shares would most likely
+          // be answered share_stale, so it is not mined on.
+          live.ended = 'old';
+          onEvent({ type: 'expired' });
+        }
+      }
+      if (live !== null && live.ended !== null) {
+        const answers = retire(live, live.ended);
+        if (live.ended === 'block') afterBlock = answers;
+        live = null;
+      }
+      if (!running) break;
+      if (live === null) {
+        if (afterBlock !== null) {
+          const answers = afterBlock;
+          afterBlock = null;
+          await answers;
           continue;
         }
-        if (!running) break;
-      }
-      try {
-        await search(seat);
-      } catch (e) {
-        seat.close();
-        seat = null;
-        if (e?.stop) {
-          running = false;
-          onEvent({ type: 'stopped', reason: e.message });
-          return;
-        }
-        onEvent({ type: 'lost', reason: String(e?.message ?? e) });
-        if (running) await sleep(retryMs);
+        if (dialing === null && !held) begin();
+        if (given === undefined) await nap();
         continue;
       }
-      // The next job on a new connection; then the old one goes.
-      const next = running ? await take() : null;
-      seat.close();
-      seat = next;
-      if (seat === null && running) await sleep(retryMs);
+      // The next job is dialled while this one is hashed.
+      if (dialing === null && !held && due(live)) begin();
+      // A share waits for its answer while the hash goes on; one more found meanwhile is sent
+      // after it, and the hash waits only while both are on their way.
+      if (live.pending >= 2) {
+        await live.chain;
+        continue;
+      }
+      try {
+        await step(live);
+      } catch (e) {
+        if (e?.stop) {
+          halt(e.message);
+          break;
+        }
+        onEvent({ type: 'lost', reason: String(e?.message ?? e) });
+        if (live.ended === null) live.ended = 'lost';
+        if (dialing === null) hold();
+      }
     }
-    seat?.close();
-    seat = null;
+    // Stopped: the dial on its way ends (its seat is closed), and every share sent has its answer.
+    while (dialing !== null) await dialing;
+    takeUp();
+    if (live !== null) retire(live, 'stopped');
+    live = null;
+    afterBlock = null;
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    held = false;
+    await Promise.all([...open].map((l) => l.chain));
   }
 
   return {
@@ -419,6 +594,7 @@ export function poolMiner({
     start() {
       if (running) return;
       running = true;
+      told = false;
       ended = run().catch(() => {});
     },
     // A promise of the miner being idle: a share on its way when it was stopped has been
