@@ -791,7 +791,9 @@ void main() {
       expect(biller.isPayer, isTrue);
       await t.pumpWidget(MaterialApp(
         home: Scaffold(
-          body: QrPrivacyVpnPanel(code: _code, saveCode: (_) async {}, link: link, poll: const Duration(hours: 1), biller: biller),
+          body: SingleChildScrollView(
+            child: QrPrivacyVpnPanel(code: _code, saveCode: (_) async {}, link: link, poll: const Duration(hours: 1), biller: biller),
+          ),
         ),
       ));
       for (var i = 0; i < 4; i++) {
