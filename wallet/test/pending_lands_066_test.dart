@@ -57,9 +57,9 @@ Map<String, dynamic> _coinbaseNote(String dest, Uint8List seed, int nanos, int h
 
 void main() {
   test('package pin and CLI pin are Continuum 0.70', () {
-    expect(kWalletVersion, '11.1');
-    expect(kCliVersion, '11.1');
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 11.1.0+99'));
+    expect(kWalletVersion, '11.2');
+    expect(kCliVersion, '11.2');
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 11.2.0+100'));
     expect(kBookMagic, 'shear-testnet-v13');
     final sync = ShearReadSync(jitter: Duration.zero);
     expect(sync.seeds.first, kLocalNodeRpc);

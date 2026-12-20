@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#0d2137",
     "theme_color": "#0088a8",
-    "description": "Shear wallet — testnet",
+    "description": "Shear wallet",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

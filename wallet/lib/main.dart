@@ -87,7 +87,7 @@ import 'miner_stats_tab.dart';
 import 'pool_setting.dart';
 import 'shear_password_field.dart';
 
-const kWalletVersion = '11.1';
+const kWalletVersion = '11.2';
 
 /// The name of this wallet release. The short pin stays [kWalletVersion].
 const kWalletReleaseName = "Shear";

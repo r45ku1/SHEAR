@@ -1,6 +1,6 @@
 {
   "name": "shear-sentinel",
-  "version": "11.0.0",
+  "version": "11.2.0",
   "private": true,
   "type": "module",
   "description": "Shear Sentinel: a full node of Shear's Quantum-Immune Ledger Locks",

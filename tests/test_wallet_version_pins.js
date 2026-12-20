@@ -23,7 +23,7 @@ describe('wallet version pins', () => {
   it('every copy of the release pin is pubspec\'s', () => {
     const pkgbuild = read('wallet/pack/archlinux/PKGBUILD');
     const copies = {
-      'pubspec description': one(pubspec, /^description: ".*\] (\d+\.\d+)"$/m, 'pubspec description'),
+      'pubspec description': one(pubspec, /^description: ".* (\d+\.\d+)"$/m, 'pubspec description'),
       'pubspec displayed pin': one(pubspec, /Displayed pin is (\d+\.\d+)\./, 'pubspec comment'),
       'PKGBUILD pkgver': one(pkgbuild, /^pkgver=(.+)$/m, 'pkgver'),
       'PKGBUILD pkgdesc': one(pkgbuild, /^pkgdesc='.* (\d+\.\d+)'$/m, 'pkgdesc'),
@@ -31,6 +31,15 @@ describe('wallet version pins', () => {
       kCliVersion: one(read('wallet/lib/shear_cli.dart'), /^const kCliVersion = '(.+)';$/m, 'kCliVersion'),
     };
     for (const [where, got] of Object.entries(copies)) assert.equal(got, pin, `${where} is ${got}, pubspec is ${pin}`);
+  });
+
+  it('the mainnet wallet names no test network and its package comes from the mainnet releases', () => {
+    const pubspec = read('wallet/pubspec.yaml');
+    const pkgbuild = read('wallet/pack/archlinux/PKGBUILD');
+    assert.doesNotMatch(one(pubspec, /^description: (.*)$/m, 'pubspec description'), /testnet/i);
+    assert.doesNotMatch(one(pkgbuild, /^pkgdesc=(.*)$/m, 'pkgdesc'), /testnet/i);
+    assert.equal(one(pkgbuild, /^source=\("(.+)"\)$/m, 'source'), 'https://git.shear.digital/russell/SHEAR/releases/download/v${pkgver}/shear-wallet-${pkgver}-linux.zip');
+    assert.doesNotMatch(pkgbuild, /testnet/i);
   });
 
   it('no stale copy of the wallet-windows workflow sits outside .github', () => {

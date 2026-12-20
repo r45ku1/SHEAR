@@ -1,12 +1,12 @@
 pkgname=shear-wallet
-pkgver=11.1
+pkgver=11.2
 pkgrel=1
-pkgdesc='Shear wallet [testnet] 11.1'
+pkgdesc='Shear wallet 11.2'
 url='https://shear.digital'
 arch=('x86_64')
 license=('MIT')
 depends=('gtk3')
-source=("https://git.shear.digital/russell/shear-testnet-public/releases/download/v${pkgver}/shear-wallet-${pkgver}-linux.zip")
+source=("https://git.shear.digital/russell/SHEAR/releases/download/v${pkgver}/shear-wallet-${pkgver}-linux.zip")
 sha256sums=('SKIP')
 
 package() {

@@ -1,6 +1,6 @@
 {
   "name": "shear-k",
-  "version": "11.0.0",
+  "version": "11.2.0",
   "private": true,
   "type": "module",
   "description": "ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node",

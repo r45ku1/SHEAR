@@ -190,7 +190,7 @@ void main() {
     expect(find.text('Import mined shares', skipOffstage: false), findsNothing);
     await tester.ensureVisible(find.byKey(const Key('qr-node-choice'), skipOffstage: false));
     expect(find.byKey(const Key('qr-node-choice'), skipOffstage: false), findsOneWidget);
-    expect(find.text('Shear 11.1', skipOffstage: false), findsOneWidget);
+    expect(find.text('Shear 11.2', skipOffstage: false), findsOneWidget);
     // Owner ruling C-1245: on the new chain the wallet follows the public Sentinels from first
     // launch by design, so the old chain's two lines, which say no node is asked until a yes,
     // are not shown there.
