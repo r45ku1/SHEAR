@@ -1148,6 +1148,7 @@ class ShearSession {
   /// False when another holds it; throws (and holds nothing) when the save fails.
   Future<bool> claimPrivacyVpn() async {
     if (_ownsVpnPlan) return true;
+    _forgetDiskPlanSeen(); // what this window read as a non-payer is older than what it will pay
     final lockPath = '${_resolvedSessionPath(store.path)}.privacy-vpn.lock';
     if (Platform.isWindows) {
       RandomAccessFile? f;
@@ -1272,12 +1273,18 @@ class ShearSession {
   @visibleForTesting
   static int debugPlanOnDiskOpens = 0;
 
+  void _forgetDiskPlanSeen() {
+    _diskPlanMark = null;
+    _diskPlanSeen = null;
+  }
+
   SessionFileMark? _diskPlanMark;
   Map<String, dynamic>? _diskPlanSeen;
 
   /// Lets the Privacy VPN billing go (the app's state is disposed; process exit lets it go too).
   void releasePrivacyVpn() {
     _ownsVpnPlan = false;
+    _forgetDiskPlanSeen(); // never shown again over the plan this window paid with
     final f = _vpnLockFile;
     _vpnLockFile = null;
     if (f != null) {

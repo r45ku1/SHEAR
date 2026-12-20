@@ -265,6 +265,62 @@ void main() {
     expect((await b.privacyVpnPlanOnDisk())?['spent'], '50');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('figures read before this window paid are never shown again after it lets go', () async {
+    final path = '${_dir('vpn-plan-stale-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    final b = ShearSession(store: File(path));
+    await b.loadOrCreate();
+    await b.unlock('test-pass-1');
+    addTearDown(b.releasePrivacyVpn);
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '40'});
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '40'); // b, not paying, sees 40
+    a.releasePrivacyVpn();
+    expect(await b.claimPrivacyVpn(), isTrue);
+    await b.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '60'}); // b pays: 60
+    b.releasePrivacyVpn();
+    expect(await a.claimPrivacyVpn(), isTrue);
+    final inWrite = Completer<void>();
+    final go = Completer<void>();
+    debugSessionPersistWriteHook = () async {
+      if (!inWrite.isCompleted) inWrite.complete();
+      await go.future;
+    };
+    addTearDown(() => debugSessionPersistWriteHook = null);
+    final saving = a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '70'});
+    await inWrite.future; // the lock is busy for b's next read
+    expect(await b.privacyVpnPlanOnDisk(), isNull, reason: 'never the 40 read before b paid 60: b keeps its own');
+    go.complete();
+    await saving;
+    debugSessionPersistWriteHook = null;
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '70');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a file that has not changed is not opened again; a save is opened once', () async {
+    final path = '${_dir('vpn-plan-mark-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    final b = ShearSession(store: File(path));
+    await b.loadOrCreate();
+    await b.unlock('test-pass-1');
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '40'});
+    final o0 = ShearSession.debugPlanOnDiskOpens;
+    for (var i = 0; i < 3; i++) {
+      expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
+    }
+    expect(ShearSession.debugPlanOnDiskOpens, o0 + 1, reason: 'three polls of one file: one open');
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '50'});
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '50');
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '50');
+    expect(ShearSession.debugPlanOnDiskOpens, o0 + 2, reason: 'one save: one more open');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('a file sealed under another password is not opened, and nothing is derived for it', () async {
     final path = '${_dir('vpn-plan-repass-').path}/session.json';
     final a = ShearSession(store: File(path));
