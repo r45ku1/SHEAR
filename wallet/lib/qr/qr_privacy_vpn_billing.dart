@@ -1,4 +1,4 @@
-// The Privacy VPN vortice's pay-per-use billing (C-1241; ShearPrivacyVPN docs/BILLING.md).
+// The Privacy VPN vortice's pay-per-use billing (ShearPrivacyVPN docs/BILLING.md).
 //
 // The Finland node advertises its rate (rho per GiB) and its pay code. This vortice, once the
 // user has agreed to that rate, that payee and a monthly cap, buys traffic in 10 GiB top-ups
@@ -12,8 +12,12 @@
 //     auto-pay until they agree again (a lower rate needs no new consent);
 //   - while this calendar month's payments plus the next one stay within the cap;
 //   - when Spendable covers the payment and the levy;
+//   - when the app's status, proved with the pairing code, says the node has answered for this
+//     wallet's own credit (its id), and that credit is low;
 //   - once the last payment's receipt was counted and the app shows that credit in use, and
-//     at least ten minutes after the last top-up, so nothing is ever paid twice.
+//     at least ten minutes after the last top-up, so nothing is ever paid twice;
+//   - in the one process that holds the wallet file's Privacy VPN lock (a second window on
+//     the same wallet pays nothing and changes nothing).
 // One QrVpnBiller per wallet does all of it, one round at a time.
 // Nothing here dials anything: the loopback calls are qr_privacy_vpn.dart's.
 import 'dart:async';
@@ -23,6 +27,8 @@ import 'dart:math';
 import 'package:crypto/crypto.dart' as c;
 import 'package:flutter/foundation.dart';
 
+import 'qr_keys.dart' show qrNoteCommit, qrSheAsset;
+import 'qr_spend.dart' show QrBuiltSpend;
 import 'qr_suite.dart' show QrError;
 
 final BigInt kQrVpnGib = BigInt.one << 30;
@@ -31,14 +37,21 @@ final BigInt kQrVpnLowBytes = BigInt.two << 30;
 final BigInt kQrVpnRhoPerShe = BigInt.from(10).pow(11);
 // Until the user sets one: 0.50 SHE a month, 50 GiB at the launch rate.
 final BigInt kQrVpnDefaultCap = BigInt.from(50000000000);
+// The highest cap that can be set: 1,000,000 SHE a month (far inside the 64-bit range).
+final BigInt kQrVpnMaxCap = BigInt.from(1000000) * BigInt.from(10).pow(11);
+const int kQrVpnHistoryMax = 8;
 
 const String kQrVpnCapReached = 'This month\'s cap is reached. Auto-pay waits for the next month, or a higher cap.';
 const String kQrVpnShort = 'Spendable does not cover the next top-up and its levy. Auto-pay waits.';
 const String kQrVpnWaitReceipt = 'The last top-up is on its way: the Finland node counts it once it has enough confirmations.';
 const String kQrVpnPaying = 'Topping up 10 GiB from Spendable…';
-const String kQrVpnNeedConsent = 'Auto-pay is off. Nothing is paid until you agree to the rate and the cap.';
+const String kQrVpnNeedConsent = 'Auto-pay is off. Nothing is paid until you agree to the rate, the payee and the cap.';
 const String kQrVpnNewPayee = 'The Finland node asks to be paid at a new pay code. Auto-pay waits until you agree to it.';
 const String kQrVpnWaitUse = 'The last top-up was counted. Auto-pay waits until the app shows that credit in use.';
+const String kQrVpnWaitNode = 'Waiting for the Finland node to confirm this wallet\'s credit.';
+const String kQrVpnSoonLine = 'Top-ups are at least ten minutes apart. Auto-pay waits a little.';
+const String kQrVpnOtherPayer = 'Another window on this wallet does the paying. Changes to auto-pay are made there.';
+const String kQrVpnCreditRefused = 'The app did not take this wallet\'s credit. Auto-pay waits and tries again.';
 const String kQrVpnNothingPaid = 'The top-up could not be made. Nothing was paid; auto-pay tries again later.';
 const String kQrVpnMaybePaid =
     'The top-up may have gone through. The wallet keeps asking the Finland node to count it, and buys nothing more until it answers.';
@@ -47,8 +60,29 @@ final Duration kQrVpnTopUpGap = const Duration(minutes: 10);
 final Duration kQrVpnReceiptEvery = const Duration(seconds: 30);
 final Duration kQrVpnForgetAfter = const Duration(hours: 1);
 
+/// Why the node refused a top-up, in this wallet's own words: the node never chooses the text.
+String qrVpnRejectedLine(Object? reason) {
+  final why = switch (reason) {
+    'small' => 'it was below the node\'s rate',
+    'old' => 'it was in a block too old for the node to check',
+    'malformed' => 'the node could not read it',
+    _ => 'for a reason this wallet does not know',
+  };
+  return 'The Finland node refused the last top-up: $why. Auto-pay is off until you agree again. '
+      'The payment is kept in this wallet\'s Privacy VPN history.';
+}
+
 /// The payee a consent is for: SHA-256 of the pay code as the node shows it, trimmed and lower case.
 String qrVpnPayee(String payCode) => c.sha256.convert(utf8.encode(payCode.trim().toLowerCase())).toString();
+
+/// The pay code as the consent shows it: its start and end, enough to tell two apart.
+String qrVpnPayCodeShort(String payCode) {
+  final t = payCode.trim().toLowerCase();
+  return t.length <= 24 ? t : '${t.substring(0, 12)}…${t.substring(t.length - 8)}';
+}
+
+final _hex64 = RegExp(r'^[0-9a-f]{64}$');
+final _hex96 = RegExp(r'^[0-9a-f]{96}$');
 
 /// The node's bill, as the app reports it.
 class QrVpnBill {
@@ -59,6 +93,8 @@ class QrVpnBill {
     required this.state,
     required this.bytesLeft,
     required this.credit,
+    this.creditId,
+    this.known = false,
     this.rateChanged = false,
   });
 
@@ -68,9 +104,17 @@ class QrVpnBill {
   final String state;
   final BigInt bytesLeft;
 
-  /// Whether the app holds this wallet's credit.
+  /// Whether the app holds a credit (any credit: [creditId] says whose).
   final bool credit;
+
+  /// The id (SHA-384, never the secret) of the credit the app holds, and whether this
+  /// session's node has answered for it. Until it has, [state] and [bytesLeft] mean nothing.
+  final String? creditId;
+  final bool known;
   final bool rateChanged;
+
+  /// Whether the state is the node's word on this wallet's own credit.
+  bool isOf(String planCreditId) => known && creditId == planCreditId;
 
   static QrVpnBill? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -79,6 +123,7 @@ class QrVpnBill {
     final left = j['bytesLeft'];
     final minConf = j['minConf'];
     final state = j['state'];
+    final cid = j['creditId'];
     if (rate is! int || rate <= 0 || code is! String || !code.startsWith('she1') || left is! int || left < 0 || minConf is! int) return null;
     const states = {'none', 'pending', 'ok', 'empty', 'rejected'};
     return QrVpnBill(
@@ -88,6 +133,8 @@ class QrVpnBill {
       state: state is String && states.contains(state) ? state : 'none',
       bytesLeft: BigInt.from(left),
       credit: j['credit'] == true,
+      creditId: cid is String && _hex96.hasMatch(cid) ? cid : null,
+      known: j['known'] == true,
       rateChanged: j['rateChanged'] == true,
     );
   }
@@ -101,7 +148,24 @@ class QrVpnOpening {
   final String r; // 32 bytes, hex
 }
 
-final _hex64 = RegExp(r'^[0-9a-f]{64}$');
+String _hexOf(Object? bytes) => (bytes! as List).map((b) => (b as int).toRadixString(16).padLeft(2, '0')).join();
+
+Uint8List _bytesOf(String hex) => Uint8List.fromList([for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
+
+/// The opening of a built send's first output, which pays the receiver (qr_spend.dart), read
+/// from what was built and checked: it must be the payee's note, and recompute the send's
+/// first commitment, or nothing is handed in (a receipt the node could never match is a
+/// payment lost).
+QrVpnOpening qrVpnOpeningOf(QrBuiltSpend made, Uint8List payeeAddr) {
+  final out = (made.circuit['outputs']! as List).first as Map;
+  final value = BigInt.parse(out['value']! as String);
+  final rho = _hexOf((made.circuit['rhos']! as List).first);
+  final r = _hexOf(out['r']);
+  final addr = _hexOf(out['addr']);
+  final cm = qrNoteCommit(value: value, asset: qrSheAsset, addr: payeeAddr, rho: _bytesOf(rho), r: _bytesOf(r));
+  if (addr != _hexOf(payeeAddr) || made.cms.isEmpty || _hexOf(cm) != _hexOf(made.cms.first)) throw QrError('qr_vpn_opening');
+  return QrVpnOpening(value: value, rho: rho, r: r);
+}
 
 String qrVpnMonth(DateTime local) => '${local.year.toString().padLeft(4, '0')}-${local.month.toString().padLeft(2, '0')}';
 
@@ -118,6 +182,7 @@ class QrVpnPlan {
     this.pendingAt,
     this.lastTopUp,
     this.awaitingUse = false,
+    this.history = const [],
   });
 
   /// The bearer credit's secret, 32 bytes hex. The node keeps only its SHA-384.
@@ -142,15 +207,20 @@ class QrVpnPlan {
   /// A top-up was counted and the app has not yet shown that credit in use.
   final bool awaitingUse;
 
+  /// Receipts of payments the node refused or the user forgot, newest last (at most
+  /// [kQrVpnHistoryMax]): {receipt, why, at}. Kept so a paid opening is never lost unseen.
+  final List<Map<String, Object?>> history;
+
   static QrVpnPlan fresh(Random rng, DateTime now) => QrVpnPlan(
-        secret: List.generate(32, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join(),
+        secret: _newSecret(rng),
         cap: kQrVpnDefaultCap,
         month: qrVpnMonth(now),
         spent: BigInt.zero,
       );
 
-  String get creditId =>
-      c.sha384.convert([for (var i = 0; i < 32; i++) int.parse(secret.substring(2 * i, 2 * i + 2), radix: 16)]).toString();
+  static String _newSecret(Random rng) => List.generate(32, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+
+  String get creditId => c.sha384.convert(_bytesOf(secret)).toString();
 
   QrVpnPlan copy({
     BigInt? consentedRate,
@@ -164,6 +234,7 @@ class QrVpnPlan {
     bool clearPending = false,
     int? lastTopUp,
     bool? awaitingUse,
+    List<Map<String, Object?>>? history,
   }) =>
       QrVpnPlan(
         secret: secret,
@@ -176,7 +247,16 @@ class QrVpnPlan {
         pendingAt: clearPending ? null : (pendingAt ?? this.pendingAt),
         lastTopUp: lastTopUp ?? this.lastTopUp,
         awaitingUse: awaitingUse ?? this.awaitingUse,
+        history: history ?? this.history,
       );
+
+  /// The pending receipt moved to the history with [why], and cleared.
+  QrVpnPlan discarding(String why, int at) {
+    final p = pending;
+    if (p == null) return this;
+    final h = [...history, {'receipt': p, 'why': why, 'at': at}];
+    return copy(clearPending: true, history: h.length > kQrVpnHistoryMax ? h.sublist(h.length - kQrVpnHistoryMax) : h);
+  }
 
   Map<String, Object?> toJson() => {
         'secret': secret,
@@ -189,13 +269,16 @@ class QrVpnPlan {
         if (pendingAt != null) 'pendingAt': pendingAt,
         if (lastTopUp != null) 'lastTopUp': lastTopUp,
         if (awaitingUse) 'awaitingUse': true,
+        if (history.isNotEmpty) 'history': history,
       };
 
-  /// A plan read back from the wallet file. Anything damaged reads as a fresh plan's field;
-  /// a consent that does not read is no consent.
+  /// A plan read back from the wallet file. It fails closed: a consent that does not read is
+  /// no consent, a spend that does not read is the whole cap (nothing more this month), and a
+  /// damaged credit secret is a new credit with the plan's counts and pending payment kept.
   static QrVpnPlan fromJson(Object? j, {Random? rng, DateTime? now}) {
-    final m = j is Map ? j : const {};
-    final base = fresh(rng ?? Random.secure(), now ?? DateTime.now());
+    if (j is! Map) return fresh(rng ?? Random.secure(), now ?? DateTime.now());
+    final m = j;
+    final at = now ?? DateTime.now();
     BigInt? num(Object? v) {
       if (v is! String || !RegExp(r'^[0-9]{1,30}$').hasMatch(v)) return null;
       return BigInt.parse(v);
@@ -204,25 +287,29 @@ class QrVpnPlan {
     int? ms(Object? v) => v is int && v >= 0 ? v : null;
 
     final s = m['secret'];
-    // A plan whose credit is damaged is a fresh plan: its consent and counts go with it.
-    if (s is! String || !_hex64.hasMatch(s)) return base;
+    final secretOk = s is String && _hex64.hasMatch(s);
     final rate = num(m['consentedRate']);
     final payee = m['payee'];
     final month = m['month'];
     final p = m['pending'];
     final pending = p is Map ? Map<String, Object?>.from(p) : null;
+    final capRead = num(m['cap']);
+    final cap = capRead == null || capRead > kQrVpnMaxCap ? kQrVpnDefaultCap : capRead;
+    final h = m['history'];
     return QrVpnPlan(
-      secret: s,
-      consentedRate: rate != null && rate > BigInt.zero ? rate : null,
-      payee: payee is String && _hex64.hasMatch(payee) ? payee : null,
-      cap: num(m['cap']) ?? base.cap,
-      month: month is String && RegExp(r'^\d{4}-\d{2}$').hasMatch(month) ? month : base.month,
-      spent: num(m['spent']) ?? BigInt.zero,
+      secret: secretOk ? s : _newSecret(rng ?? Random.secure()),
+      // A new credit is agreed to again: its consent does not carry over.
+      consentedRate: secretOk && rate != null && rate > BigInt.zero ? rate : null,
+      payee: secretOk && payee is String && _hex64.hasMatch(payee) ? payee : null,
+      cap: cap,
+      month: month is String && RegExp(r'^\d{4}-\d{2}$').hasMatch(month) ? month : qrVpnMonth(at),
+      spent: num(m['spent']) ?? cap,
       pending: pending,
       // A receipt read back without its time counts from now: it can be forgotten an hour later.
-      pendingAt: pending == null ? null : (ms(m['pendingAt']) ?? (now ?? DateTime.now()).millisecondsSinceEpoch),
+      pendingAt: pending == null ? null : (ms(m['pendingAt']) ?? at.millisecondsSinceEpoch),
       lastTopUp: ms(m['lastTopUp']),
       awaitingUse: m['awaitingUse'] == true,
+      history: h is List ? [for (final e in h) if (e is Map) Map<String, Object?>.from(e)].take(kQrVpnHistoryMax).toList() : const [],
     );
   }
 }
@@ -232,6 +319,15 @@ class QrVpnPlan {
 QrVpnPlan qrVpnRolled(QrVpnPlan p, DateTime now) {
   final m = qrVpnMonth(now);
   return m.compareTo(p.month) > 0 ? p.copy(month: m, spent: BigInt.zero) : p;
+}
+
+/// The plan with its times no later than [now] (a clock that was ahead must not stop auto-pay).
+QrVpnPlan qrVpnClamped(QrVpnPlan p, DateTime now) {
+  final t = now.millisecondsSinceEpoch;
+  final last = p.lastTopUp;
+  final at = p.pendingAt;
+  if ((last == null || last <= t) && (at == null || at <= t)) return p;
+  return p.copy(lastTopUp: last != null && last > t ? t : null, pendingAt: at != null && at > t ? t : null);
 }
 
 sealed class QrVpnStep {
@@ -263,6 +359,11 @@ class QrVpnWaitUse extends QrVpnStep {
   const QrVpnWaitUse();
 }
 
+/// The node has not yet answered for this wallet's credit in this session.
+class QrVpnWaitNode extends QrVpnStep {
+  const QrVpnWaitNode();
+}
+
 class QrVpnSoon extends QrVpnStep {
   const QrVpnSoon();
 }
@@ -275,13 +376,18 @@ class QrVpnShort extends QrVpnStep {
   const QrVpnShort();
 }
 
+/// Another window on this wallet holds the billing.
+class QrVpnOtherPayer extends QrVpnStep {
+  const QrVpnOtherPayer();
+}
+
 class QrVpnPay extends QrVpnStep {
   const QrVpnPay(this.amount, this.payCode);
   final BigInt amount;
   final String payCode;
 }
 
-/// What auto-pay does next. Pure: the panel does it.
+/// What auto-pay does next. Pure: the biller does it.
 QrVpnStep qrVpnNextStep({required QrVpnPlan plan, required QrVpnBill? bill, required BigInt? spendable, required BigInt levy, required DateTime now}) {
   if (bill == null) return const QrVpnIdle();
   final p = qrVpnRolled(plan, now);
@@ -290,11 +396,15 @@ QrVpnStep qrVpnNextStep({required QrVpnPlan plan, required QrVpnBill? bill, requ
   if (p.payee != qrVpnPayee(bill.payCode)) return const QrVpnNewPayee();
   if (bill.rate > agreed) return QrVpnReconsent(bill.rate);
   if (p.pending != null) return const QrVpnWaitReceipt();
+  // Only the node's word on this wallet's own credit counts: an app that restarted, a new
+  // session, or another wallet's credit says nothing about whether this one is low.
+  if (!bill.isOf(p.creditId)) return const QrVpnWaitNode();
   if (p.awaitingUse) return const QrVpnWaitUse();
   final low = bill.state == 'none' || bill.state == 'empty' || bill.bytesLeft < kQrVpnLowBytes;
   if (!low) return const QrVpnIdle();
   final last = p.lastTopUp;
-  if (last != null && now.millisecondsSinceEpoch - last < kQrVpnTopUpGap.inMilliseconds) return const QrVpnSoon();
+  final t = now.millisecondsSinceEpoch;
+  if (last != null && t - last < kQrVpnTopUpGap.inMilliseconds && last <= t) return const QrVpnSoon();
   final amount = bill.rate * kQrVpnTopUpGib;
   if (p.spent + amount > p.cap) return const QrVpnCapReached();
   if (spendable == null || spendable < amount + levy) return const QrVpnShort();
@@ -318,17 +428,22 @@ String qrVpnGib(BigInt bytes) {
   return '${tenths ~/ BigInt.from(10)}.${tenths % BigInt.from(10)} GiB';
 }
 
-/// A SHE amount typed by the user, in rho; null when it is not one.
+/// A SHE amount typed by the user, in rho; null when it is not one or is above [kQrVpnMaxCap].
 BigInt? qrParseVpnShe(String text) {
   final m = RegExp(r'^\s*(\d{1,9})(?:\.(\d{1,11}))?\s*$').firstMatch(text);
   if (m == null) return null;
-  return BigInt.parse(m.group(1)!) * kQrVpnRhoPerShe + BigInt.parse((m.group(2) ?? '').padRight(11, '0'));
+  final v = BigInt.parse(m.group(1)!) * kQrVpnRhoPerShe + BigInt.parse((m.group(2) ?? '').padRight(11, '0'));
+  return v > kQrVpnMaxCap ? null : v;
 }
 
 /// Pays [amount] rho from Spendable to [payCode]. [beforeHandIn] is called with the payee
 /// note's opening once the payment is built and proved, before it is handed to a node; if it
 /// throws, nothing is handed in and the error comes back. Returns once the node took it.
 typedef QrVpnPayFn = Future<void> Function(String payCode, BigInt amount, Future<void> Function(QrVpnOpening opening) beforeHandIn);
+
+/// Takes the billing for this process: the plan on disk when it is now the payer, null when
+/// another window on the wallet holds it.
+typedef QrVpnClaimFn = Future<QrVpnPlan?> Function();
 
 class _QrVpnNotNow implements Exception {
   const _QrVpnNotNow();
@@ -343,14 +458,18 @@ class QrVpnBiller extends ChangeNotifier {
     required this.pay,
     required this.spendable,
     required this.levy,
+    QrVpnClaimFn? claim,
     DateTime Function()? now,
   })  : _plan = plan,
+        _claim = claim,
+        _owner = claim == null,
         _now = now ?? DateTime.now;
 
   final Future<void> Function(QrVpnPlan plan) save;
   final QrVpnPayFn pay;
   final BigInt? Function() spendable;
   final BigInt levy;
+  final QrVpnClaimFn? _claim;
   final DateTime Function() _now;
 
   QrVpnPlan _plan;
@@ -367,14 +486,33 @@ class QrVpnBiller extends ChangeNotifier {
   DateTime? _lastReceipt;
   Future<void> _saves = Future.value();
 
+  /// Whether this process does the paying for the wallet.
+  bool get isPayer => _owner;
+  bool _owner;
+
   bool get canForget {
     final at = _plan.pendingAt;
-    return _plan.pending != null && at != null && _now().millisecondsSinceEpoch - at >= kQrVpnForgetAfter.inMilliseconds;
+    return _owner && _plan.pending != null && at != null && _now().millisecondsSinceEpoch - at >= kQrVpnForgetAfter.inMilliseconds;
+  }
+
+  /// Takes the billing when no other window holds it; the plan then is the one on disk.
+  Future<bool> _ensureOwner() async {
+    if (_owner) return true;
+    final claim = _claim;
+    if (claim == null) return false;
+    final got = await claim();
+    if (got == null) return false;
+    await _saves;
+    _plan = got;
+    _owner = true;
+    notifyListeners();
+    return true;
   }
 
   /// Applies [change] to the plan as it is when its turn comes, saves it, and only then keeps it.
   Future<void> _update(QrVpnPlan Function(QrVpnPlan now) change) {
     final run = _saves.then((_) async {
+      if (!_owner) return; // a window that does not pay changes nothing
       final next = change(_plan);
       if (identical(next, _plan)) return;
       await save(next);
@@ -391,18 +529,28 @@ class QrVpnBiller extends ChangeNotifier {
   }
 
   Future<void> consent(QrVpnBill bill) async {
-    await _update((p) => p.copy(consentedRate: bill.rate, payee: qrVpnPayee(bill.payCode)));
+    if (!await _ensureOwner()) return;
     _tell(null);
+    await _update((p) => p.copy(consentedRate: bill.rate, payee: qrVpnPayee(bill.payCode)));
   }
 
-  Future<void> stop() => _update((p) => p.copy(clearConsent: true));
+  Future<void> stop() async {
+    if (!await _ensureOwner()) return;
+    _tell(null);
+    await _update((p) => p.copy(clearConsent: true));
+  }
 
-  Future<void> setCap(BigInt cap) => _update((p) => p.copy(cap: cap));
+  Future<void> setCap(BigInt cap) async {
+    if (cap > kQrVpnMaxCap || !await _ensureOwner()) return;
+    _tell(null);
+    await _update((p) => p.copy(cap: cap));
+  }
 
-  /// Forgets a receipt the node has not counted for an hour. What it paid stays counted.
+  /// Forgets a receipt the node has not counted for an hour; it goes to the history. What it
+  /// paid stays counted.
   Future<void> forgetPending() async {
     if (!canForget) return;
-    await _update((p) => p.copy(clearPending: true));
+    await _update((p) => p.discarding('forgotten', _now().millisecondsSinceEpoch));
     _tell(null);
   }
 
@@ -412,9 +560,11 @@ class QrVpnBiller extends ChangeNotifier {
       await _update((p) => p.copy(clearPending: true, awaitingUse: true));
       _tell(null);
     } else if (state == 'rejected') {
-      // A refusal is not tried again: auto-pay stays off until the user agrees again.
-      await _update((p) => p.copy(clearPending: true, clearConsent: true));
-      _tell('The Finland node refused the last top-up (${ans?['reason'] ?? 'no reason'}). Auto-pay is off until you agree again.');
+      // A refusal is not tried again: auto-pay stays off until the user agrees again, and the
+      // opening is kept in the history.
+      final why = ans?['reason'];
+      await _update((p) => p.discarding('rejected ${why is String && RegExp(r'^[a-z]{1,16}$').hasMatch(why) ? why : '?'}', _now().millisecondsSinceEpoch).copy(clearConsent: true));
+      _tell(qrVpnRejectedLine(why));
     }
   }
 
@@ -433,7 +583,13 @@ class QrVpnBiller extends ChangeNotifier {
       // A round that failed (a save, the app) changes nothing; the next one starts afresh.
     } finally {
       _inRound = false;
+      if (!_paying && _note == kQrVpnPaying) _tell(null);
     }
+  }
+
+  void _show(QrVpnStep s) {
+    _step = s;
+    notifyListeners();
   }
 
   Future<void> _round(
@@ -441,25 +597,32 @@ class QrVpnBiller extends ChangeNotifier {
     Future<bool> Function(String secret, BigInt? consentedRate) credit,
     Future<Map<String, Object?>?> Function(Map<String, Object?> receipt) receipt,
   ) async {
-    if (bill == null) {
-      _step = const QrVpnIdle();
-      notifyListeners();
-      return;
+    if (bill == null) return _show(const QrVpnIdle());
+    if (!await _ensureOwner()) return _show(const QrVpnOtherPayer());
+    final now = _now();
+    await _update((p) => qrVpnClamped(qrVpnRolled(p, now), now));
+    if (bill.creditId != _plan.creditId) {
+      // The app holds no credit, or another one (it restarted, or another wallet is paired
+      // with it): it is handed this wallet's, and nothing more happens until a status proves
+      // the node answered for it.
+      final took = await credit(_plan.secret, _plan.consentedRate);
+      if (!took) _tell(kQrVpnCreditRefused);
+      return _show(qrVpnNextStep(plan: _plan, bill: bill, spendable: spendable(), levy: levy, now: _now()));
     }
-    await _update((p) => qrVpnRolled(p, _now()));
-    if (!bill.credit) await credit(_plan.secret, _plan.consentedRate);
-    if (_plan.awaitingUse && bill.credit && bill.state == 'ok' && bill.bytesLeft > BigInt.zero) {
+    if (_note == kQrVpnCreditRefused) _tell(null);
+    if (_plan.awaitingUse && bill.isOf(_plan.creditId) && bill.state == 'ok' && bill.bytesLeft > BigInt.zero) {
       await _update((p) => p.copy(awaitingUse: false));
     }
     final pending = _plan.pending;
     final last = _lastReceipt;
-    if (pending != null && (last == null || _now().difference(last) >= kQrVpnReceiptEvery)) {
-      _lastReceipt = _now();
+    final t = _now();
+    // A clock set back sends again at once rather than waiting for it to catch up.
+    if (pending != null && (last == null || t.isBefore(last) || t.difference(last) >= kQrVpnReceiptEvery)) {
+      _lastReceipt = t;
       await _answered(await receipt(pending));
     }
-    _step = qrVpnNextStep(plan: _plan, bill: bill, spendable: spendable(), levy: levy, now: _now());
-    notifyListeners();
-    final step = _step;
+    final step = qrVpnNextStep(plan: _plan, bill: bill, spendable: spendable(), levy: levy, now: _now());
+    _show(step);
     if (step is QrVpnPay) await _topUp(step, bill, receipt);
   }
 
@@ -470,16 +633,19 @@ class QrVpnBiller extends ChangeNotifier {
     try {
       await pay(step.payCode, step.amount, (o) async {
         await _update((p) {
-          // Checked again on the plan as it is now: the user may have stopped auto-pay or
-          // lowered the cap while the payment was proved.
-          final again = qrVpnNextStep(plan: p, bill: bill, spendable: o.value + levy, levy: levy, now: _now());
+          // Checked again on the plan as it is now, in the month it is now: the user may have
+          // stopped auto-pay or lowered the cap while the payment was proved, and the month
+          // may have turned.
+          final now = _now();
+          final r = qrVpnRolled(p, now);
+          final again = qrVpnNextStep(plan: r, bill: bill, spendable: o.value + levy, levy: levy, now: now);
           if (again is! QrVpnPay || again.amount != step.amount || again.payCode != step.payCode || o.value != step.amount) {
             throw const _QrVpnNotNow();
           }
-          final at = _now().millisecondsSinceEpoch;
-          return p.copy(
-            spent: p.spent + step.amount,
-            pending: {'creditId': p.creditId, 'value': o.value.toInt(), 'rho': o.rho, 'r': o.r},
+          final at = now.millisecondsSinceEpoch;
+          return r.copy(
+            spent: r.spent + step.amount,
+            pending: {'creditId': r.creditId, 'value': o.value.toInt(), 'rho': o.rho, 'r': o.r}, // within 64 bits: kQrVpnMaxCap
             pendingAt: at,
             lastTopUp: at,
           );
@@ -488,13 +654,19 @@ class QrVpnBiller extends ChangeNotifier {
       });
     } catch (e) {
       _paying = false;
-      if (!kept) {
-        _tell(e is _QrVpnNotNow ? kQrVpnStopped : kQrVpnNothingPaid);
-      } else if (e is QrError && e.reason.startsWith('qr_send_refused')) {
-        // The node refused it: nothing left the wallet, so the spend is taken back.
-        await _update((p) => p.copy(clearPending: true, spent: p.spent >= step.amount ? p.spent - step.amount : BigInt.zero));
-        _tell(kQrVpnNothingPaid);
-      } else {
+      try {
+        if (!kept) {
+          _tell(e is _QrVpnNotNow ? kQrVpnStopped : kQrVpnNothingPaid);
+        } else if (e is QrError && (e.reason.startsWith('qr_send_refused') || e.reason == 'qr_send_no_node')) {
+          // The node refused it, or there was no node to take it: nothing left the wallet, so
+          // the spend is taken back.
+          _tell(kQrVpnNothingPaid);
+          await _update((p) => p.copy(clearPending: true, spent: p.spent >= step.amount ? p.spent - step.amount : BigInt.zero));
+        } else {
+          _tell(kQrVpnMaybePaid);
+        }
+      } catch (_) {
+        // The take-back could not be saved: the payment stays kept, and is asked about again.
         _tell(kQrVpnMaybePaid);
       }
       return;

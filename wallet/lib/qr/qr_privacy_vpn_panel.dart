@@ -1,7 +1,7 @@
 // The Privacy VPN vortice tab: the Restore Privacy app's status card, leak posture and
 // Connect button, in the wallet's own Vortex layout. It shows only what the Shear Privacy
 // VPN app says; the pairing code is entered in a field hidden until shown.
-// Pay per use (C-1241): the node's rate, the credit left, the monthly cap and the consent;
+// Pay per use: the node's rate and pay code, the credit left, the monthly cap and the consent;
 // auto-pay is the wallet's one QrVpnBiller (qr_privacy_vpn_billing.dart): this tab asks it for a
 // round on each poll and shows what it holds, so a second tab never pays a second time.
 import 'dart:async';
@@ -96,8 +96,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
     final biller = widget.biller;
     if (biller == null) return;
     await biller.consent(bill);
-    await _link.credit(_code, biller.plan.secret, biller.plan.consentedRate);
-    unawaited(_refresh());
+    unawaited(_refresh()); // the next round hands the app the credit if it lacks this one
   }
 
   Future<void> _setCap() async {
@@ -111,6 +110,9 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
         QrVpnNeedConsent() => kQrVpnNeedConsent,
         QrVpnReconsent(:final rate) => 'The rate rose to ${qrVpnRateLine(rate)}. Auto-pay waits until you agree to it.',
         QrVpnNewPayee() => kQrVpnNewPayee,
+        QrVpnWaitNode() => kQrVpnWaitNode,
+        QrVpnSoon() => kQrVpnSoonLine,
+        QrVpnOtherPayer() => kQrVpnOtherPayer,
         QrVpnWaitReceipt() => kQrVpnWaitReceipt,
         QrVpnWaitUse() => kQrVpnWaitUse,
         QrVpnCapReached() => kQrVpnCapReached,
@@ -124,7 +126,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
     if (bill == null || biller == null) return const [];
     final plan = biller.plan;
     final step = biller.step;
-    final askConsent = plan.consentedRate == null || plan.payee != qrVpnPayee(bill.payCode) || bill.rate > plan.consentedRate!;
+    final askConsent = biller.isPayer && (plan.consentedRate == null || plan.payee != qrVpnPayee(bill.payCode) || bill.rate > plan.consentedRate!);
     final line = biller.note ?? _stepLine(step);
     final month = qrVpnRolled(plan, DateTime.now());
     return [
@@ -137,7 +139,8 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
           const Text('Pay per use', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           Text('Rate: ${qrVpnRateLine(bill.rate)}, set by the Finland node', key: const Key('vpn-rate')),
-          Text('Credit left: ${qrVpnGib(bill.bytesLeft)}', key: const Key('vpn-credit-left')),
+          Text('Pays to: ${qrVpnPayCodeShort(bill.payCode)}, the Finland node\'s pay code', key: const Key('vpn-payee')),
+          Text(bill.isOf(plan.creditId) ? 'Credit left: ${qrVpnGib(bill.bytesLeft)}' : 'Credit left: asking the Finland node', key: const Key('vpn-credit-left')),
           Text('This month: ${qrVpnShe(month.month == plan.month ? plan.spent : month.spent)} of a ${qrVpnShe(plan.cap)} cap', key: const Key('vpn-spent')),
           const SizedBox(height: 6),
           Text(
@@ -155,10 +158,18 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
             FilledButton(
               key: const Key('vpn-consent'),
               onPressed: () => unawaited(_consent(bill)),
-              child: Text('Agree to ${qrVpnRateLine(bill.rate)}, up to ${qrVpnShe(plan.cap)} a month'),
+              child: Text('Agree to ${qrVpnRateLine(bill.rate)} to ${qrVpnPayCodeShort(bill.payCode)}, up to ${qrVpnShe(plan.cap)} a month'),
             )
-          else
+          else if (biller.isPayer)
             OutlinedButton(key: const Key('vpn-consent-off'), onPressed: () => unawaited(biller.stop()), child: const Text('Stop auto-pay')),
+          if (plan.history.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'History: ${plan.history.length} top-up${plan.history.length == 1 ? '' : 's'} the node refused or you forgot, kept in this wallet.',
+              key: const Key('vpn-history'),
+              style: const TextStyle(fontSize: 11),
+            ),
+          ],
           if (biller.canForget) ...[
             const SizedBox(height: 8),
             const Text(
@@ -169,7 +180,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
             OutlinedButton(key: const Key('vpn-forget'), onPressed: () => unawaited(biller.forgetPending()), child: const Text('Forget this top-up')),
           ],
           const SizedBox(height: 8),
-          Row(children: [
+          if (biller.isPayer) Row(children: [
             Expanded(
               child: TextField(
                 key: const Key('vpn-cap'),
@@ -195,11 +206,11 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
     setState(() => _busy = true);
     final st = await _link.status(c);
     if (!mounted) return;
-    if (st.state == 'pairing' || st.state == 'noApp') {
+    if (st.state == 'pairing' || st.state == 'noApp' || st.state == 'impostor') {
       setState(() {
         _busy = false;
         _s = st;
-        _codeLine = st.state == 'pairing' ? kQrVpnPairingWrong : kQrVpnNoApp;
+        _codeLine = switch (st.state) { 'pairing' => kQrVpnPairingWrong, 'impostor' => kQrVpnImpostor, _ => kQrVpnNoApp };
       });
       return;
     }
@@ -243,7 +254,7 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
     final canToggle = paired && !_busy && const {'off', 'on', 'connecting', 'lost', 'error'}.contains(_s.state);
     final titleColor = _s.state == 'on'
         ? scheme.secondary
-        : (_s.state == 'lost' || _s.state == 'error' || _s.state == 'pairing')
+        : (_s.state == 'lost' || _s.state == 'error' || _s.state == 'pairing' || _s.state == 'impostor')
             ? scheme.error
             : null;
     return Column(

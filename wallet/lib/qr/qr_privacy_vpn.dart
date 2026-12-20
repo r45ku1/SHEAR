@@ -3,16 +3,25 @@
 // The tunnel never runs in the wallet (the guard in test/qr_guard_sites_test.dart stays):
 // it runs in the separate Shear Privacy VPN app, and this vortice asks that app, over its
 // loopback control API, what the tunnel is doing and to connect or disconnect it. The
-// one connection this file opens goes to 127.0.0.1:47830 and nowhere else; it carries the
-// pairing code the app shows, and nothing of the wallet. One country: Finland.
+// one connection this file opens goes to 127.0.0.1:47830 and nowhere else. One country:
+// Finland.
 //
-// Control API: GET /v1/status, POST /v1/connect {"country":"FI","killSwitch":bool},
-// POST /v1/disconnect {} with Authorization: Bearer <pairing code>; GET /v1/hello needs no code.
-// Billing (C-1241, qr_privacy_vpn_billing.dart): the status carries the node's bill; POST
-// /v1/credit hands the app this wallet's bearer credit, POST /v1/receipt a payment's opening.
+// Control API, api 2 (ShearPrivacyVPN docs/PROTOCOL.md): GET /v1/status, POST /v1/connect
+// {"country":"FI","killSwitch":bool}, POST /v1/disconnect {}; GET /v1/hello needs no code.
+// Billing (qr_privacy_vpn_billing.dart): the status carries the node's bill; POST /v1/credit
+// hands the app this wallet's bearer credit, POST /v1/receipt a payment's opening.
+//
+// Any program can listen on that port while the app is not running, so the pairing code
+// itself never crosses it: every call is signed with a key made from the code (X-Spv-Auth),
+// nothing is taken from an answer unless it proves the app holds the code too (X-Spv-Proof),
+// and the credit and an opening are sealed with that key. An answer that does not prove
+// itself is "impostor": no status, no bill, nothing paid.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart' as c;
 
 import 'qr_privacy_vpn_billing.dart';
 
@@ -35,6 +44,51 @@ String? qrPrivacyVpnCode(String text) {
   return t;
 }
 
+// ---- Control API v2: the key, the signature, the proof and the seal (as the app computes them).
+
+/// The key both ends make from the pairing code (24 characters, as [qrPrivacyVpnCode] keeps it).
+List<int> qrVpnControlKey(String code) =>
+    c.Hmac(c.sha256, ascii.encode(code)).convert(ascii.encode('spv control v2')).bytes;
+
+List<int> _mac(List<int> key, List<List<int>> parts) {
+  final out = <int>[];
+  for (var i = 0; i < parts.length; i++) {
+    if (i > 0) out.add(10);
+    out.addAll(parts[i]);
+  }
+  return c.Hmac(c.sha256, key).convert(out).bytes;
+}
+
+String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+
+String qrVpnAuthHeader(List<int> key, String method, String path, int t, List<int> nonce, List<int> body) {
+  final n = _hex(nonce);
+  final m = _mac(key, [ascii.encode('req'), ascii.encode(method), ascii.encode(path), ascii.encode('$t'), ascii.encode(n), body]);
+  return '$t.$n.${_hex(m)}';
+}
+
+String qrVpnProof(List<int> key, String nonce, int status, List<int> body) =>
+    _hex(_mac(key, [ascii.encode('res'), ascii.encode(nonce), ascii.encode('$status'), body]));
+
+/// [field] (hex) sealed for the call with [nonce] (hex) under [label].
+String qrVpnSeal(List<int> key, String label, String nonce, String field) {
+  final raw = [for (var i = 0; i < field.length; i += 2) int.parse(field.substring(i, i + 2), radix: 16)];
+  final stream = <int>[];
+  for (var i = 0; stream.length < raw.length; i++) {
+    stream.addAll(_mac(key, [ascii.encode('seal'), ascii.encode(label), ascii.encode(nonce), ascii.encode('$i')]));
+  }
+  return _hex([for (var i = 0; i < raw.length; i++) raw[i] ^ stream[i]]);
+}
+
+bool _same(String a, String b) {
+  if (a.length != b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) {
+    d |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+  }
+  return d == 0;
+}
+
 /// What the app says about its tunnel.
 class QrVpnStatus {
   const QrVpnStatus({
@@ -49,7 +103,8 @@ class QrVpnStatus {
   });
 
   /// off, connecting, on, lost, error; and on this side also: noApp (nothing answers on the
-  /// port), pairing (the app refused the code), unknown (not asked yet).
+  /// port), pairing (the app refused the code), impostor (something answers that does not
+  /// hold the code), unknown (not asked yet).
   final String state;
   final String label;
   final bool killSwitch;
@@ -88,10 +143,17 @@ Future<Socket> qrPrivacyVpnDial() =>
 
 /// The app's loopback control API.
 class QrPrivacyVpnLink {
-  QrPrivacyVpnLink({QrVpnDial? dial}) : _dial = dial ?? qrPrivacyVpnDial;
+  QrPrivacyVpnLink({QrVpnDial? dial, DateTime Function()? now, Random? random})
+      : _dial = dial ?? qrPrivacyVpnDial,
+        _clock = now ?? DateTime.now,
+        _random = random ?? Random.secure();
   final QrVpnDial _dial;
+  final DateTime Function() _clock;
+  final Random _random;
 
-  Future<({int code, Object? body})> _call(String method, String path, String? code, [Map<String, Object?>? body]) async {
+  /// code 0: nothing answered; -1: not an answer; -2: an answer that does not prove itself.
+  /// [seal] names the body fields sealed for this call.
+  Future<({int code, Object? body})> _call(String method, String path, String? code, [Map<String, Object?>? body, Set<String> seal = const {}]) async {
     final Socket s;
     try {
       s = await _dial();
@@ -101,12 +163,19 @@ class QrPrivacyVpnLink {
       return (code: 0, body: null);
     }
     try {
-      final raw = body == null ? null : utf8.encode(jsonEncode(body));
+      final key = code == null ? null : qrVpnControlKey(code);
+      final nonce = List<int>.generate(16, (_) => _random.nextInt(256));
+      final n = _hex(nonce);
+      final send = body == null ? null : {for (final e in body.entries) e.key: key != null && seal.contains(e.key) ? qrVpnSeal(key, e.key, n, e.value! as String) : e.value};
+      final raw = send == null ? null : utf8.encode(jsonEncode(send));
       final head = StringBuffer()
         ..write('$method $path HTTP/1.1\r\n')
         ..write('Host: 127.0.0.1:$kQrPrivacyVpnPort\r\n')
         ..write('Connection: close\r\n');
-      if (code != null) head.write('Authorization: Bearer $code\r\n');
+      if (key != null) {
+        final t = _clock().millisecondsSinceEpoch ~/ 1000;
+        head.write('X-Spv-Auth: ${qrVpnAuthHeader(key, method, path, t, nonce, raw ?? const [])}\r\n');
+      }
       if (raw != null) head.write('Content-Type: application/json\r\nContent-Length: ${raw.length}\r\n');
       head.write('\r\n');
       s.add(utf8.encode(head.toString()));
@@ -117,7 +186,11 @@ class QrPrivacyVpnLink {
         got.addAll(chunk);
         if (got.length > kQrPrivacyVpnAnswerCap) return (code: -1, body: null);
       }
-      return qrPrivacyVpnParse(got);
+      final a = qrPrivacyVpnParse(got);
+      if (key == null || a.code == 401 || a.code < 0) return (code: a.code, body: a.body);
+      // Nothing is taken from an answer that does not prove the app holds the code.
+      if (a.proof == null || !_same(a.proof!, qrVpnProof(key, n, a.code, a.raw))) return (code: -2, body: null);
+      return (code: a.code, body: a.body);
     } catch (_) {
       return (code: -1, body: null);
     } finally {
@@ -125,16 +198,18 @@ class QrPrivacyVpnLink {
     }
   }
 
-  /// Whether the Shear Privacy VPN app answers on this device.
+  /// Whether the Shear Privacy VPN app (api 2) answers on this device. It proves nothing:
+  /// it only tells "no app" from "not paired yet".
   Future<bool> present() async {
     final r = await _call('GET', '/v1/hello', null);
     final b = r.body;
-    return r.code == 200 && b is Map && b['app'] == 'shear-privacy-vpn';
+    return r.code == 200 && b is Map && b['app'] == 'shear-privacy-vpn' && b['api'] == 2;
   }
 
   QrVpnStatus _of(({int code, Object? body}) r) {
     if (r.code == 0) return const QrVpnStatus(state: 'noApp');
     if (r.code == 401) return const QrVpnStatus(state: 'pairing');
+    if (r.code == -2) return const QrVpnStatus(state: 'impostor');
     if (r.code != 200) return const QrVpnStatus(state: 'error', error: 'The app did not answer as it should.');
     return QrVpnStatus.fromJson(r.body);
   }
@@ -144,36 +219,49 @@ class QrPrivacyVpnLink {
       _of(await _call('POST', '/v1/connect', code, {'country': 'FI', 'killSwitch': killSwitch}));
   Future<QrVpnStatus> disconnect(String code) async => _of(await _call('POST', '/v1/disconnect', code, {}));
 
-  /// Hands the app this wallet's bearer credit (the app keeps it in memory only) and the rate
-  /// the user agreed to. The app needs the pairing code; nothing else of the wallet goes.
+  /// Hands the app this wallet's bearer credit, sealed (the app keeps it in memory only), and
+  /// the rate the user agreed to. True only when the app proved it took it.
   Future<bool> credit(String code, String secret, BigInt? consentedRate) async {
-    final r = await _call('POST', '/v1/credit', code, {'credit': secret, if (consentedRate != null) 'consentedRate': consentedRate.toInt()});
+    final r = await _call('POST', '/v1/credit', code, {'credit': secret, if (consentedRate != null) 'consentedRate': consentedRate.toInt()}, const {'credit'});
     return r.code == 200;
   }
 
-  /// Hands the app a payment's opening; the answer is the node's: {state, bytesLeft, reason}.
+  /// Hands the app a payment's opening, rho and r sealed; the answer is the node's: {state,
+  /// bytesLeft, reason}, or null when the app did not prove it.
   Future<Map<String, Object?>?> receipt(String code, Map<String, Object?> body) async {
-    final r = await _call('POST', '/v1/receipt', code, body);
+    final r = await _call('POST', '/v1/receipt', code, body, const {'rho', 'r'});
     final b = r.body;
     if (r.code != 200 || b is! Map || b['state'] is! String) return null;
     return Map<String, Object?>.from(b);
   }
 }
 
-/// An HTTP/1.1 answer: its status code and JSON body (-1 when it is not one).
-({int code, Object? body}) qrPrivacyVpnParse(List<int> raw) {
-  final text = utf8.decode(raw, allowMalformed: true);
-  final cut = text.indexOf('\r\n\r\n');
-  if (cut < 0) return (code: -1, body: null);
-  final m = RegExp(r'^HTTP/1\.[01] (\d{3}) ').firstMatch(text);
-  if (m == null) return (code: -1, body: null);
+/// An HTTP/1.1 answer: its status code (-1 when it is not one), JSON body, the body's bytes and
+/// its X-Spv-Proof header (null when there is none, or more than one).
+({int code, Object? body, List<int> raw, String? proof}) qrPrivacyVpnParse(List<int> raw) {
+  var cut = -1;
+  for (var i = 0; i + 3 < raw.length; i++) {
+    if (raw[i] == 13 && raw[i + 1] == 10 && raw[i + 2] == 13 && raw[i + 3] == 10) {
+      cut = i;
+      break;
+    }
+  }
+  if (cut < 0) return (code: -1, body: null, raw: const [], proof: null);
+  final head = latin1.decode(raw.sublist(0, cut));
+  final m = RegExp(r'^HTTP/1\.[01] (\d{3}) ').firstMatch(head);
+  if (m == null) return (code: -1, body: null, raw: const [], proof: null);
+  final bytes = raw.sublist(cut + 4);
+  final proofs = [
+    for (final line in head.split('\r\n').skip(1))
+      if (line.toLowerCase().startsWith('x-spv-proof:')) line.substring(line.indexOf(':') + 1).trim(),
+  ];
   Object? body;
   try {
-    body = jsonDecode(text.substring(cut + 4));
+    body = jsonDecode(utf8.decode(bytes));
   } catch (_) {
     body = null;
   }
-  return (code: int.parse(m.group(1)!), body: body);
+  return (code: int.parse(m.group(1)!), body: body, raw: bytes, proof: proofs.length == 1 ? proofs.single : null);
 }
 
 // ---- What the vortice says (the Restore Privacy app's words).
@@ -185,6 +273,9 @@ const String kQrVpnNoApp = 'The Shear Privacy VPN app is not running on this dev
 const String kQrVpnPairing = 'Paste the pairing code from the app: Settings, Pairing code for Continuum.';
 const String kQrVpnPairingWrong = 'The app refused this pairing code. Copy it again from the app\'s Settings.';
 const String kQrVpnCodeShape = 'A pairing code is 24 letters and digits, in six groups of four.';
+const String kQrVpnImpostor =
+    'Something that is not the Shear Privacy VPN app answers on its port, and it does not hold the pairing code. '
+    'Nothing of the wallet went to it. Quit that program, then open the app.';
 
 String qrVpnTitle(QrVpnStatus s) {
   switch (s.state) {
@@ -200,6 +291,8 @@ String qrVpnTitle(QrVpnStatus s) {
       return 'App not running';
     case 'pairing':
       return 'Not paired';
+    case 'impostor':
+      return 'Not the app';
     case 'unknown':
       return 'Asking the app…';
   }
@@ -221,6 +314,8 @@ String qrVpnLine(QrVpnStatus s) {
       return kQrVpnNoApp;
     case 'pairing':
       return kQrVpnPairingWrong;
+    case 'impostor':
+      return kQrVpnImpostor;
     case 'unknown':
       return '';
   }

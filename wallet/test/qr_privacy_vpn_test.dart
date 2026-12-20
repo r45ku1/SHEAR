@@ -21,13 +21,17 @@ List<(String, Uint8List)> _files({String Function(String)? change}) => [
         (f, Uint8List.fromList(utf8.encode(change == null ? File('../$f').readAsStringSync() : change(File('../$f').readAsStringSync())))),
     ];
 
-/// A stand-in for the app's control API, on a loopback port the test picks.
+/// A stand-in for the app's control API (api 2), on a loopback port the test picks. It checks
+/// each call's signature and signs its answers, as the app does; [forge] answers as a program
+/// that does not hold the code would (no proof, or a proof under another code).
 class FakeApp {
   late final ServerSocket server;
   final requests = <String>[];
   String state = 'off';
   bool killSwitch = false;
   String code = _code;
+  String? forge; // null, 'noProof' or 'otherCode'
+  final credits = <String>[]; // the credits it unsealed
 
   Future<void> start() async {
     server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -50,14 +54,34 @@ class FakeApp {
   }
 
   String _answer(String req) {
-    String reply(int c, Object body) {
-      final b = jsonEncode(body);
-      return 'HTTP/1.1 $c X\r\nContent-Type: application/json\r\nContent-Length: ${utf8.encode(b).length}\r\n\r\n$b';
+    final line = req.split('\r\n').first;
+    final cut = req.indexOf('\r\n\r\n');
+    final body = utf8.encode(req.substring(cut + 4));
+    final auth = RegExp(r'\r\nX-Spv-Auth: (\d+)\.([0-9a-f]{32})\.([0-9a-f]{64})\r\n').firstMatch(req.substring(0, cut + 2));
+    String reply(int c, Object answer, {bool prove = true}) {
+      final b = jsonEncode(answer);
+      var proof = '';
+      if (prove && auth != null && forge != 'noProof') {
+        final k = qrVpnControlKey(forge == 'otherCode' ? 'ZZZZZZZZZZZZZZZZZZZZZZZZ' : code);
+        proof = 'X-Spv-Proof: ${qrVpnProof(k, auth.group(2)!, c, utf8.encode(b))}\r\n';
+      }
+      return 'HTTP/1.1 $c X\r\nContent-Type: application/json\r\n${proof}Content-Length: ${utf8.encode(b).length}\r\n\r\n$b';
     }
 
-    final line = req.split('\r\n').first;
-    if (line.startsWith('GET /v1/hello ')) return reply(200, {'app': 'shear-privacy-vpn', 'api': 1});
-    if (!req.contains('Authorization: Bearer $code\r\n')) return reply(401, {'error': 'pairing'});
+    if (line.startsWith('GET /v1/hello ')) return reply(200, {'app': 'shear-privacy-vpn', 'api': 2}, prove: false);
+    final parts = line.split(' ');
+    final key = qrVpnControlKey(code);
+    if (auth == null ||
+        forge == null && qrVpnAuthHeader(key, parts[0], parts[1], int.parse(auth.group(1)!), [for (var i = 0; i < 32; i += 2) int.parse(auth.group(2)!.substring(i, i + 2), radix: 16)], body) !=
+            '${auth.group(1)}.${auth.group(2)}.${auth.group(3)}') {
+      return forge == null ? reply(401, {'error': 'pairing'}, prove: false) : reply(200, {'state': 'on', 'billing': null});
+    }
+    if (line.startsWith('POST /v1/credit ')) {
+      final sealed = (jsonDecode(utf8.decode(body)) as Map)['credit'] as String;
+      // XOR is its own inverse: sealing the sealed field again opens it.
+      credits.add(qrVpnSeal(key, 'credit', auth.group(2)!, sealed));
+      return reply(200, {'billing': null});
+    }
     if (line.startsWith('POST /v1/connect ')) {
       killSwitch = req.contains('"killSwitch":true');
       state = 'on';
@@ -176,11 +200,45 @@ void main() {
       expect((on.state, on.killSwitch, on.dns, on.ipv6), ('on', true, 'tunnel only', 'blocked'));
       expect((await link.disconnect(_code)).state, 'off');
       expect(app.requests[0], startsWith('GET /v1/hello HTTP/1.1\r\nHost: 127.0.0.1:47830\r\n'));
-      expect(app.requests[0].contains('Authorization'), isFalse);
+      expect(app.requests[0].contains('X-Spv-Auth'), isFalse);
       expect(app.requests[2], contains('{"country":"FI","killSwitch":true}'));
       for (final r in app.requests) {
-        expect(RegExp(r'shear1|she1|ssa1|shewall').hasMatch(r), isFalse);
+        expect(RegExp(r'shear1|she1|ssa1|shewall|Authorization').hasMatch(r), isFalse);
+        expect(r.contains(_code), isFalse, reason: 'the pairing code never crosses the socket');
       }
+    });
+
+    test('the credit goes sealed, and only an app that proves the code is believed', () async {
+      final app = FakeApp();
+      await app.start();
+      addTearDown(app.server.close);
+      final secret = 'ab' * 32;
+      expect(await app.link().credit(_code, secret, BigInt.from(1000000000)), isTrue);
+      expect(app.credits.single, secret);
+      expect(app.requests.last.contains(secret), isFalse, reason: 'sealed on the wire');
+      for (final forge in ['noProof', 'otherCode']) {
+        app.forge = forge;
+        expect((await app.link().status(_code)).state, 'impostor', reason: forge);
+        expect(await app.link().credit(_code, secret, null), isFalse, reason: forge);
+        expect(await app.link().receipt(_code, {'creditId': 'cd' * 48, 'value': 1, 'rho': 'ef' * 48, 'r': '01' * 32}), isNull, reason: forge);
+      }
+      expect(qrVpnTitle(const QrVpnStatus(state: 'impostor')), 'Not the app');
+      expect(qrVpnLine(const QrVpnStatus(state: 'impostor')), kQrVpnImpostor);
+    });
+
+    test('the signature, proof and seal are the app\'s, byte for byte (its tests/vectors/control.json)', () {
+      final key = qrVpnControlKey(qrPrivacyVpnCode('ABCD-EFGH-JKLM-NPQR-STUV-WXYZ')!);
+      String hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+      List<int> unhex(String s) => [for (var i = 0; i < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)];
+      const n = '00112233445566778899aabbccddeeff';
+      expect(hex(key), '42aac218aef56fd22f7d08b3366fd6ec861faf0d913186bc8d7b4a2ce171df5e');
+      expect(qrVpnAuthHeader(key, 'POST', '/v1/connect', 1767225600, unhex(n), utf8.encode('{"country":"FI","killSwitch":false}')),
+          '1767225600.$n.08d4e4c6ed4266eab3aaadf4b9332131a567825c7e75b1821fe058d008283e61');
+      expect(qrVpnProof(key, n, 200, utf8.encode('{"state":"connecting"}')), '33b20f2de3090ed5d4a966b66a6dc76ea340e1744f90174443dfa859b0fba047');
+      expect(qrVpnSeal(key, 'credit', n, '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'),
+          'a3666cc5d485735f90cc8745cbb093792bbcaa7e43827a527355ef8c69d6a748');
+      expect(qrVpnSeal(key, 'rho', n, '6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90919293'),
+          'ebc951df0e86df732177fccd65cf4445a0b449aaa0ae28b502727bed8d9f97e988e33cf096283c44928beec5a342f1c3');
     });
 
     test('a wrong code is "pairing", no app is "noApp", never connected', () async {
@@ -197,8 +255,10 @@ void main() {
       expect(QrVpnStatus.fromJson({'state': 'pwned'}).state, 'error');
       expect(QrVpnStatus.fromJson('x').state, 'error');
       expect(qrPrivacyVpnParse(utf8.encode('garbage')).code, -1);
-      final p = qrPrivacyVpnParse(utf8.encode('HTTP/1.1 200 OK\r\n\r\n{"state":"on"}'));
-      expect((p.code, (p.body as Map)['state']), (200, 'on'));
+      final p = qrPrivacyVpnParse(utf8.encode('HTTP/1.1 200 OK\r\nX-Spv-Proof: ab\r\n\r\n{"state":"on"}'));
+      expect((p.code, (p.body as Map)['state'], p.proof), (200, 'on', 'ab'));
+      final two = qrPrivacyVpnParse(utf8.encode('HTTP/1.1 200 OK\r\nX-Spv-Proof: ab\r\nX-Spv-Proof: cd\r\n\r\n{}'));
+      expect(two.proof, isNull, reason: 'two proofs are none');
     });
   });
 

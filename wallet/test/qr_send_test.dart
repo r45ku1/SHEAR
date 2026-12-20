@@ -14,6 +14,7 @@ import 'package:shear_wallet/qr/qr_keys.dart';
 import 'package:shear_wallet/qr/qr_note_seal.dart';
 import 'package:shear_wallet/qr/qr_pay_code.dart';
 import 'package:shear_wallet/qr/qr_private_codes.dart';
+import 'package:shear_wallet/qr/qr_privacy_vpn_billing.dart' show QrVpnOpening, qrVpnOpeningOf;
 import 'package:shear_wallet/qr/qr_spend.dart';
 import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
@@ -245,6 +246,20 @@ void main() {
     });
     expect(before, same(made));
     expect(w.node.handed, hasLength(1));
+    w.c.dispose();
+  }, skip: skip);
+
+  test('the Privacy VPN opening is read from the send as built, and must recompute its first commitment', () async {
+    final w = open();
+    await w.c.round();
+    QrVpnOpening? got;
+    await w.c.send(to: to, amount: amount, fee: fee, book: book, prove: prove, beforeHandIn: (made) async {
+      got = qrVpnOpeningOf(made, to.addr); // throws unless rho[0], outputs[0].r and its value give cms[0]
+      expect(() => qrVpnOpeningOf(made, Uint8List(48)), throwsA(isA<QrError>()), reason: 'not the payee\'s note');
+    });
+    expect(got!.value, amount);
+    expect(got!.rho, matches(RegExp(r'^[0-9a-f]{96}$')));
+    expect(got!.r, matches(RegExp(r'^[0-9a-f]{64}$')));
     w.c.dispose();
   }, skip: skip);
 

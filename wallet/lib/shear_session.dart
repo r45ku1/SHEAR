@@ -239,8 +239,14 @@ Future<Map<String, dynamic>> sealSessionSave({
   Map<String, String>? sealKey,
   SessionFileMark? last,
   Map<String, String> lastStealth = const {},
+  bool keepDiskVpnPlan = false,
+  Object? lastVpnPlan,
 }) async {
   final stamp = identityHashCode(Isolate.current).toString();
+  // The Privacy VPN plan on disk, when the disk copy is known: a save that does not own the
+  // plan (ShearSession.claimPrivacyVpn) writes that one back, never its own.
+  var diskVpnPlanKnown = false;
+  Object? diskVpnPlan;
   var derivations = 0;
   var opens = 0;
   var read = false;
@@ -249,6 +255,8 @@ Future<Map<String, dynamic>> sealSessionSave({
   if (file.existsSync() && file.lengthSync() > 0) {
     if (last != null && sessionFileIs(file, last)) {
       union.addAll(lastStealth);
+      diskVpnPlanKnown = true;
+      diskVpnPlan = lastVpnPlan;
     } else {
       read = true;
       final decoded = jsonDecode(file.readAsStringSync());
@@ -287,6 +295,8 @@ Future<Map<String, dynamic>> sealSessionSave({
         if (diskId.isNotEmpty && mine.isNotEmpty && diskId != mine) {
           throw StateError('session_merge_refused');
         }
+        diskVpnPlanKnown = true;
+        diskVpnPlan = raw['privacyVpnPlan'];
         final diskStealth = raw['stealth'];
         if (diskStealth is Map) {
           for (final e in diskStealth.entries) {
@@ -304,6 +314,13 @@ Future<Map<String, dynamic>> sealSessionSave({
   }
   final merged = Map<String, dynamic>.from(plain);
   if (union.isNotEmpty) merged['stealth'] = union;
+  if (keepDiskVpnPlan && diskVpnPlanKnown) {
+    if (diskVpnPlan is Map) {
+      merged['privacyVpnPlan'] = diskVpnPlan;
+    } else {
+      merged.remove('privacyVpnPlan');
+    }
+  }
   final sealed = await sealSessionEnvelope(merged, password, bio, key: sealKey);
   final m = sealed['derivations'];
   if (m is int) derivations += m;
@@ -311,6 +328,7 @@ Future<Map<String, dynamic>> sealSessionSave({
     ...sealed,
     'derivations': derivations,
     'stealth': union,
+    'vpnPlan': merged['privacyVpnPlan'],
     'diskOpens': opens,
     'diskRead': read ? stamp : '',
   };
@@ -329,6 +347,8 @@ Future<Map<String, dynamic>> _sealSaveOff({
   Map<String, String>? sealKey,
   SessionFileMark? last,
   Map<String, String> lastStealth = const {},
+  bool keepDiskVpnPlan = false,
+  Object? lastVpnPlan,
 }) =>
     Isolate.run(() => sealSessionSave(
           path: path,
@@ -341,6 +361,8 @@ Future<Map<String, dynamic>> _sealSaveOff({
           sealKey: sealKey,
           last: last,
           lastStealth: lastStealth,
+          keepDiskVpnPlan: keepDiskVpnPlan,
+          lastVpnPlan: lastVpnPlan,
         ));
 
 Future<SessionFileMark> _writeOff(String target, Map<String, dynamic> env) =>
@@ -627,9 +649,10 @@ class ShearSession {
   /// on the loopback address, to show or switch its tunnel.
   String privacyVpnCode = '';
 
-  /// The Privacy VPN vortice's billing plan (C-1241): the anonymous credit secret, the rate
-  /// agreed to, the monthly cap and spend, and a receipt not yet counted. Sealed in this file;
-  /// null until the vortice first opens. Read by qr_privacy_vpn_billing.dart.
+  /// The Privacy VPN vortice's billing plan: the anonymous credit secret, the rate agreed to,
+  /// the monthly cap and spend, and a receipt not yet counted. Sealed in this file; null until
+  /// the vortice first opens. Read by qr_privacy_vpn_billing.dart; written only while this
+  /// session owns it ([claimPrivacyVpn]).
   Map<String, dynamic>? privacyVpnPlan;
   int? rememberedBirthHeight;
   bool rememberedHasMined = false;
@@ -1083,6 +1106,99 @@ class ShearSession {
   String? _lastWriteAt;
   String? _lastWriteFor;
   Map<String, String> _lastWriteStealth = const {};
+  Object? _lastWriteVpnPlan;
+
+  /// Whether this session owns the Privacy VPN plan: it holds the lock beside the wallet file
+  /// ([claimPrivacyVpn]). Only the owner's saves write its plan; every other save of the file
+  /// writes back the plan already on disk.
+  bool get ownsPrivacyVpnPlan => _ownsVpnPlan;
+  bool _ownsVpnPlan = false;
+  int _vpnLockFd = -1;
+  RandomAccessFile? _vpnLockFile;
+
+  /// Takes the Privacy VPN billing for this session if no other session or process holds it,
+  /// and starts from the plan on disk (a save made under the lock, before owning, reads it).
+  /// False when another holds it, or the save fails.
+  Future<bool> claimPrivacyVpn() async {
+    if (_ownsVpnPlan) return true;
+    final lockPath = '${_resolvedSessionPath(store.path)}.privacy-vpn.lock';
+    if (Platform.isWindows) {
+      RandomAccessFile? f;
+      try {
+        f = File(lockPath).openSync(mode: FileMode.append);
+        f.lockSync(FileLock.exclusive); // per handle: excludes this process's other handles too
+        _vpnLockFile = f;
+      } on FileSystemException {
+        f?.closeSync();
+        return false;
+      }
+    } else {
+      final fd = _tryLock(lockPath);
+      if (fd < 0) return false;
+      _vpnLockFd = fd;
+    }
+    try {
+      await persistDurable();
+    } catch (_) {
+      releasePrivacyVpn();
+      return false;
+    }
+    _ownsVpnPlan = true;
+    return true;
+  }
+
+  /// Saves the Privacy VPN plan: only the owner may, and the field changes only once a write
+  /// that holds it is on disk (persistDurable throws when the session is locked). On any
+  /// failure the field is as it was, so no later unrelated save writes a plan that never was.
+  Future<void> savePrivacyVpnPlan(Map<String, dynamic> plan) async {
+    if (!_ownsVpnPlan) throw StateError('privacy_vpn_not_owner');
+    final before = privacyVpnPlan;
+    privacyVpnPlan = plan;
+    try {
+      await persistDurable();
+    } catch (_) {
+      privacyVpnPlan = before;
+      rethrow;
+    }
+  }
+
+  /// Lets the Privacy VPN billing go (the session locked or closed).
+  void releasePrivacyVpn() {
+    _ownsVpnPlan = false;
+    final f = _vpnLockFile;
+    _vpnLockFile = null;
+    if (f != null) {
+      try {
+        f.unlockSync();
+      } catch (_) {}
+      f.closeSync();
+    }
+    if (_vpnLockFd >= 0) {
+      _unlockSessionLock(_vpnLockFd);
+      _vpnLockFd = -1;
+    }
+  }
+
+  /// LOCK_EX | LOCK_NB on [lockPath]: the fd, or -1 when another holds it.
+  static int _tryLock(String lockPath) {
+    final libc = openPosixLibc();
+    final flags = posixOpenFlagsHere();
+    final openFd = libc.lookupFunction<Int32 Function(Pointer<Utf8>, Int32, VarArgs<(Int32,)>), int Function(Pointer<Utf8>, int, int)>('open');
+    final flockFd = libc.lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>('flock');
+    final closeFd = libc.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
+    final native = lockPath.toNativeUtf8();
+    try {
+      final fd = openFd(native, flags.rdwr | flags.creat, 384);
+      if (fd < 0) return -1;
+      if (flockFd(fd, 2 | 4) != 0) {
+        closeFd(fd);
+        return -1;
+      }
+      return fd;
+    } finally {
+      calloc.free(native);
+    }
+  }
 
   Future<void> _persistQueued(int gen, Map<String, dynamic> plain, bool bio, String? reseal) async {
     final path = store.path;
@@ -1157,6 +1273,8 @@ class ShearSession {
         // which refuses it.
         last: (_lastWriteAt == target && _lastWriteFor == plain['address']?.toString()) ? _lastWrite : null,
         lastStealth: _lastWriteStealth,
+        keepDiskVpnPlan: !_ownsVpnPlan,
+        lastVpnPlan: _lastWriteVpnPlan,
       );
       _countDerivations(sealedEnv);
       final opens = sealedEnv['diskOpens'];
@@ -1192,6 +1310,10 @@ class ShearSession {
       _lastWriteStealth = held is Map
           ? {for (final e in held.entries) e.key.toString(): e.value.toString()}
           : const {};
+      final plan = sealedEnv['vpnPlan'];
+      _lastWriteVpnPlan = plan;
+      // A save that does not own the plan wrote the disk's back: this session now holds that one.
+      if (!_ownsVpnPlan) privacyVpnPlan = plan is Map ? Map<String, dynamic>.from(plan) : null;
       if (reseal != null) _password = reseal;
       // The key this write sealed with is the one kept for its password: a
       // password change replaces the old key, which never seals again.

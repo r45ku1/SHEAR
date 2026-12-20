@@ -2309,16 +2309,20 @@ class ShearWalletAppState extends State<ShearWalletApp>
   // with a place to name one.
   QrOpenWallet? _qr;
 
-  /// The Privacy VPN vortice's billing (C-1241): one biller for this wallet, made once from the
-  /// plan in the wallet file, so no second tab or rebuild can pay a second time.
+  /// The Privacy VPN vortice's billing: one biller for this wallet, made once from the plan in
+  /// the wallet file, so no second tab or rebuild can pay a second time; and it pays only while
+  /// this process holds the wallet file's Privacy VPN lock, so no second window can either.
   QrVpnBiller? _vpnBiller;
 
   QrVpnBiller _privacyVpnBiller() => _vpnBiller ??= QrVpnBiller(
         plan: session.privacyVpnPlan == null ? QrVpnPlan.fresh(math.Random.secure(), DateTime.now()) : QrVpnPlan.fromJson(session.privacyVpnPlan),
-        save: (plan) async {
-          session.privacyVpnPlan = plan.toJson();
-          await session.persist();
+        claim: () async {
+          if (!await session.claimPrivacyVpn()) return null;
+          final kept = session.privacyVpnPlan;
+          return kept == null ? QrVpnPlan.fresh(math.Random.secure(), DateTime.now()) : QrVpnPlan.fromJson(kept);
         },
+        // On disk before it counts: the field changes only once the write landed.
+        save: (plan) => session.savePrivacyVpnPlan(plan.toJson()),
         pay: _payPrivacyVpn,
         spendable: () => _qr?.controller.spendable,
         levy: kQrSendLevy,
@@ -2329,18 +2333,15 @@ class ShearWalletAppState extends State<ShearWalletApp>
   Future<void> _payPrivacyVpn(String payCode, BigInt amount, Future<void> Function(QrVpnOpening opening) beforeHandIn) async {
     final w = _qr;
     if (w == null) throw QrError('qr_send_not_at_tip');
-    String hex(Object? bytes) => (bytes! as List).map((b) => (b as int).toRadixString(16).padLeft(2, '0')).join();
+    final to = qrDecodePayCode(payCode);
     await w.controller.send(
-      to: qrDecodePayCode(payCode),
+      to: to,
       amount: amount,
       fee: kQrSendLevy,
       book: w.network.book,
       prove: widget.qrProve ?? qrProve,
-      beforeHandIn: (made) {
-        // The first output pays the receiver (qr_spend.dart).
-        final out = (made.circuit['outputs']! as List).first as Map;
-        return beforeHandIn(QrVpnOpening(value: amount, rho: hex((made.circuit['rhos']! as List).first), r: hex(out['r'])));
-      },
+      // The opening as built, checked against the send's own commitment (qrVpnOpeningOf).
+      beforeHandIn: (made) => beforeHandIn(qrVpnOpeningOf(made, to.addr)),
     );
   }
   bool _qrJoining = false;
