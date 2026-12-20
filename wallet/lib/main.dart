@@ -2306,16 +2306,16 @@ class ShearWalletAppState extends State<ShearWalletApp>
 
   /// The network a join probes with: its book and wallet port (a regtest chain's start comes later).
   QrNetwork get _qrProbe =>
-      qrPinnedGenesis['testnet'] != null ? QrNetwork.public('testnet') : QrNetwork.regtest(genesisTimeMs: BigInt.zero);
+      qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero);
 
   /// This machine's node (none on a phone: no node runs there), the named nodes.
   List<QrNodeAddress> _qrNodeList(QrNetwork net) => qrWalletNodes(
         net,
         ownMachine: !_hostAndroid,
         named: session.qrNodes,
-        // On the public testnet the wallet also asks Shear's public Sentinels, so it follows the
-        // chain from first launch with no node typed in.
-        seeds: net.name == qrPublicNetworkName('testnet')
+        // On a public network (mainnet or the testnet) the wallet also asks Shear's public
+        // Sentinels, so it follows the chain from first launch with no node typed in.
+        seeds: qrIsPublicNetwork(net.name)
             ? [for (final host in qrPublicSentinelHosts) QrNodeAddress(host, qrPublicSentinelPort)]
             : const [],
       );
@@ -2426,7 +2426,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final mined = session.fluxMined && session.fluxPoolAck;
     _qrPickup?.aim(
       workerTag: _fluxTag,
-      poolAddress: qrEffectivePool(session.poolAddress, publicTestnet: _qrOnTestnet),
+      poolAddress: qrEffectivePool(session.poolAddress, publicNetwork: _qrOnPublic),
       consent: mined,
     );
     _qrAutoClaim?.set(mined);
@@ -2803,7 +2803,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
                   ),
                   const SizedBox(height: 12),
                   SheText(
-                    'shear testnet',
+                    _qrOnTestnet ? 'shear testnet' : 'shear',
                     style: TextStyle(color: theme.colorScheme.onSurface),
                   ),
                   const SizedBox(height: 8),
@@ -3334,11 +3334,10 @@ class ShearWalletAppState extends State<ShearWalletApp>
   /// network a join would use.
   bool get _qrOnTestnet => (_qr?.network.name ?? _qrProbe.name) == qrPublicNetworkName('testnet');
 
-  String _qrCornerLabel() {
-    final w = _qr;
-    if (w == null) return kQrRegtestLabel;
-    return w.network.name == qrPublicNetworkName('testnet') ? kQrTestnetLabel : kQrRegtestLabel;
-  }
+  /// The wallet is on a public network (mainnet or the testnet), by the same rule.
+  bool get _qrOnPublic => qrIsPublicNetwork(_qr?.network.name ?? _qrProbe.name);
+
+  String _qrCornerLabel() => qrCornerLabel(_qr?.network.name);
 
   String _qrFollowLine() {
     final c = _qr?.controller;
@@ -3478,7 +3477,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
   /// My miner stats on the new chain: the pool's row for this wallet's worker tag (C-1159).
   Widget _v13MinerStats() => QrMinerStats(
         workerTag: _statsTag,
-        poolAddress: qrEffectivePool(session.poolAddress, publicTestnet: _qrOnTestnet),
+        poolAddress: qrEffectivePool(session.poolAddress, publicNetwork: _qrOnPublic),
         remoteConsent: session.fluxPoolAck,
         askRemoteConsent: _askFluxPoolConsent,
         fetch: widget.qrMinerStatsFetch ?? qrMinerStatsFetch,
@@ -6801,7 +6800,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         const SizedBox(height: 8),
         const SheText('A lock is one whole unit: π SHE (3.14159265358) or 5.17σ (5.17 SHE). What you do not lock stays spendable.'),
         const SheText('The locked return of each full period a lock is held for is claimed with a stake claim. A lock is withdrawn once its epoch has ended.'),
-        const SheText(kV13VoteCopy),
+        SheText(qrVoteCopy(w?.network.name ?? _qrProbe.name)),
         const SizedBox(height: 12),
         QrVortexPanel(key: const Key('qr-vortex-panel'), controller: w?.controller, book: w?.network.book ?? Uint8List(48), prove: widget.qrProve ?? qrProve),
       ]),
@@ -8132,9 +8131,6 @@ String _miningCertHex(ShearLedger ledger, ShearIdentity ident) {
   if (cert == null) return '';
   return cert.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 }
-
-const kV13VoteCopy =
-    'A π lock is one vote. A 5.17σ lock is two votes, cast by two hidden ballot tags. On this testnet an epoch is 4 days. One ballot: the hash bonus.';
 
 /// A worker tag: 24 characters of A-Z, a-z, 0-9, _ and -, each drawn from [random]; always
 /// one a pool takes ([qrRandomWorkerTag]).

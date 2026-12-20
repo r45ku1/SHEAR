@@ -1,5 +1,6 @@
 // The networks a wallet joins are the chain's own (crypto/vectors/qr_networks.json): the book id
-// its link names, its genesis, the port of its nodes' wallet service. Mainnet stays closed.
+// its link names, its genesis, the port of its nodes' wallet service. Mainnet's own pin is
+// checked in test/qr_mainnet_test.dart.
 // The testnet pin is the public cut: header id, time, and the genesis note commitment.
 // The receive code is not in the program.
 import 'dart:convert';
@@ -41,11 +42,12 @@ void main() {
     expect(net.genesisNote, isNull);
   });
 
-  test('mainnet stays closed and the testnet opens on the cut', () {
+  test('the testnet opens on the cut, mainnet on its own pin, and no other network opens', () {
     final mainnet = v['mainnet'] as Map<String, dynamic>;
     expect(qrPublicNetworkName('mainnet'), mainnet['name']);
     expect(qrPublicWalletPort('mainnet'), mainnet['walletPort']);
-    expect(() => QrNetwork.public('mainnet'), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_genesis_unset')));
+    expect(QrNetwork.public('mainnet').name, mainnet['name']);
+    expect(() => QrNetwork.public('mainnet', pinned: {'mainnet': null}), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_genesis_unset')));
     expect(() => QrNetwork.public('devnet'), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_network')));
 
     final t = v['testnet'] as Map<String, dynamic>;
@@ -69,12 +71,14 @@ void main() {
     final pin = qrPinnedGenesis['testnet']!;
     expect(qrHexOf(pin.id), t['genesisId']);
     expect(pin.timeMs, BigInt.parse(t['genesisTimeMs'] as String));
-    expect(qrHexOf(pin.note), t['genesisNote']);
+    expect(qrHexOf(pin.note!), t['genesisNote']);
     expect(qrHexOf(QrNetwork.public('testnet').book), t['book']);
-    expect((v['mainnet'] as Map<String, dynamic>).containsKey('genesisId'), isFalse);
+    // Mainnet opens with an empty ledger: its vector has an id and no note.
+    expect((v['mainnet'] as Map<String, dynamic>).containsKey('genesisId'), isTrue);
+    expect((v['mainnet'] as Map<String, dynamic>).containsKey('genesisNote'), isFalse);
   });
 
-  test('an empty pin stays on the developer chain, and the live pin is the cut', () {
+  test('empty pins stay on the developer chain, a lone testnet pin is joined, and the live pins are the cut and mainnet', () {
     final empty = qrDefaultNetwork(
       regtestGenesisTimeMs: BigInt.parse('1800000000000'),
       pinned: {'testnet': null, 'mainnet': null},
@@ -93,7 +97,8 @@ void main() {
     expect(testnet.genesis.timeMs, BigInt.parse('1797000000000'));
     expect(qrHexOf(testnet.book), qrHexOf(qrBookId(t['name'] as String, id)));
 
-    final live = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.parse('1800000000000'));
+    expect(qrDefaultNetwork(regtestGenesisTimeMs: BigInt.parse('1800000000000')).name, (v['mainnet'] as Map)['name']);
+    final live = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.parse('1800000000000'), pinned: {'testnet': qrPinnedGenesis['testnet'], 'mainnet': null});
     expect(live.name, t['name']);
     expect(live.genesis.timeMs, _cutTime);
     expect(live.genesisNote, orderedEquals(qrHexBytes(_cutNote, 48)));
@@ -102,6 +107,6 @@ void main() {
     expect(pin!.id, orderedEquals(qrHexBytes(_cutId, 48)));
     expect(pin.timeMs, _cutTime);
     expect(pin.note, orderedEquals(qrHexBytes(_cutNote, 48)));
-    expect(qrPinnedGenesis['mainnet'], isNull);
+    expect(qrPinnedGenesis['mainnet'], isNotNull);
   });
 }

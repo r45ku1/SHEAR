@@ -52,8 +52,8 @@ Uri? qrMinerStatsUri(String poolAddress, String tag) {
 }
 
 /// The pool the stats are asked of: the one the user set under My pool; with none set, the
-/// public pool on the public testnet, and none anywhere else.
-String qrEffectivePool(String set, {required bool publicTestnet}) => set.trim().isNotEmpty ? set : (publicTestnet ? kPublicPoolHttp : '');
+/// public pool on a public network (mainnet or the testnet), and none on a developer chain.
+String qrEffectivePool(String set, {required bool publicNetwork}) => set.trim().isNotEmpty ? set : (publicNetwork ? kPublicPoolHttp : '');
 
 String _rate(num v) {
   if (v >= 1e6) return '${(v / 1e6).toStringAsFixed(2)} MR/s';

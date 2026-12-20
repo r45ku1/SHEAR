@@ -133,14 +133,27 @@ void main() {
     final other = open(saved, QrNetwork.regtest(genesisTimeMs: timeMs + BigInt.from(1000)));
     expect(other.startedAgain, 'qr_state_chain');
     expect(other.controller.sync.ledger.height, 0);
+
+    // A state saved on any other chain is never opened on mainnet: the wallet starts mainnet
+    // from its genesis.
+    final main = open(saved, QrNetwork.public('mainnet'));
+    expect(main.startedAgain, 'qr_state_chain');
+    expect(main.controller.sync.ledger.height, 0);
+    expect(main.network.name, 'shear-mainnet-q1');
   }, skip: skip);
 
-  test('a wallet joins the pinned testnet without asking a node, and the developer chain only while the pin is empty', () async {
+  test('a wallet joins a pinned network without asking a node (mainnet first), and the developer chain only while the pins are empty', () async {
     final node = QrNodeAddress('127.0.0.1', 30604, ownMachine: true);
     final at = _Node(blocks)..start = timeMs + BigInt.from(7);
     final live = await qrJoinNetwork([node], (_) async => at);
-    expect(live!.name, 'shear-testnet-q1');
-    expect(live.genesis.timeMs, BigInt.parse('1797726300000'));
+    expect(live!.name, 'shear-mainnet-q1');
+    expect(live.genesis.timeMs, BigInt.parse('1797811200000'));
+    expect(at.closed, isFalse);
+    // With mainnet's pin empty, the pinned testnet is joined the same way.
+    final testnetOnly = <String, QrGenesisPin?>{'testnet': qrPinnedGenesis['testnet'], 'mainnet': null};
+    final test = await qrJoinNetwork([node], (_) async => at, pinned: testnetOnly);
+    expect(test!.name, 'shear-testnet-q1');
+    expect(test.genesis.timeMs, BigInt.parse('1797726300000'));
     expect(at.closed, isFalse);
     final emptyPin = <String, QrGenesisPin?>{'testnet': null, 'mainnet': null};
     final joined = await qrJoinNetwork([node], (_) async => at, pinned: emptyPin);
@@ -149,8 +162,8 @@ void main() {
     expect(at.closed, isTrue);
     expect(await qrJoinNetwork([node], (_) async => throw const SocketException('refused'), pinned: emptyPin), isNull);
     final refused = await qrJoinNetwork([node], (_) async => throw const SocketException('refused'));
-    expect(refused!.name, 'shear-testnet-q1');
-    expect(refused.genesis.timeMs, BigInt.parse('1797726300000'));
+    expect(refused!.name, 'shear-mainnet-q1');
+    expect(refused.genesis.timeMs, BigInt.parse('1797811200000'));
   });
 
   test('the nodes are asked in order: this machine, the named ones, the seeds; each once', () {

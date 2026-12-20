@@ -1,10 +1,16 @@
-/// False since the v11 cut: [kReleaseCheckpoint] is a real pin (Owner GO, C-1225).
-/// A release build shows the checkpoint-missing screen while this is true.
-const bool kCheckpointIsPlaceholder = false;
+/// PLACEHOLDER until a block of mainnet is pinned in [kReleaseCheckpoint].
+/// Tests install a fixture.
+const bool kCheckpointIsPlaceholder = true;
 
-/// The genesis header time of the live testnet in milliseconds (2026-12-20T00:25:00Z).
-/// [releaseCheckpointReady] is false while this is 0.
-const int kV12GenesisMs = 1797726300000;
+/// Mainnet has no blocks yet, so there is no block to pin (Owner ruling D3): the checkpoint is
+/// clear, no testnet pin is carried over, and a release build starts without one. When a block
+/// of mainnet is pinned this becomes false, and from then a release build with no pin shows the
+/// checkpoint-missing screen.
+const bool kCheckpointAwaitsChain = true;
+
+/// The genesis header time of mainnet in milliseconds (2026-12-21T00:00:00Z, Owner ruling D1):
+/// the anchor time a pin of mainnet must name. [releaseCheckpointReady] is false while this is 0.
+const int kV12GenesisMs = 1797811200000;
 
 /// Consensus ASERT anchor height. chain.js headerLinkReason uses 1.
 const int kConsensusAnchorHeight = 1;
@@ -12,31 +18,19 @@ const int kConsensusAnchorHeight = 1;
 /// GENESIS_BITS_PACKED. 17 bits in Q16.16. The day-0 difficulty seed of the public networks.
 const int kConsensusAnchorBits = 17 * 65536;
 
-/// Shipped pin: block 11 of the live testnet `shear-testnet-q1`, as the Owner approved it
-/// (C-1225). Ids are the new chain's 48-byte SHA-384 header ids. The new-chain wallet refuses
-/// a chain whose block 11 is not this one (qr/qr_wallet_sync.dart). Do not put a host header here.
+/// Shipped pin. Empty on purpose until a block of mainnet is pinned. [requireReleaseCheckpoint]
+/// rejects it. Do not put a host header here.
 const CheckpointPin kReleaseCheckpoint = CheckpointPin(
-  network: 'shear-testnet-q1',
-  height: 11,
-  hashHex: 'ba75e6c026495e397d48c544c340914b11837a746a3ecf5cb09257541ad3d57234e11c002591f31b1685212f369a4066',
-  timeMs: 1797733018092,
-  bits: 1061259,
-  anchorHeight: 1,
-  anchorTimeMs: 1797726300000,
-  anchorBits: 17 * 65536,
-  priorTimesMs: <int>[
-    1797728051338,
-    1797729645263,
-    1797729751767,
-    1797730146749,
-    1797730348589,
-    1797730774952,
-    1797730860145,
-    1797731180603,
-    1797731504549,
-    1797733006568,
-  ],
-  genesisHashHex: 'f39e539f915c74e6949a7aa16730d373c4781bc823ebc2863c027015356a1eec01d2645b5d108d555b6a261b2eafeabb',
+  network: 'shear-mainnet-q1',
+  height: 0,
+  hashHex: '',
+  timeMs: 0,
+  bits: 0,
+  anchorHeight: 0,
+  anchorTimeMs: 0,
+  anchorBits: 0,
+  priorTimesMs: <int>[],
+  genesisHashHex: '',
 );
 
 /// The genesis time the old-chain ledger (shear_ledger.dart) holds the anchor of a pin to.
@@ -141,12 +135,17 @@ void requireReleaseCheckpoint([CheckpointPin? pin]) {
   if (!releaseCheckpointReady(pin)) throw StateError('checkpoint_pin');
 }
 
-/// Release startup. Debug and tests keep the normal shell.
-/// A product build with no pin shows [CheckpointMissingApp] instead of throwing.
-bool releaseCheckpointMissing() {
-  if (!const bool.fromEnvironment('dart.vm.product')) return false;
-  return !releaseCheckpointReady();
+/// Whether a build must stop at the checkpoint-missing screen. Debug and tests (`product`
+/// false) never do. A product build does when it has no shippable pin, unless the chain has no
+/// blocks to pin yet (`awaitsChain`).
+bool releaseCheckpointBlocksStart({required bool product, bool awaitsChain = kCheckpointAwaitsChain, CheckpointPin? pin}) {
+  if (!product || awaitsChain) return false;
+  return !releaseCheckpointReady(pin);
 }
+
+/// Release startup. Debug and tests keep the normal shell.
+/// A product build that must have a pin and has none shows [CheckpointMissingApp] instead of throwing.
+bool releaseCheckpointMissing() => releaseCheckpointBlocksStart(product: const bool.fromEnvironment('dart.vm.product'));
 
 /// A pin handed to the credit worker, which checks the same chain from it.
 Map<String, Object> checkpointPinToJson(CheckpointPin pin) => {

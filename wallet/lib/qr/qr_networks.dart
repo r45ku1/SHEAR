@@ -1,7 +1,8 @@
 // The networks a wallet joins on the new chain (crypto/qr/params.js, sentinel/src/config.js):
 // the book id its links name, its genesis, and the port its nodes' wallet service listens on.
-// Mainnet has no genesis yet and a wallet refuses it rather than guess one. The testnet pin
-// is the public cut. The developer network (regtest) names the empty
+// Mainnet is pinned on its ruled start (2026-12-21T00:00:00Z, 17 bits, an empty ledger: no
+// opening note), and it is the network a wallet joins. The testnet pin is the public cut. The
+// developer network (regtest) names the empty
 // leaf as its genesis hash, starts at 6 bits, and takes the genesis time its chain was started
 // at. Checked against crypto/vectors/qr_networks.json by test/qr_networks_test.dart.
 import 'dart:convert';
@@ -26,10 +27,11 @@ const int _regtestWalletPort = 30604;
 /// The public networks' day-0 bits (params.js QR_NETWORKS genesisBits).
 const int _publicBits = 0x00110000;
 
-/// The testnet pin is the public cut: the header id, the genesis time, and the note
-/// commitment. The receive code is not stored. Mainnet stays unset. A wallet joins the
-/// testnet when this pin is set, and the developer chain when it is empty.
-typedef QrGenesisPin = ({Uint8List id, BigInt timeMs, Uint8List note});
+/// A pinned genesis: the header id, the genesis time, and the commitment of the opening note
+/// where the network has one. The testnet pin is the public cut; the receive code is not
+/// stored. Mainnet opens with an empty ledger, so its pin has no note. A wallet joins mainnet
+/// when its pin is set, else the testnet when that pin is set, else the developer chain.
+typedef QrGenesisPin = ({Uint8List id, BigInt timeMs, Uint8List? note});
 
 final Map<String, QrGenesisPin?> qrPinnedGenesis = {
   'testnet': (
@@ -37,12 +39,16 @@ final Map<String, QrGenesisPin?> qrPinnedGenesis = {
     timeMs: BigInt.parse('1797726300000'),
     note: qrHexBytes('d64c7c80545f8dcc95c8d32246d3e73f5e0702bfa22ea36e2e5ada0647fb7ccf777ebeb89c5308a58ed5fc28d2a99d9d', 48),
   ),
-  'mainnet': null,
+  'mainnet': (
+    id: qrHexBytes('cd81cb4d46e7d662d032de67d477fcd47c639080c9a5c84c94256e977918983f1393ff8e4eb3fefe4ab00b1084a8d6ab', 48),
+    timeMs: BigInt.parse('1797811200000'),
+    note: null,
+  ),
 };
 
 const Map<String, ({String name, int walletPort})> _public = {
-  'testnet': (name: 'shear-testnet-q1', walletPort: 30404),
-  'mainnet': (name: 'shear-mainnet-q1', walletPort: 30504),
+  'testnet': (name: 'shear-testnet-q1', walletPort: 2974),
+  'mainnet': (name: 'shear-mainnet-q1', walletPort: 44044),
 };
 
 /// The genesis allocation of a chain in rho (crypto/qr/block.js GENESIS_ALLOC_SHE): 144,000 SHE
@@ -50,6 +56,18 @@ const Map<String, ({String name, int walletPort})> _public = {
 /// mainnet and every developer chain. Held to the chain library by
 /// crypto/vectors/qr_genesis_note.json.
 BigInt? qrGenesisAllocation(String name) => name == 'shear-testnet-q1' ? BigInt.from(144000) * BigInt.from(100000000000) : null;
+/// Whether the chain called `name` is a public network (mainnet or the testnet): a wallet on one
+/// also asks Shear's public Sentinels. A developer chain is not.
+bool qrIsPublicNetwork(String name) => _public.values.any((n) => n.name == name);
+
+/// The public network a wallet joins: mainnet once its genesis is pinned, else the testnet once
+/// that one is, else none (the developer chain).
+String? qrHomeNetwork({Map<String, QrGenesisPin?>? pinned}) {
+  final use = pinned ?? qrPinnedGenesis;
+  if (use['mainnet'] != null) return 'mainnet';
+  if (use['testnet'] != null) return 'testnet';
+  return null;
+}
 
 /// The chain name of a public network.
 String qrPublicNetworkName(String network) => (_public[network] ?? (throw QrError('qr_network'))).name;
@@ -84,19 +102,21 @@ class QrNetwork {
   }
 
   /// A public network, with its genesis as `pinned` holds it; refused while it has none.
-  /// A commitment that is not 48 bytes is refused. The receive code is not part of the pin.
+  /// A commitment that is not 48 bytes is refused. Mainnet opens with an empty ledger and has
+  /// no opening note; every other public network has one. The receive code is not part of the pin.
   factory QrNetwork.public(String network, {Map<String, QrGenesisPin?>? pinned}) {
     final use = pinned ?? qrPinnedGenesis;
     final name = qrPublicNetworkName(network);
     final g = use[network];
     if (g == null) throw QrError('qr_genesis_unset');
-    if (g.note.length != 48) throw QrError('qr_genesis_note');
+    final note = g.note;
+    if (network == 'mainnet' ? note != null : (note == null || note.length != 48)) throw QrError('qr_genesis_note');
     return QrNetwork._(
       name,
       qrBookId(name, g.id),
       QrChainPoint(id: qrNeed48(g.id, 'genesis'), height: 0, bits: _publicBits, timeMs: g.timeMs),
       qrPublicWalletPort(network),
-      Uint8List.fromList(g.note),
+      note == null ? null : Uint8List.fromList(note),
       qrCheckpointFor(name, g.id),
     );
   }
@@ -108,7 +128,8 @@ class QrNetwork {
   final Uint8List book;
   final QrChainPoint genesis;
 
-  /// The genesis note commitment, when this network has one. Null on a developer chain.
+  /// The genesis note commitment, when this network has one. Null on mainnet and on a
+  /// developer chain.
   final Uint8List? genesisNote;
 
   /// What the genesis note holds, in rho; null when this network has no allocation.
@@ -120,9 +141,10 @@ class QrNetwork {
   final QrCheckpoint? checkpoint;
 }
 
-/// The network a wallet joins: the testnet once its genesis is pinned, the developer network
-/// (its chain started at `regtestGenesisTimeMs`) until then.
+/// The network a wallet joins: mainnet once its genesis is pinned, else the testnet once that
+/// one is, and the developer network (its chain started at `regtestGenesisTimeMs`) until then.
 QrNetwork qrDefaultNetwork({required BigInt regtestGenesisTimeMs, Map<String, QrGenesisPin?>? pinned}) {
   final use = pinned ?? qrPinnedGenesis;
-  return use['testnet'] != null ? QrNetwork.public('testnet', pinned: use) : QrNetwork.regtest(genesisTimeMs: regtestGenesisTimeMs);
+  final home = qrHomeNetwork(pinned: use);
+  return home != null ? QrNetwork.public(home, pinned: use) : QrNetwork.regtest(genesisTimeMs: regtestGenesisTimeMs);
 }

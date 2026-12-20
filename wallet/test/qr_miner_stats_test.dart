@@ -43,10 +43,10 @@ void main() {
   });
 
   test('on the public testnet a wallet with no pool set asks the public pool; a pool the user set always wins', () {
-    expect(qrEffectivePool('', publicTestnet: true), 'https://pool.shear.digital');
-    expect(qrEffectivePool('  ', publicTestnet: true), 'https://pool.shear.digital');
-    expect(qrEffectivePool('my.pool.example', publicTestnet: true), 'my.pool.example');
-    expect(qrEffectivePool('', publicTestnet: false), '');
+    expect(qrEffectivePool('', publicNetwork: true), 'https://pool.shear.digital');
+    expect(qrEffectivePool('  ', publicNetwork: true), 'https://pool.shear.digital');
+    expect(qrEffectivePool('my.pool.example', publicNetwork: true), 'my.pool.example');
+    expect(qrEffectivePool('', publicNetwork: false), '');
   });
 
   test('the rows are the pool\'s own figures; a figure the pool did not send reads not available', () {

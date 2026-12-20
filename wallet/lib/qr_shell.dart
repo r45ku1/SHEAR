@@ -24,6 +24,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'shear_theme.dart';
 import 'qr/qr_claim_tag_text.dart';
 import 'qr/qr_keys.dart';
+import 'qr/qr_networks.dart';
 import 'qr/qr_open_wallet.dart';
 import 'qr/qr_pay_code.dart';
 import 'qr/qr_private_codes.dart';
@@ -39,6 +40,25 @@ const List<String> kQrTabs = ['Spendable', 'Receive', 'Mining', 'Codes', 'Closur
 /// The corner label of the public testnet (C-1048); sentinel/src/config.js says the same.
 const String kQrTestnetLabel = "Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)";
 const String kQrRegtestLabel = 'Developer chain (regtest)';
+
+/// The corner label of mainnet: the chain's name in full, and no testnet wording.
+const String kQrMainnetLabel = "Shear mainnet (Shear's Quantum-Immune Ledger Locks)";
+
+/// The corner label of the chain called `name`; a developer chain's when none is open.
+String qrCornerLabel(String? name) {
+  if (name == qrPublicNetworkName('mainnet')) return kQrMainnetLabel;
+  if (name == qrPublicNetworkName('testnet')) return kQrTestnetLabel;
+  return kQrRegtestLabel;
+}
+
+/// How votes work, as the Reserve page says it, with the epoch of the chain called `name`.
+String qrVoteCopy(String name) {
+  const votes = 'A π lock is one vote. A 5.17σ lock is two votes, cast by two hidden ballot tags.';
+  const ballot = 'One ballot: the hash bonus.';
+  if (name == qrPublicNetworkName('testnet')) return '$votes On this testnet an epoch is 4 days. $ballot';
+  if (name == qrPublicNetworkName('mainnet')) return '$votes On mainnet an epoch is 150 days. $ballot';
+  return '$votes $ballot';
+}
 
 class QrShell extends StatefulWidget {
   const QrShell({

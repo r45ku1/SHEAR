@@ -31,7 +31,8 @@ class QrOpenWallet {
   final String? startedAgain;
 }
 
-/// The network a wallet joins (PL-11 B): the testnet once its genesis is pinned; until then the
+/// The network a wallet joins (PL-11 B): mainnet once its genesis is pinned (Owner ruling D4),
+/// else the testnet once that one is; until then the
 /// developer chain of the node the wallet would follow (the best placed of `nodes`), whose status
 /// says the chain's start time. Null when no node answers.
 Future<QrNetwork?> qrJoinNetwork(
@@ -41,7 +42,8 @@ Future<QrNetwork?> qrJoinNetwork(
   Duration timeout = const Duration(seconds: 5),
 }) async {
   final use = pinned ?? qrPinnedGenesis;
-  if (use['testnet'] != null) return QrNetwork.public('testnet', pinned: use);
+  final home = qrHomeNetwork(pinned: use);
+  if (home != null) return QrNetwork.public(home, pinned: use);
   final picked = await qrPickWalletNode(nodes, connect, timeout: timeout);
   if (picked == null) return null;
   picked.source.close('joined');

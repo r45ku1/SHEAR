@@ -68,7 +68,7 @@ void main() {
     expect(qrLockAmountLine(1), contains('Amount: 5.17\u03c3 SHE a lock'));
     // Owner wording (C-1171): the larger lock is the 5.17σ lock; its amount is 5.17 SHE.
     final panel = File('lib/qr/qr_vortex_panel.dart').readAsStringSync();
-    final app = File('lib/main.dart').readAsStringSync();
+    final app = File('lib/main.dart').readAsStringSync() + File('lib/qr_shell.dart').readAsStringSync();
     expect(panel, contains("Text('π lock: 3.14159265358 SHE, 1 vote')"));
     expect(panel, contains("Text('5.17σ lock: 5.17 SHE, 2 votes')"));
     expect(panel, contains('A 5.17σ lock casts its second vote '));

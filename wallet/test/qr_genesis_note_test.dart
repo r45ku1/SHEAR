@@ -47,7 +47,11 @@ void main() {
     expect(pin!.id, orderedEquals(id));
     expect(pin.timeMs, BigInt.parse('1797726300000'));
     expect(pin.note, orderedEquals(note));
-    expect(qrPinnedGenesis['mainnet'], isNull);
+    // Mainnet opens on an empty ledger: its pin has a time and an id, and no opening note.
+    final main = qrPinnedGenesis['mainnet'];
+    expect(main, isNotNull);
+    expect(main!.note, isNull);
+    expect(main.timeMs, BigInt.parse('1797811200000'));
     final ledger = _open(QrNetwork.regtest(genesisTimeMs: BigInt.parse('1800000000000'))).controller.sync.ledger;
     expect(ledger.height, 0);
     expect(ledger.tree.size, 0);

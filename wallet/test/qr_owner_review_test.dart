@@ -236,15 +236,19 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a testnet wallet has a TESTNET corner ribbon and no DEBUG one', (tester) async {
+  testWidgets('a mainnet wallet has no corner ribbon, neither TESTNET nor DEBUG; a testnet wallet has the TESTNET one', (tester) async {
+    // The wallet of this build joins mainnet: no ribbon at all.
     await _pumpApp(tester, startUnlocked: true);
     expect(await _pumpUntil(tester, () => tester.any(find.byType(NavigationBar))), isTrue);
-    final ribbons = tester.widgetList<Banner>(find.byType(Banner)).toList();
-    expect(ribbons.map((b) => b.message), ['TESTNET'], reason: 'one ribbon, and it is not DEBUG');
-    expect(ribbons.single.location, BannerLocation.topEnd);
-    expect(ribbons.single.color, const Color(0xFFA00000));
+    expect(find.byType(Banner), findsNothing, reason: 'no TESTNET ribbon on mainnet, and no DEBUG one');
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).debugShowCheckedModeBanner, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
+    // On the testnet the ribbon is the wallet's own (C-1149).
+    await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: qrTestnetRibbon(on: true, child: const SizedBox())));
+    final ribbons = tester.widgetList<Banner>(find.byType(Banner)).toList();
+    expect(ribbons.map((b) => b.message), ['TESTNET']);
+    expect(ribbons.single.location, BannerLocation.topEnd);
+    expect(ribbons.single.color, const Color(0xFFA00000));
     // Off the testnet there is none.
     await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: qrTestnetRibbon(on: false, child: const SizedBox())));
     expect(find.byType(Banner), findsNothing);
