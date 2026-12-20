@@ -72,6 +72,7 @@ class QrWalletSync {
     QrCheckpoint? checkpoint,
     Uint8List? genesisNote,
     BigInt? genesisValue,
+    Uint8List? book,
   }) {
     try {
       if (j['v'] != 1) throw QrError('qr_state_shape');
@@ -83,7 +84,7 @@ class QrWalletSync {
       } on QrError {
         throw QrError('qr_state_shape');
       }
-      final ledger = QrWalletLedger(keys: keys, codes: codes, reserve: reserve)..restore(QrLedgerSnapshot.fromJson(j['ledger'], keys));
+      final ledger = QrWalletLedger(keys: keys, codes: codes, reserve: reserve, book: book)..restore(QrLedgerSnapshot.fromJson(j['ledger'], keys));
       // The holder of the genesis note holds it in every state (C-1237). A file written before
       // the wallet knew the note has no word on whether it was spent since, so it is not
       // patched: it is refused, and the chain is read again from the start with the note known.
@@ -181,6 +182,10 @@ class QrWalletSync {
 
   // The chain the ledger holds, as far back as a move to another branch can reach.
   final Map<int, _Held> _held = {};
+
+  /// The time of the block at `height` of the chain the wallet holds, or null when that block
+  /// is deeper than the wallet keeps headers for.
+  BigInt? timeMsAt(int height) => _held[height]?.point.timeMs;
   // Saved ledger states every range (16 blocks), the same reach.
   final SplayTreeMap<int, QrLedgerSnapshot> _snaps = SplayTreeMap();
 

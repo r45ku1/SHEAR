@@ -73,6 +73,36 @@ class QrOwnNote {
   int? spentAt;
 }
 
+/// One transaction of a block that made or spent a note of this wallet, as the block shows it:
+/// its block and its place there, its kind (the chain's item kind, block.js KIND), the digest
+/// that names it (block.js itemDigest; null when the wallet was not given its network's book),
+/// the levy its core names, the block's time, and the places in the note tree of the wallet's
+/// notes it made and spent. A Shearview History row is built from it and from the notes
+/// (qr_history.dart); nothing in it is the wallet's own memory, so a read of the chain from its
+/// start gives the same list.
+class QrLanding {
+  QrLanding({required this.height, required this.item, required this.kind, required this.digest, required this.fee, required this.timeMs, required this.made, required this.spent});
+  final int height;
+  final int item;
+  final int kind;
+  final Uint8List? digest;
+  final BigInt? fee;
+  final BigInt timeMs;
+  final List<int> made;
+  final List<int> spent;
+
+  Map<String, Object?> toJson() => {
+        'h': height,
+        'item': item,
+        'kind': kind,
+        'digest': digest == null ? null : qrHexOf(digest!),
+        'fee': fee?.toString(),
+        'timeMs': timeMs.toString(),
+        'made': made,
+        'spent': spent,
+      };
+}
+
 /// A saved state of a ledger, to go back to when the chain goes over to another branch.
 ///
 /// It has two forms. The whole form carries everything, and any ledger of the same keys can be
@@ -131,6 +161,11 @@ class QrLedgerSnapshot {
   /// The lock tree and this wallet's locks. Null only for a wallet that has read no block.
   QrLockBookSnapshot? _locks;
 
+  /// The wallet's landings up to this state's block ([QrLanding]). Null in the light form (an
+  /// earlier block of the same chain: the ledger cuts its own list there) and in a wallet file
+  /// written before landings were kept.
+  List<QrLanding>? _landings;
+
   /// Claim nullifiers the chain has shown, in the order it showed them. A share whose nullifier
   /// is here is collected. Null in the light form.
   final Set<String>? _seenClaimNullifiers;
@@ -174,6 +209,7 @@ class QrLedgerSnapshot {
         'sizes': {for (final e in _sizes.entries) '${e.key}': e.value},
         'frontiers': {for (final e in _frontiers.entries) '${e.key}': e.value.toJson()},
         if (_locks != null) 'lockBook': _locks!.toJson(),
+        if (_landings != null) 'landings': [for (final l in _landings!) l.toJson()],
       };
 
   /// Read back from [toJson] for the wallet of `keys`. Each note must be the one its own fields
@@ -325,6 +361,30 @@ class QrLedgerSnapshot {
     if (rawLocks == null && height > 0) throw QrError('qr_state_shape');
     final lockBook = rawLocks == null ? null : QrLockBookSnapshot.fromJson(rawLocks, keys);
     if (lockBook != null && lockBook.height != height) throw QrError('qr_state_shape');
+    // The landings, when the file keeps them: each in order of block and place, naming notes of
+    // the file made in its block and spent in it. A file written before they were kept has none:
+    // it is read as it is, and its notes are shown without what only a landing says.
+    final rawLandings = j['landings'];
+    List<QrLanding>? landings;
+    if (rawLandings != null) {
+      if (rawLandings is! List || light) throw QrError('qr_state_shape');
+      final byPos = {for (final n in notes) n.position: n};
+      landings = [];
+      for (final raw in rawLandings) {
+        if (raw is! Map) throw QrError('qr_state_shape');
+        final h = raw['h'], item = raw['item'], kind = raw['kind'], fee = raw['fee'], time = raw['timeMs'], made = raw['made'], spent = raw['spent'];
+        if (h is! int || item is! int || kind is! int || time is! String || made is! List || spent is! List) throw QrError('qr_state_shape');
+        if (h < 1 || h > height || item < 0 || kind < qrKindSpend || kind > qrKindReserve || (fee != null && fee is! String)) throw QrError('qr_state_shape');
+        final last = landings.isEmpty ? null : landings.last;
+        if (last != null && (last.height > h || (last.height == h && last.item >= item))) throw QrError('qr_state_shape');
+        final timeMs = BigInt.tryParse(time);
+        final levy = fee == null ? null : BigInt.tryParse(fee as String);
+        if (timeMs == null || timeMs.isNegative || '$timeMs' != time || (fee != null && (levy == null || levy.isNegative || '$levy' != fee))) throw QrError('qr_state_shape');
+        if (made.any((p) => p is! int || byPos[p]?.height != h) || spent.any((p) => p is! int || byPos[p]?.spentAt != h)) throw QrError('qr_state_shape');
+        final digest = raw['digest'] == null ? null : qrHexBytes(raw['digest'], 48);
+        landings.add(QrLanding(height: h, item: item, kind: kind, digest: digest, fee: levy, timeMs: timeMs, made: made.cast<int>(), spent: spent.cast<int>()));
+      }
+    }
     if (light) {
       return QrLedgerSnapshot._(height, tree, claimTree, notes, spentAt, sizes, null, null, claimSizes, const {}, null, creditCount: creditCount as int, claimNullifierCount: claimNullifierCount as int)
         .._frontiers = frontiers
@@ -333,7 +393,8 @@ class QrLedgerSnapshot {
     return QrLedgerSnapshot._(height, tree, claimTree, notes, spentAt, sizes, credits, creditHeights, claimSizes, shares, seen)
       .._frontiers = frontiers
       .._shareSecrets = shareSecrets
-      .._locks = lockBook;
+      .._locks = lockBook
+      .._landings = landings;
   }
 }
 
@@ -376,7 +437,10 @@ class QrWalletLedger {
   /// reserve: the network's Reserve clock (the developer network's unless given). A wallet on
   /// another clock than its chain's refuses the first block that makes a lock (scan_lock_root).
   /// genesisValue: what the network's genesis note holds, null when it has no allocation.
-  QrWalletLedger({required this.keys, required this.codes, Uint8List? genesisNote, BigInt? genesisValue, QrReserveNet reserve = qrReserveRegtest})
+  ///
+  /// book: the network's book, which the digest naming each transaction is over ([QrLanding]);
+  /// without it a landing names no digest.
+  QrWalletLedger({required this.keys, required this.codes, Uint8List? genesisNote, BigInt? genesisValue, QrReserveNet reserve = qrReserveRegtest, this.book})
       : locks = QrLockBook(reserve) {
     // The genesis commitment, before block 1, so this tree matches the chain's note root.
     if (genesisNote != null) {
@@ -416,6 +480,7 @@ class QrWalletLedger {
 
   final QrWalletKeys keys;
   final QrPrivateCodes codes;
+  final Uint8List? book;
   final QrNoteTree tree = QrNoteTree();
   final QrNoteTree claimTree = QrNoteTree();
 
@@ -426,6 +491,14 @@ class QrWalletLedger {
   BigInt get locked => locks.live.fold(BigInt.zero, (s, l) => s + l.value);
 
   final List<QrOwnNote> notes = [];
+
+  /// The transactions of the blocks read that made or spent a note of this wallet, in the
+  /// chain's order ([QrLanding]).
+  final List<QrLanding> landings = [];
+
+  /// Moves on every block read and every state gone back to: what is built from [notes] and
+  /// [landings] (the Shearview History rows) is kept until it moves.
+  int revision = 0;
   final List<QrScanCredit> _credits = [];
   final List<int> _creditHeights = [];
   final Map<int, int> _claimSizes = {0: 0};
@@ -451,13 +524,15 @@ class QrWalletLedger {
     final found = <int, (QrOpenedNote, Uint8List, int)>{};
     var spent = <Uint8List>[];
     var rhos = <Uint8List>[];
+    var items = const <Object?>[];
+    var parts = const <QrTxSpends>[];
     QrLockPlan? lockPlan;
     final r = qrScanBlock(header, served, tree, claimTree, lockRoot: (items) {
       lockPlan = locks.plan(height, items, keys);
       return locks.rootWith(lockPlan!);
     }, pick: (blockNotes) {
-      final items = ((served as Map)['body'] as Map)['items'] as List<Object?>;
-      final parts = qrPrunedTxSpends(items);
+      items = ((served as Map)['body'] as Map)['items'] as List<Object?>;
+      parts = qrPrunedTxSpends(items);
       spent = [for (final p in parts) ...p.spent];
       rhos = [for (final p in parts) ...p.rhos];
       if (rhos.length != blockNotes.length) throw QrError('qr_ledger_rhos');
@@ -476,6 +551,14 @@ class QrWalletLedger {
     });
     if (!r.ok) return r;
     locks.apply(lockPlan!);
+    // The transactions that spend a note of this wallet, by their place in the block.
+    final spentBy = <int, List<int>>{};
+    for (var i = 0; i < parts.length; i++) {
+      for (final nf in parts[i].spent) {
+        final own = _byNf[_hex(nf)];
+        if (own != null && own.spentAt == null) (spentBy[i] ??= []).add(own.position);
+      }
+    }
     for (final nf in spent) {
       _byNf[_hex(nf)]?.spentAt = height;
     }
@@ -497,6 +580,7 @@ class QrWalletLedger {
       notes.add(own);
       _byNf[_hex(own.nf)] = own;
     }
+    _land(height, header, items, spentBy, {for (final k in found.keys) k: r.notes[k]});
     for (final c in r.credits) {
       _credits.add(c);
       _creditHeights.add(height);
@@ -505,6 +589,7 @@ class QrWalletLedger {
       _seenClaimNullifiers.add(_hex(nf));
     }
     this.height = height;
+    revision++;
     if (height % qrAnchorStep == 0) {
       _sizes[height] = tree.size;
       _sizes.removeWhere((h, _) => h != 0 && height - h > qrAnchorMaxDepth + qrAnchorStep);
@@ -514,6 +599,44 @@ class QrWalletLedger {
       _claimSizes.removeWhere((h, _) => h != 0 && height - h > qrAnchorMaxDepth + qrAnchorStep);
     }
     return r;
+  }
+
+  // The landings of a block read: one for each transaction that made or spent a note of this
+  // wallet. What a landing names that cannot be read leaves that part unknown; it never refuses
+  // a block the scan took.
+  void _land(int height, Uint8List header, List<Object?> items, Map<int, List<int>> spentBy, Map<int, QrScanNote> made) {
+    final madeBy = <int, List<int>>{};
+    for (final n in made.values) {
+      (madeBy[n.at] ??= []).add(n.position);
+    }
+    final at = {...spentBy.keys, ...madeBy.keys}.toList()..sort();
+    if (at.isEmpty) return;
+    final timeMs = qrDecodeHeader(header).timeMs;
+    for (final i in at) {
+      final item = items[i];
+      Uint8List? digest;
+      BigInt? fee;
+      try {
+        digest = book == null ? null : qrItemDigest(item, book!);
+      } on QrError {
+        digest = null;
+      }
+      try {
+        fee = qrItemFee(item);
+      } on QrError {
+        fee = null;
+      }
+      landings.add(QrLanding(
+        height: height,
+        item: i,
+        kind: (item as Map)['kind'] as int,
+        digest: digest,
+        fee: fee,
+        timeMs: timeMs,
+        made: madeBy[i] ?? const [],
+        spent: spentBy[i] ?? const [],
+      ));
+    }
   }
 
   /// Read the miner's shares file (one JSON line a share). A line that is not that record, or a
@@ -633,7 +756,8 @@ class QrWalletLedger {
         )
         .._frontiers = Map.of(_frontiers)
         .._shareSecrets = Map.of(_shareSecrets)
-        .._locks = locks.snapshot());
+        .._locks = locks.snapshot()
+        .._landings = List.of(landings));
 
   /// Whether a light state is an earlier block of the chain this ledger has read: its block is
   /// not above this one, this ledger's credits up to that block are as many as it counted, and
@@ -726,7 +850,17 @@ class QrWalletLedger {
       ..clear()
       ..addAll(s._frontiers);
     locks.restore(s._locks ?? QrLockBook(locks.net).snapshot());
+    // A light state is an earlier block of this chain: the landings up to it are the first part
+    // of the ledger's own. A whole state has its own, or none when its file kept none.
+    if (s.light) {
+      landings.removeWhere((l) => l.height > s.height);
+    } else {
+      landings
+        ..clear()
+        ..addAll(s._landings ?? const []);
+    }
     height = s.height;
+    revision++;
   }
 
   /// What a send in the next block can use: the unspent SHE notes the newest anchor holds.

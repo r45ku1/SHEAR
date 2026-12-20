@@ -380,3 +380,70 @@ List<Uint8List> qrPrunedClaimNullifiers(List<Object?> items) {
   }
   return out;
 }
+
+/// The digest that names one transaction item of a scan-only body (block.js itemDigest): the one
+/// its proof is bound to, over its core, the hash of each ciphertext and the network's book; a
+/// batch's is over its spends' own. The same id a node gives the transaction in its pool.
+Uint8List qrItemDigest(Object? raw, Uint8List book) {
+  final item = _item(raw);
+  final core = item['core'];
+  final cts = item['cts'];
+  if (core is! Uint8List || cts is! List || cts.any((c) => c is! Uint8List)) throw QrError('qr_body_item');
+  final hashes = [for (final c in cts) qrH('ct', [c as Uint8List])];
+  qrNeed48(book, 'book');
+  switch (item['kind']) {
+    case qrKindSpend:
+      if (hashes.length != 2) throw QrError('qr_body_cts');
+      return qrH('tx', [core, hashes[0], hashes[1], book]);
+    case qrKindLock:
+      if (hashes.length != 2) throw QrError('qr_body_cts');
+      return qrH('lockTx', [core, hashes[0], hashes[1], book]);
+    case qrKindClaim:
+      if (hashes.length != 1) throw QrError('qr_body_cts');
+      return qrH('claimTx', [core, hashes[0], book]);
+    case qrKindReserve:
+      if (hashes.length != 1) throw QrError('qr_body_cts');
+      return qrH('rsvTx', [core, hashes[0], book]);
+    case qrKindBatch:
+      final n = core.length ~/ qrTxCoreLen;
+      if (n < 1 || core.length % qrTxCoreLen != 0 || hashes.length != 2 * n) throw QrError('qr_body_batch');
+      return qrH('batch', [
+        Uint8List.fromList([n]),
+        for (var i = 0; i < n; i++) qrH('tx', [Uint8List.sublistView(core, i * qrTxCoreLen, (i + 1) * qrTxCoreLen), hashes[2 * i], hashes[2 * i + 1], book]),
+      ]);
+    default:
+      throw QrError('qr_tx_kind');
+  }
+}
+
+/// The levy one transaction item of a scan-only body pays, as its core names it (a batch's
+/// spends' added up).
+BigInt qrItemFee(Object? raw) {
+  final item = _item(raw);
+  final core = item['core'];
+  if (core is! Uint8List) throw QrError('qr_body_item');
+  BigInt at(int offset, int len) {
+    if (core.length != len) throw QrError('qr_tx_core_len');
+    return _readU64le(core, offset);
+  }
+
+  switch (item['kind']) {
+    case qrKindSpend:
+      return at(4 + 5 * qrDigestLen, qrTxCoreLen);
+    case qrKindLock:
+      return at(4 + (3 + qrLockSlots + 1) * qrDigestLen, qrLockCoreLen);
+    case qrKindClaim:
+      return at(4 + (1 + qrClaimSlots + 1) * qrDigestLen, qrClaimCoreLen);
+    case qrKindReserve:
+      return at(4 + 7 * qrDigestLen, qrReserveCoreLen);
+    case qrKindBatch:
+      if (core.isEmpty || core.length % qrTxCoreLen != 0) throw QrError('qr_body_batch');
+      var sum = BigInt.zero;
+      for (var i = 0; i < core.length ~/ qrTxCoreLen; i++) {
+        sum += _readU64le(core, i * qrTxCoreLen + 4 + 5 * qrDigestLen);
+      }
+      return sum;
+    default:
+      throw QrError('qr_tx_kind');
+  }
+}

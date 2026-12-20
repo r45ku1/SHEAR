@@ -50,6 +50,7 @@ import 'qr/qr_pay_code_copy.dart';
 import 'qr/qr_claim_tag_text.dart';
 import 'qr/qr_wallet_controller.dart';
 import 'qr/qr_suite.dart';
+import 'qr/qr_history.dart';
 import 'qr_private_codes_section.dart';
 import 'shear_ctf.dart';
 import 'shear_ctf_cli.dart';
@@ -506,6 +507,10 @@ class ShearWalletAppState extends State<ShearWalletApp>
   /// ledger each time it is shown, never cached text.
   final Map<String, ShearTx> _cliById = {};
   String? _focusedTxId;
+
+  /// The new chain's Shearview History row opened in Advanced / raw ([QrHistoryRow.id]).
+  String? _qrFocusedRowId;
+  final QrHistoryCache _qrHistory = QrHistoryCache();
   bool _showCtfTranscript = false;
   Timer? _accrualTick;
   Timer? _preloginTick;
@@ -4892,6 +4897,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         ],
       );
     }
+    if (widget.newChain) return _v13Shearview(context);
     final hist = _shearviewRows(ident.address);
     return _card([
       const SheText(
@@ -4929,7 +4935,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       ..._shearviewMemoAdvice(ident, hist),
       if (hist.isEmpty)
         SheText(
-          'No landings yet. A found block seals hash bonus and your pot share (after the 1% fee) to this dest in that block. Spendable once an anchor holds them, after ${ShearLedger.spendableConfirmations} confirmations, up to 7 blocks later. Tap a row for its Advanced / raw Tx detail.',
+          'No landings yet. A found block seals hash bonus and your pot share (after the pool fee) to this dest in that block. Spendable once an anchor holds them, after ${ShearLedger.spendableConfirmations} confirmations, up to 7 blocks later. Tap a row for its Advanced / raw Tx detail.',
           key: const Key('shearview-empty'),
           style: TextStyle(color: shearMutedOf(context)),
         ),
@@ -4977,6 +4983,76 @@ class ShearWalletAppState extends State<ShearWalletApp>
               });
             },
           ),
+        ),
+    ]);
+  }
+
+  /// The new chain's Shearview History rows, newest first: built from what the ledger read from
+  /// blocks, once for each block read or state gone back to (qr_history.dart).
+  List<QrHistoryRow> _v13HistoryRows() {
+    final w = _qr;
+    if (w == null) return const [];
+    final sync = w.controller.sync;
+    return _qrHistory.rows(sync.ledger, timeAt: sync.timeMsAt);
+  }
+
+  /// Shearview on the new chain: the same History layout, fed from the new chain's ledger. A
+  /// tap opens the row's Advanced / raw Tx detail.
+  Widget _v13Shearview(BuildContext context) {
+    final tip = _qr?.controller.sync.ledger.height ?? 0;
+    final rows = _v13HistoryRows().where((r) => qrHistoryMatches(r, shearviewQuery.text)).toList();
+    return _card([
+      const SheText(
+        'Shearview  S_{μν}',
+        style: TextStyle(fontWeight: FontWeight.w700),
+      ),
+      _shearviewModes(context),
+      SheText(
+        'Your transactions: height, from/to, date, amount, snippet. Tap a row for its Advanced / raw Tx detail.',
+        style: TextStyle(color: shearMutedOf(context)),
+      ),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          TextButton(
+            key: const Key('shearview-clear'),
+            onPressed: () {
+              shearviewQuery.clear();
+              setState(() {});
+            },
+            child: const SheText('Clear'),
+          ),
+          Expanded(
+            child: TextField(
+              key: const Key('shearview-search'),
+              controller: shearviewQuery,
+              decoration: const InputDecoration(
+                labelText: 'Search id, kind, amount, height, memo',
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ],
+      ),
+      if (rows.isEmpty)
+        SheText(
+          'No landings yet. A found block seals hash bonus and your pot share (after the pool fee) to this dest in that block. Spendable once an anchor holds them, after ${ShearLedger.spendableConfirmations} confirmations, up to 7 blocks later. Tap a row for its Advanced / raw Tx detail.',
+          key: const Key('shearview-empty'),
+          style: TextStyle(color: shearMutedOf(context)),
+        ),
+      for (final (n, row) in rows.indexed)
+        ListTile(
+          key: Key('shearview-history-row-$n'),
+          dense: true,
+          isThreeLine: true,
+          selected: row.id == _qrFocusedRowId,
+          title: SheText(qrHistoryTitle(row, tip: tip)),
+          // A memo is the sender's text: drawn as ForeignText, never as a figure of the wallet's.
+          subtitle: row.memo.isEmpty ? SheText(qrHistorySubtitle(row)) : ForeignText(qrHistorySubtitle(row)),
+          onTap: () => setState(() {
+            _qrFocusedRowId = row.id;
+            _shearviewRaw = true;
+          }),
         ),
     ]);
   }
@@ -5369,9 +5445,13 @@ class ShearWalletAppState extends State<ShearWalletApp>
         }
       }
     }
-    final header = focused == null
+    var header = focused == null
         ? ''
         : shearviewRawHeader(ledger, focused);
+    if (widget.newChain) {
+      final rows = _v13HistoryRows().where((r) => r.id == _qrFocusedRowId);
+      header = rows.isEmpty ? '' : qrHistoryRawHeader(rows.first, tip: _qr?.controller.sync.ledger.height ?? 0);
+    }
     return ColoredBox(
       key: const Key('resistance-cli'),
       color: bg,
@@ -5459,7 +5539,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
                             height: 1.35,
                           ),
                         )
-                      else ...[
+                      else if (!widget.newChain) ...[
                         TextButton(
                           key: const Key('ctf-transcript-toggle'),
                           onPressed: () => setState(

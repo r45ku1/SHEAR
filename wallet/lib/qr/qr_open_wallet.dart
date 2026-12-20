@@ -90,6 +90,7 @@ QrWalletLedger qrStartLedger({
   QrReserveNet reserve = qrReserveRegtest,
   Map<String, dynamic>? saved,
   String? again,
+  Uint8List? book,
 }) {
   final otherChain = again == 'qr_state_chain';
   QrPrivateCodes? codes;
@@ -107,6 +108,7 @@ QrWalletLedger qrStartLedger({
     genesisNote: genesisNote,
     genesisValue: genesisValue,
     reserve: reserve,
+    book: book,
   );
   if (saved != null && again != null && !otherChain) ledger.keepShares(saved['ledger']);
   return ledger;
@@ -131,7 +133,7 @@ QrOpenWallet qrOpenWallet({
   String? again;
   if (saved != null) {
     try {
-      sync = QrWalletSync.resume(saved, keys: keys, genesis: network.genesis, hash: hash, nowMs: now, reserve: network.reserve, checkpoint: network.checkpoint, genesisNote: network.genesisNote, genesisValue: network.genesisValue);
+      sync = QrWalletSync.resume(saved, keys: keys, genesis: network.genesis, hash: hash, nowMs: now, reserve: network.reserve, checkpoint: network.checkpoint, genesisNote: network.genesisNote, genesisValue: network.genesisValue, book: network.book);
     } on QrError catch (e) {
       again = e.reason;
     }
@@ -145,6 +147,7 @@ QrOpenWallet qrOpenWallet({
       reserve: network.reserve,
       saved: saved,
       again: again,
+      book: network.book,
     ),
     genesis: network.genesis,
     hash: hash,
