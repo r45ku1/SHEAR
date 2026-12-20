@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shear_wallet/shear_lock.dart';
 import 'package:shear_wallet/shear_session.dart';
 
 /// The paying window, in its own isolate (its own save queue, as another process has): it
@@ -227,6 +228,56 @@ void main() {
     await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '40'});
     expect(b.privacyVpnPlan?['spent'], isNot('40'), reason: 'b read the file before');
     expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a read while a save holds the lock waits for nothing and keeps the figures last seen', () async {
+    final path = '${_dir('vpn-plan-busy-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    final b = ShearSession(store: File(path));
+    await b.loadOrCreate();
+    await b.unlock('test-pass-1');
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '40'});
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
+    final inWrite = Completer<void>();
+    final go = Completer<void>();
+    debugSessionPersistWriteHook = () async {
+      if (!inWrite.isCompleted) inWrite.complete();
+      await go.future;
+    };
+    addTearDown(() => debugSessionPersistWriteHook = null);
+    final saving = a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '50'});
+    await inWrite.future; // a's save holds the lock now, mid-write
+    final clock = Stopwatch()..start();
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '40', reason: 'not read beside the write');
+    expect(clock.elapsed, lessThan(const Duration(seconds: 2)), reason: 'the lock is only tried');
+    go.complete();
+    await saving;
+    debugSessionPersistWriteHook = null;
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '50');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a file sealed under another password is not opened, and nothing is derived for it', () async {
+    final path = '${_dir('vpn-plan-repass-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    final b = ShearSession(store: File(path));
+    await b.loadOrCreate();
+    await b.unlock('test-pass-1');
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '40'});
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '40');
+    await a.setPassword('test-pass-2'); // a new salt and key, in the paying window
+    final d0 = ShearLock.debugDerivations;
+    for (var i = 0; i < 3; i++) {
+      expect(await b.privacyVpnPlanOnDisk(), isNull, reason: 'b cannot open it with its kept key');
+    }
+    expect(ShearLock.debugDerivations, d0, reason: 'no key is derived on a poll');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('a plan whose write lands after the plan was let go is said not saved', () async {

@@ -1036,6 +1036,28 @@ class ShearSession {
     }
   }
 
+  /// LOCK_EX | LOCK_NB on [lockPath]: the fd, or -1 when another holds the lock (or it
+  /// cannot be opened). Never waits.
+  static int _tryOpenSessionLock(String lockPath) {
+    final libc = openPosixLibc();
+    final flags = posixOpenFlagsHere();
+    final openFd = libc.lookupFunction<Int32 Function(Pointer<Utf8>, Int32, VarArgs<(Int32,)>), int Function(Pointer<Utf8>, int, int)>('open');
+    final flockFd = libc.lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>('flock');
+    final closeFd = libc.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
+    final native = lockPath.toNativeUtf8();
+    try {
+      final fd = openFd(native, flags.rdwr | flags.creat, 384);
+      if (fd < 0) return -1;
+      if (flockFd(fd, 2 | 4) != 0) {
+        closeFd(fd);
+        return -1;
+      }
+      return fd;
+    } finally {
+      calloc.free(native);
+    }
+  }
+
   static void _unlockSessionLock(int fd) {
     final libc = openPosixLibc();
     final flockFd = libc.lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>('flock');
@@ -1178,27 +1200,74 @@ class ShearSession {
   /// with the key kept since unlock: what a window that does not pay shows, so its figures
   /// are the payer's, not the ones this window read at unlock. Null when the file holds none
   /// or cannot be read with this session's key.
+  ///
+  /// Read under the session file lock, never beside a write (another window's replace of the
+  /// file must not meet this read's open handle). The lock is only tried: when a save holds
+  /// it (this session's own, across an await, or another window's), this round keeps the
+  /// figures last seen. A file whose mark has not changed is not read again, and the plan is
+  /// opened only with the kept key: a file sealed under another key (a password changed in
+  /// another window) is not opened, and nothing is derived.
   Future<Map<String, dynamic>?> privacyVpnPlanOnDisk() async {
     final password = _password;
     final key = _keptKey(password);
     if (password == null || key == null) return null;
-    final path = _resolvedSessionPath(store.path);
+    final target = _resolvedSessionPath(store.path);
+    final f = File(target);
+    if (!f.existsSync()) return null;
+    int fd = -1;
+    RandomAccessFile? winLock;
+    final String text;
+    final SessionFileMark mark;
     try {
+      if (!Platform.isWindows) {
+        fd = _tryOpenSessionLock('$target.lock');
+        if (fd < 0) return _diskPlanSeen;
+      } else {
+        winLock = File('$target.lock').openSync(mode: FileMode.append);
+        try {
+          await winLock.lock(FileLock.exclusive);
+        } on FileSystemException {
+          return _diskPlanSeen;
+        }
+      }
+      mark = sessionFileMarkOf(f);
+      if (_diskPlanMark != null && mark == _diskPlanMark) return _diskPlanSeen;
+      text = f.readAsStringSync();
+    } catch (_) {
+      return _diskPlanSeen;
+    } finally {
+      if (fd >= 0) _unlockSessionLock(fd);
+      if (winLock != null) {
+        try {
+          await winLock.unlock();
+        } catch (_) {}
+        await winLock.close();
+      }
+    }
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is! Map || decoded['kind'] != ShearLock.kind) return null;
+      final env = Map<String, dynamic>.from(decoded);
+      if (ShearLockKey.fromWire(key)?.opens(env) != true) {
+        _diskPlanMark = mark; // not tried again until the file changes
+        return _diskPlanSeen = null; // never a derivation here
+      }
       final plan = await Isolate.run(() async {
-        final f = File(path);
-        if (!f.existsSync()) return null;
-        final decoded = jsonDecode(f.readAsStringSync());
-        if (decoded is! Map || decoded['kind'] != ShearLock.kind) return null;
-        final opened = await openSessionEnvelope(Map<String, dynamic>.from(decoded), password, key: key);
+        final opened = await openSessionEnvelope(env, password, key: key);
         final raw = opened['plain'];
         final pp = raw is Map ? raw['privacyVpnPlan'] : null;
         return pp is Map ? Map<String, dynamic>.from(pp) : null;
       });
+      _diskPlanMark = mark;
+      _diskPlanSeen = plan;
       return plan;
     } catch (_) {
       return null;
     }
   }
+
+  SessionFileMark? _diskPlanMark;
+  Map<String, dynamic>? _diskPlanSeen;
 
   /// Lets the Privacy VPN billing go (the app's state is disposed; process exit lets it go too).
   void releasePrivacyVpn() {

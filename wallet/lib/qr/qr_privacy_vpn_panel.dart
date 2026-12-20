@@ -118,9 +118,14 @@ class _QrPrivacyVpnPanelState extends State<QrPrivacyVpnPanel> {
       setState(() => _capLine = kQrVpnCapShape);
       return;
     }
-    await widget.biller?.setCap(cap);
+    final saved = await widget.biller?.setCap(cap) ?? false;
+    if (!mounted) return;
+    if (!saved) {
+      setState(() => _capLine = null); // the biller's note says why; the field keeps what was typed
+      return;
+    }
     _capCtrl.clear();
-    if (mounted) setState(() => _capLine = 'The monthly cap is now ${qrVpnShe(cap)}.');
+    setState(() => _capLine = 'The monthly cap is now ${qrVpnShe(cap)}.');
   }
 
   String _stepLine(QrVpnStep s) => switch (s) {

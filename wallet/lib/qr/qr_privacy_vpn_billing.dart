@@ -605,37 +605,40 @@ class QrVpnBiller extends ChangeNotifier {
 
   /// A choice of the user (agree, stop, a cap) that could not be saved is said, never lost
   /// silently: the plan stays as it was, and the note asks to try again.
-  Future<void> _choose(void Function() first, QrVpnPlan Function(QrVpnPlan now) change) async {
+  /// True when the change was saved.
+  Future<bool> _choose(void Function() first, QrVpnPlan Function(QrVpnPlan now) change) async {
     try {
-      if (!await _ensureOwner()) return;
+      if (!await _ensureOwner()) return false;
       first();
       await _update(change);
+      return true;
     } catch (_) {
       _tell(kQrVpnChoiceNotSaved);
+      return false;
     }
   }
 
-  Future<void> consent(QrVpnBill bill) => _choose(() {
+  Future<bool> consent(QrVpnBill bill) => _choose(() {
         _tell(null);
         _awaitSince = null;
       }, (p) => p.copy(consentedRate: bill.rate, payee: qrVpnPayee(bill.payCode), awaitingUse: false));
 
-  Future<void> stop() => _choose(() {
+  Future<bool> stop() => _choose(() {
         _tell(null);
         _awaitSince = null;
       }, (p) => p.copy(clearConsent: true, awaitingUse: false));
 
-  Future<void> setCap(BigInt cap) async {
-    if (cap > kQrVpnMaxCap) return;
-    await _choose(() => _tell(null), (p) => p.copy(cap: cap));
+  /// True when the new cap was saved.
+  Future<bool> setCap(BigInt cap) async {
+    if (cap > kQrVpnMaxCap) return false;
+    return _choose(() => _tell(null), (p) => p.copy(cap: cap));
   }
 
   /// Forgets a receipt the node has not counted for an hour; it goes to the history. What it
   /// paid stays counted.
-  Future<void> forgetPending() async {
-    if (!canForget) return;
-    await _update((p) => p.discarding('forgotten', _now().millisecondsSinceEpoch));
-    _tell(null);
+  Future<bool> forgetPending() async {
+    if (!canForget) return false;
+    return _choose(() => _tell(null), (p) => p.discarding('forgotten', _now().millisecondsSinceEpoch));
   }
 
   Future<void> _answered(Map<String, Object?>? ans) async {

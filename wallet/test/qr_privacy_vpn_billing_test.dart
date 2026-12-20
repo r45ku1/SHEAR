@@ -688,6 +688,23 @@ void main() {
       expect(pays, 2);
     });
 
+    test('a cap, a stop or a forget that cannot be saved says so and changes nothing', () async {
+      var t = _july;
+      final plan = _plan(consented: _rate, spent: _rate * BigInt.from(10), pending: {'creditId': 'x', 'value': 5});
+      final b = biller(plan: plan, now: () => t, save: (p) async => throw StateError('disk full'), pay: (c, a, before) async {});
+      t = t.add(const Duration(hours: 1));
+      expect(await b.setCap(BigInt.from(7) * _rate), isFalse);
+      expect(b.note, kQrVpnChoiceNotSaved);
+      expect(b.plan.cap, plan.cap);
+      expect(await b.stop(), isFalse);
+      expect(b.note, kQrVpnChoiceNotSaved);
+      expect(b.plan.consentedRate, _rate);
+      expect(b.canForget, isTrue);
+      expect(await b.forgetPending(), isFalse);
+      expect(b.note, kQrVpnChoiceNotSaved, reason: 'a failed forget is said, not silent');
+      expect(b.plan.pending, isNotNull);
+    });
+
     test('a top-up the node never sees can be forgotten after an hour, not before', () async {
       var t = _july;
       final b = biller(plan: _plan(consented: _rate, spent: _rate * BigInt.from(10), pending: {'creditId': 'x', 'value': 5}), now: () => t, pay: (c, a, before) async {});
@@ -779,6 +796,20 @@ void main() {
       await t.pump();
       expect(find.text(kQrVpnChoiceNotSaved), findsOneWidget, reason: 'the failed save is said');
       expect(find.byKey(const Key('vpn-reconsent')), findsOneWidget, reason: 'the note hides no step');
+    });
+
+    testWidgets('a cap that cannot be saved is never said to be set', (t) async {
+      final link = BillingLink()..held = _plan().creditId;
+      await show(t, link, _plan(consented: _rate), [], failSaves: true);
+      await t.ensureVisible(find.byKey(const Key('vpn-cap')));
+      await t.enterText(find.byKey(const Key('vpn-cap')), '5');
+      await t.ensureVisible(find.byKey(const Key('vpn-cap-set')));
+      await t.tap(find.byKey(const Key('vpn-cap-set')));
+      await t.pump();
+      await t.pump();
+      expect(find.text(kQrVpnChoiceNotSaved), findsOneWidget);
+      expect(find.textContaining('The monthly cap is now'), findsNothing);
+      expect(t.widget<TextField>(find.byKey(const Key('vpn-cap'))).controller!.text, '5', reason: 'what was typed stays');
     });
 
     testWidgets('closing the last of two tabs lets the billing go; closing one does not', (t) async {
