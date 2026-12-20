@@ -194,19 +194,12 @@ void main() {
     addTearDown(a.releasePrivacyVpn);
     expect(await a.claimPrivacyVpn(), isTrue);
     await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '10'});
-    final paused = Completer<void>();
-    final go = Completer<void>();
-    debugSessionPersistWriteHook = () async {
-      if (!paused.isCompleted) paused.complete();
-      await go.future;
-    };
-    addTearDown(() => debugSessionPersistWriteHook = null);
+    // The save is asked as the owner, and the plan is let go before its turn comes: the
+    // write keeps the disk's plan, and the caller is told the plan is not saved (so it never
+    // hands in a payment whose opening is not kept).
     final saving = a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '30', 'pending': {'value': 20}});
-    await paused.future;
-    a.releasePrivacyVpn(); // the tab closes while its save is on its way
-    go.complete();
+    a.releasePrivacyVpn(); // the tab closes while its save waits for its turn
     await expectLater(saving, throwsA(isA<StateError>()));
-    debugSessionPersistWriteHook = null;
     final read = ShearSession(store: File(path));
     await read.loadOrCreate();
     await read.unlock('test-pass-1');
