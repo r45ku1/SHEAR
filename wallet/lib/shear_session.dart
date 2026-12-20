@@ -621,6 +621,11 @@ class ShearSession {
   /// The token launchpad's creator secret (R167, R09 section 2.4), 96 hex digits, sealed in this
   /// file; empty until a creator phrase is made or entered. The phrase itself is never kept.
   String launchpadCreator = '';
+
+  /// The pairing code of the Shear Privacy VPN app on this device (24 characters of its
+  /// alphabet), sealed in this file; empty until paired. It only lets this wallet ask that app,
+  /// on the loopback address, to show or switch its tunnel.
+  String privacyVpnCode = '';
   int? rememberedBirthHeight;
   bool rememberedHasMined = false;
   int? rememberedRestoreScanStart;
@@ -1284,6 +1289,7 @@ class ShearSession {
         if (qrState != null) 'qrState': qrState,
         if (qrNodes.isNotEmpty) 'qrNodes': qrNodes,
         if (launchpadCreator.isNotEmpty) 'launchpadCreator': launchpadCreator,
+        if (privacyVpnCode.isNotEmpty) 'privacyVpnCode': privacyVpnCode,
       };
 
   /// Explicit reset: drop a v3 shewall and mint a new identity on this book.
@@ -1298,6 +1304,7 @@ class ShearSession {
     rememberedOpenedProofs = const [];
     qrState = null;
     launchpadCreator = '';
+    privacyVpnCode = '';
     rememberedNotes = const [];
     rememberedLockDebitRows = const [];
     rememberedMerges = const [];
@@ -1353,6 +1360,8 @@ class ShearSession {
     qrNodes = ((j['qrNodes'] as List?) ?? const []).map((e) => e.toString()).toList();
     final lc = j['launchpadCreator']?.toString() ?? '';
     launchpadCreator = RegExp(r'^[0-9a-f]{96}$').hasMatch(lc) ? lc : '';
+    final pv = j['privacyVpnCode']?.toString() ?? '';
+    privacyVpnCode = RegExp(r'^[A-HJ-NP-Z2-9]{24}$').hasMatch(pv) ? pv : '';
     publicNodeConsent = j['publicNodeConsent'] == true;
     publicNodeChoiceMade = j['publicNodeChoiceMade'] == true;
     remoteWarningAck = j['remoteWarningAck'] == true;

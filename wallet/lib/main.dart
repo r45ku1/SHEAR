@@ -45,6 +45,9 @@ import 'qr/qr_reserve_tally_graph.dart';
 import 'qr/qr_launchpad.dart';
 import 'qr/qr_launchpad_code.dart';
 import 'qr/qr_launchpad_panel.dart';
+import 'qr/qr_privacy_vpn.dart' show kQrPrivacyVpnProgram;
+import 'qr/qr_privacy_vpn_panel.dart';
+import 'qr/qr_vortices.dart';
 import 'qr/qr_send_panel.dart';
 import 'qr/qr_pay_code.dart';
 import 'qr/qr_claim_tag_copy.dart';
@@ -962,7 +965,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         continue;
       // The new chain downloads no vortice: it shows one only while its code is the code this
       // wallet ships (R167; R09 section 2.7).
-      if (widget.newChain && !qrVorticeStillShipped(v.id, v.bundle)) continue;
+      if (widget.newChain && !qrVorticeStillShipped(v.id, v.bundle, shipped: kQrWalletVortices)) continue;
       seen.add(v.id);
       extras.add(v);
     }
@@ -976,7 +979,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
   void _addQrVortice(String key) {
     final QrShippedVortice v;
     try {
-      v = qrVorticeAdmit(key);
+      v = qrVorticeAdmit(key, shipped: kQrWalletVortices);
     } on QrError catch (e) {
       _snack.currentState?.showSnackBar(SnackBar(content: SheText(qrLaunchpadFaultLine(e.reason))));
       return;
@@ -7663,6 +7666,24 @@ class ShearWalletAppState extends State<ShearWalletApp>
             final w = _qr;
             if (w == null || w.controller.phase != QrWalletPhase.atTip) return null;
             return w.controller.sync.ledger.spendableOf(tag);
+          },
+        ),
+      );
+      kids.add(
+        OutlinedButton(
+          key: const Key('vortice-remove'),
+          onPressed: () => _removeVortice(context, cur),
+          child: const SheText('Remove vortice'),
+        ),
+      );
+    } else if (widget.newChain && cur.id == kQrPrivacyVpnProgram) {
+      kids.add(
+        QrPrivacyVpnPanel(
+          key: const Key('qr-privacy-vpn-panel'),
+          code: session.privacyVpnCode,
+          saveCode: (code) async {
+            session.privacyVpnCode = code;
+            await session.persist();
           },
         ),
       );

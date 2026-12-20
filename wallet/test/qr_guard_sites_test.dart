@@ -72,6 +72,7 @@ void main() {
       'lib/qr/qr_miner_stats.dart': 1, // the pool's stats row and the share pickup (qrMinerStatsFetch)
       'lib/qr/qr_link.dart': 1, // the encrypted link to the node the wallet follows
       'lib/qr/qr_closest.dart': 1, // how long a node takes to answer, to pick the closest
+      'lib/qr/qr_privacy_vpn.dart': 1, // the Shear Privacy VPN app's control API, on 127.0.0.1 only
     };
     // Every way dart:io can open a connection.
     final call = RegExp(
@@ -82,7 +83,7 @@ void main() {
     final hostPort = RegExp(
       r'''\.(get|post|put|delete|head|patch|open)\(\s*(["'][^"']*["']|[A-Za-z_][A-Za-z0-9_.]*)\s*,\s*[A-Za-z0-9_.]+\s*,''',
     );
-    const newChain = {'lib/qr/qr_miner_stats.dart', 'lib/qr/qr_link.dart', 'lib/qr/qr_closest.dart'};
+    const newChain = {'lib/qr/qr_miner_stats.dart', 'lib/qr/qr_link.dart', 'lib/qr/qr_closest.dart', 'lib/qr/qr_privacy_vpn.dart'};
     final found = <String, int>{};
     for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
       if (!f.path.endsWith('.dart')) continue;
@@ -107,6 +108,9 @@ void main() {
     expect(dial, lessThan(get), reason: 'the client is pinned before it is used');
     expect(stats, contains('req.followRedirects = false;'));
     expect(RegExp(r'HttpClient\(').allMatches(stats), hasLength(1));
+    // The Privacy VPN vortice dials the loopback address and nothing else (the tunnel is in its own app).
+    final vpn = File('lib/qr/qr_privacy_vpn.dart').readAsStringSync();
+    expect(RegExp(r'Socket\.connect\(([^,]*),').allMatches(vpn).map((m) => m.group(1)), ['InternetAddress.loopbackIPv4']);
     // No other new-chain file makes an HTTP client of its own.
     for (final f in Directory('lib/qr').listSync().whereType<File>()) {
       final path = f.path.replaceAll('\\', '/');

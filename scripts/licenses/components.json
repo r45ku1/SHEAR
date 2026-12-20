@@ -535,6 +535,19 @@
    "shipped": "compiled into ShearK-Miner (tls_roots.h)",
    "obligation": "none stated; public root certificates published for distribution",
    "status": "OK: accepted (decision 11)"
+  },
+  {
+   "kind": "pointer",
+   "name": "Shear Privacy VPN (the Restore Privacy app, by Raskul)",
+   "version": "1.0.0",
+   "license": "MIT",
+   "holders": [
+    "Copyright (c) 2026 Raskul and Shear Privacy VPN contributors"
+   ],
+   "in_notices": false,
+   "shipped": "nothing of it: the Privacy VPN vortice (wallet/lib/qr/qr_privacy_vpn*.dart) is new wallet code that shows the separate Shear Privacy VPN app over its loopback control API, with that app's screen and words; the tunnel, its protocol and its third-party parts (pyca/cryptography, Bouncy Castle, Wintun, PyInstaller) ship only in that app, with its own CREDITS.md",
+   "obligation": "none in the wallet; the app keeps its MIT notice and its parts' notices",
+   "status": "OK: the author's own work, opened under MIT by its author (20 Dec 2026)"
   }
  ],
  "npm_overrides": {},
