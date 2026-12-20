@@ -3,11 +3,13 @@
 // told to the peers there are when it comes into the open, and a block's sender gives what
 // the block names (getNamed). Neither reaches a node that connects, or comes back, after the
 // telling and before any block names it: a pool that makes the blocks and has just started
-// again would name nothing, and what waits would wait on. So a node asks each peer once, when
-// it is level with it, for what that peer holds in the open (`getHeld`), naming what it holds
-// itself; the answer (`held`) is the rest, best rate first, no more than a fresh block counts.
-// Nothing on a stem is ever in an answer. A second asking on one link, or an answer no honest
-// peer sends, hangs the peer up; no one is kept out.
+// again would name nothing, and what waits would wait on. So a node asks each peer, when it
+// is level with it, for what that peer holds in the open (`getHeld`), naming what it holds
+// itself; the answer (`held`) is the rest, best rate first, one frame at a time (or one
+// transaction alone, when that is longer), asked for again while an answer brings something,
+// and no more than a fresh block counts on one link in all. Nothing on a stem is ever in an
+// answer. An asking after an empty answer, or an answer no honest peer sends, hangs the peer
+// up; no one is kept out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -74,7 +76,7 @@ test('a peer that comes back holds what was told while it was away, and what it 
   assert.deepEqual([a.faults(), b.faults()], [[], []]);
 });
 
-test('an answer leaves out what the asker names, and a second asking on one link hangs the asker up (held_twice)', async () => {
+test('an answer leaves out what the asker names; an asking after the empty answer hangs the asker up (held_twice)', async () => {
   const clock = newClock();
   const h = await peerNode(clock);
   const coins = h.fund(2);
@@ -86,9 +88,15 @@ test('an answer leaves out what the asker names, and a second asking on one link
   await settled(() => r.asked(T.held).length === 1, 'answered');
   assert.deepEqual(heldDigests(h, r.asked(T.held)[0]), [digestOf(h, two)]);
   assert.deepEqual(h.faults(), []);
+  // Asked again (an answer with something in it is asked after again): nothing more.
+  r.send(peerSay.getHeld([itemDigest(one, h.node.ledger.book), itemDigest(two, h.node.ledger.book)]));
+  await settled(() => r.asked(T.held).length === 2, 'answered again');
+  assert.deepEqual(heldDigests(h, r.asked(T.held)[1]), []);
+  assert.deepEqual(h.faults(), []);
+  // After the empty answer, an asking is a fault.
   r.send(peerSay.getHeld([]));
   await thrownOut(h, r, 'held_twice');
-  assert.equal(r.asked(T.held).length, 1);
+  assert.equal(r.asked(T.held).length, 2);
   // Another link of the same peer is answered: no one is kept out.
   const again = await rogue(h);
   again.send(peerSay.getHeld([]));
@@ -112,11 +120,17 @@ test('a held answer no honest peer sends: unasked, or carrying what the asker sa
   assert.deepEqual(r.asked(T.getHeld), [peerSay.getHeld([itemDigest(one, n.node.ledger.book)])]);
   r.send(peerSay.held([item(h, one)]));
   await thrownOut(n, r, 'held');
-  // Unasked: a second answer on a link that was answered.
+  // Unasked: an answer on a link whose asking has ended.
   const s = await rogue(n, level);
   await settled(() => s.asked(T.getHeld).length === 1, 'asked');
   s.send(peerSay.held([item(h, two)]));
   await settled(() => holdsDigest(n, digestOf(h, two)), 'the spend it lacked is taken');
+  // An answer with something in it is asked after again, naming what it brought.
+  await settled(() => s.asked(T.getHeld).length === 2, 'asked again');
+  assert.deepEqual(s.asked(T.getHeld)[1].have.map(hex).sort(), [digestOf(n, one), digestOf(h, two)].sort());
+  s.send(peerSay.held([]));
+  await caughtUp(s);
+  assert.equal(s.asked(T.getHeld).length, 2, 'the empty answer ends it');
   s.send(peerSay.held([]));
   await thrownOut(n, s, 'unasked_held');
 });
@@ -235,7 +249,7 @@ test('a node that holds a spend only on its stem does not name it in the getHeld
   assert.deepEqual([n.peers.stem.size, holdsDigest(n, dOwn), r.closed, n.faults()], [1, false, null, []]);
 });
 
-test('an answer to getHeld counts no more than a fresh block: past MAX_FRESH_BLOCK_BYTES the rest are left out, best rate first, and no one is at fault', async () => {
+test('answers to getHeld on one link count no more than a fresh block: one frame each, best rate first, past MAX_FRESH_BLOCK_BYTES the rest left out, and no one is at fault', async () => {
   const clock = newClock();
   const s = await peerNode(clock);
   const coins = [];
@@ -247,21 +261,32 @@ test('an answer to getHeld counts no more than a fresh block: past MAX_FRESH_BLO
   const sizes = s.node.mempool.entries.map((e) => e.bytes);
   assert.deepEqual([sizes.length, new Set(sizes).size, Math.floor(MAX_FRESH_BLOCK_BYTES / sizes[0])], [107, 1, 106]);
   const order = s.node.mempool.byRate();
+  // Asked round after round, naming what each round brought (as an honest asker does):
+  // each answer is one frame, and they end with an empty one.
   const r = await rogue(s);
-  r.send(peerSay.getHeld([]));
-  await settled(() => heldGot(r) !== null, 'answered');
-  const got = heldDigests(s, heldGot(r));
+  const got = [];
+  for (let round = 1; ; round += 1) {
+    r.send(peerSay.getHeld(got.map((d) => Buffer.from(d, 'hex'))));
+    await settled(() => r.asked(T.held).length === round, `answer ${round}`);
+    const these = heldDigests(s, r.asked(T.held)[round - 1]);
+    if (these.length === 0) break;
+    got.push(...these);
+    assert.ok(round < 200, 'the rounds end');
+  }
+  assert.equal(r.asked(T.chunk).length, 0, 'no answer came in pieces');
+  assert.ok(r.frames.every((f) => f.length <= s.peers.limits.chunkBytes + 1024));
   assert.deepEqual(got, order.slice(0, 106).map((e) => e.id));
   const bytes = order.slice(0, 106).reduce((n, e) => n + e.bytes, 0);
   assert.ok(bytes <= MAX_FRESH_BLOCK_BYTES && got.length <= MAX_NEXT_ITEMS, `${bytes} bytes, ${got.length} items`);
   // Left out: the spend of least rate, the first, of fee 100.
   assert.equal(order[106].id, digestOf(s, spends[0]));
-  // The answer, in pieces, was no longer than an asker bounds it by.
-  assert.ok(r.asked(T.chunk).length > 1 && Number(r.asked(T.chunk)[0].total) <= peerHeldMost());
+  // The link has had all a fresh block counts: the next asking is a fault.
   assert.deepEqual([r.closed, s.faults()], [null, []]);
+  r.send(peerSay.getHeld(got.map((d) => Buffer.from(d, 'hex'))));
+  await thrownOut(s, r, 'held_twice');
 });
 
-test('a held answer longer than one frame comes in pieces and is taken: a node that connects holds the three spends its peer held, and no one is at fault', async () => {
+test('a transaction longer than one frame comes alone in pieces, a round each: a node that connects holds the three spends its peer held, and no one is at fault', async () => {
   const clock = newClock();
   const PIECE = 4096;
   const h = await peerNode(clock, { limits: { chunkBytes: PIECE } });
@@ -269,14 +294,15 @@ test('a held answer longer than one frame comes in pieces and is taken: a node t
   const spends = coins.map((c) => h.spend(c));
   for (const tx of spends) assert.deepEqual(h.node.submitTx(tx), { ok: true });
   const height = h.node.height;
-  // The answer is longer than a piece: it comes in pieces (a rogue that asks sees them).
-  const answer = peerFrame(peerSay.held(h.node.mempool.byRate().map((e) => item(h, e.tx))));
-  assert.ok(answer.length > 2 * PIECE, `${answer.length}`);
+  // Each spend is longer than a piece: an answer holds one, in pieces (a rogue that asks sees
+  // them), and the next round the next.
+  assert.ok(peerFrame(peerSay.held([item(h, spends[0])])).length > 2 * PIECE);
   const r = await rogue(h);
   r.send(peerSay.getHeld([]));
   await settled(() => heldGot(r) !== null, 'answered in pieces');
   assert.ok(r.asked(T.chunk).length > 2 && r.asked(T.held).length === 0);
-  assert.deepEqual(heldDigests(h, heldGot(r)).sort(), spends.map((tx) => digestOf(h, tx)).sort());
+  const first = heldDigests(h, heldGot(r));
+  assert.deepEqual(first, [h.node.mempool.byRate()[0].id]);
   // An honest node puts the pieces together and takes all three.
   const n = await peerNode(clock, { limits: { chunkBytes: PIECE } });
   await join(n, h);
@@ -416,13 +442,17 @@ test('a dialled peer that never answers getHeld is closed at the request time li
   assert.deepEqual([again.closed, n.faults(), h.faults()], [null, ['no_held'], []]);
 });
 
-test('gone in answer to a getHeld is no fault: the asking is over, and no time limit is laid on it', async () => {
+test('gone in answer to a getHeld is no fault: that round is over, the node asks again, and no time limit is laid on it', async () => {
   const clock = newClock();
   const n = await peerNode(clock, { limits: { requestMs: 2000 } });
   n.mine();
   const r = await rogue(n, level(n));
   await settled(() => r.asked(T.getHeld).length === 1, 'asked');
   r.send({ t: T.gone, what: T.getHeld });
+  // The round is over with no fault; the node asks again (the peer said nothing of what it
+  // holds), and an empty answer ends it.
+  await settled(() => r.asked(T.getHeld).length === 2, 'asked again');
+  r.send(peerSay.held([]));
   await caughtUp(r);
   assert.deepEqual([r.closed, n.faults()], [null, []]);
   // A peer asked after it, that does not answer, is closed at the limit: by then r's asking
@@ -431,7 +461,7 @@ test('gone in answer to a getHeld is no fault: the asking is over, and no time l
   await settled(() => s.asked(T.getHeld).length === 1, 'the other asked');
   await thrownOut(n, s, 'no_held');
   await caughtUp(r);
-  assert.deepEqual([r.closed, r.asked(T.getHeld).length, n.faults()], [null, 1, ['no_held']]);
+  assert.deepEqual([r.closed, r.asked(T.getHeld).length, n.faults()], [null, 2, ['no_held']]);
 });
 
 test('a held answer that carries one transaction twice is no honest answer: the peer is hung up on (held), and the node takes neither', async () => {
@@ -473,4 +503,74 @@ test('a node with no room for even a piece of the answer does not ask, also when
   r.send(tipOf(n));
   await caughtUp(r);
   assert.deepEqual([r.asked(T.getHeld).length, r.closed, n.faults()], [1, null, []]);
+});
+
+test('an answer is chosen once for its asking: made again for each piece (none kept), it is made of the same transactions, and the asker holds all with no one at fault (PROT P1-1)', async () => {
+  const clock = newClock();
+  const PIECE = 4096;
+  const h = await peerNode(clock, { limits: { chunkBytes: PIECE } });
+  const coins = h.fund(3);
+  const spends = coins.map((c, i) => h.spend(c, 100n + BigInt(i)));
+  for (const tx of spends) assert.deepEqual(h.node.submitTx(tx), { ok: true });
+  // No answer is kept while its pieces go (no room), so each piece is made again; and the
+  // mempool reads in another order each time it is read for an answer after the first.
+  h.peers.serveCache.put = () => false;
+  const byRate = h.node.mempool.byRate.bind(h.node.mempool);
+  let reads = 0;
+  h.node.mempool.byRate = () => {
+    reads += 1;
+    const all = byRate();
+    return reads % 2 === 0 ? all.reverse() : all;
+  };
+  const n = await peerNode(clock, { limits: { chunkBytes: PIECE } });
+  await join(n, h);
+  await settled(() => same(n, h), 'one chain');
+  await settled(() => spends.every((tx) => holdsDigest(n, digestOf(h, tx))), 'the three spends at n', 10_000);
+  assert.ok(reads > 1);
+  assert.deepEqual([n.faults(), h.faults()], [[], []]);
+  assert.deepEqual([n.peers.list().some((p) => p.key === h.key), h.peers.list().some((p) => p.key === n.key)], [true, true]);
+});
+
+test('a peer that holds more than one frame gives it in rounds of one frame each, and an honest node that connects asks round after round and holds it all (PROT P2-1, P2-2)', async () => {
+  const clock = newClock();
+  const h = await peerNode(clock);
+  const coins = [];
+  while (coins.length < 70) coins.push(...h.fund(Math.min(20, 70 - coins.length)));
+  const spends = coins.map((c) => h.spend(c));
+  for (const tx of spends) assert.deepEqual(h.node.submitTx(tx), { ok: true });
+  const all = h.node.mempool.entries.reduce((n, e) => n + e.bytes, 0);
+  assert.ok(all > h.peers.limits.chunkBytes, `${all} bytes wait at h: more than a frame`);
+  // A rogue that asks once gets one frame, not all: the next round is its to ask for.
+  const r = await rogue(h);
+  r.send(peerSay.getHeld([]));
+  await settled(() => r.asked(T.held).length === 1, 'answered');
+  const first = heldDigests(h, r.asked(T.held)[0]);
+  assert.ok(first.length > 0 && first.length < spends.length, `${first.length} in the first round`);
+  assert.equal(r.asked(T.chunk).length, 0);
+  // An honest node asks round after round and ends with all of them.
+  const n = await peerNode(clock);
+  await join(n, h);
+  await settled(() => same(n, h), 'one chain');
+  await settled(() => spends.every((tx) => holdsDigest(n, digestOf(h, tx))), 'the 70 spends at n', 20_000);
+  assert.deepEqual([n.faults(), h.faults()], [[], []]);
+});
+
+test('an answer longer than one frame with more than one transaction in it hangs the peer up (held), and nothing of it is taken', async () => {
+  const clock = newClock();
+  const PIECE = 4096;
+  const h = await peerNode(clock);
+  const coins = h.fund(2);
+  const spends = coins.map((c) => h.spend(c));
+  const n = await peerNode(clock, { limits: { chunkBytes: PIECE } });
+  await join(n, h);
+  await settled(() => same(n, h), 'one chain');
+  await part(n, h);
+  const r = await rogue(n, { listen: true, answerHeld: false, hello: { tip: n.node.tip.id, height: n.node.height, work: n.node.work } });
+  await settled(() => r.asked(T.getHeld).length === 1, 'asked');
+  const wire = peerFrame(peerSay.held(spends.map((tx) => item(h, tx))));
+  assert.ok(wire.length > 2 * PIECE);
+  const before = mark(n);
+  for (let at = 0; at < wire.length; at += PIECE) r.send({ t: T.chunk, total: wire.length, at, bytes: wire.subarray(at, at + PIECE) });
+  await thrownOut(n, r, 'held', before);
+  assert.equal(n.node.mempool.size, 0);
 });

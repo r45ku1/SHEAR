@@ -69,8 +69,9 @@ const NAMED_WRAP = wireSize({ t: T.named, id: Buffer.alloc(48), ['txs']: [] });
 export function peerNamedMost(n) {
   return NAMED_WRAP + n * ITEM_WRAP + MAX_FRESH_BLOCK_BYTES;
 }
-// How long a `held` answer may be: as many transactions as a list may name, and all of them
-// together no more bytes than a fresh block may count (#heldOf).
+// How long a `held` answer may be: one frame (limits.chunkBytes), or one transaction alone
+// when that is longer (#heldPick); never more than a fresh block may count, which is also all
+// that one link is given in every answer together.
 const HELD_WRAP = wireSize({ t: T.held, ['txs']: [] });
 export function peerHeldMost() {
   return HELD_WRAP + MAX_NEXT_ITEMS * ITEM_WRAP + MAX_FRESH_BLOCK_BYTES;
@@ -105,6 +106,9 @@ export const PEER = Object.freeze({
   // Does this node ask a peer it dialled for what the peer holds in the open (#askHeld; 1 or 0)? A
   // node always answers one that asks.
   askHeld: 1,
+  // How many times at most a node asks one peer on one link for what it holds (#askHeld): a
+  // frame each time, so about as many frames as a fresh block counts.
+  heldRounds: 64,
   maxPeers: 32,
   // Of those places, this many are kept for the peers this node dials: peers that come take
   // the rest, one address group (an IPv4 /24, an IPv6 /64) at most so many of them, and one
@@ -1350,7 +1354,7 @@ export class QPeers {
         case T.getNamed: return this.#onGetNamed(peer, msg);
         case T.named: return this.#onNamed(peer, msg);
         case T.getHeld: return this.#onGetHeld(peer, msg);
-        case T.held: return this.#onHeld(peer, msg);
+        case T.held: return this.#onHeld(peer, msg, size);
         // (Asked whether it is there, a node says so at once. The answer itself is
         // nothing more than word of the peer: #alive.)
         case T.ping: return void this.#send(peer, { t: T.pong });
@@ -1542,9 +1546,16 @@ export class QPeers {
   // Nothing is remembered against a peer or an address for it.
   #consider() {
     if (this.closed || this.node.halted) return undefined;
-    // (A peer that was being asked something when the node came level with it, and is free
-    // now, is asked for what it holds in the open: once on a link, #askHeld.)
-    for (const p of [...this.peers]) this.#askHeld(p);
+    // What a sync asks comes first; then a peer that is free, and level with the node, is
+    // asked for what it holds in the open (#askHeld).
+    try {
+      return this.#considerSync();
+    } finally {
+      if (!this.closed && !this.node.halted) for (const p of [...this.peers]) this.#askHeld(p);
+    }
+  }
+
+  #considerSync() {
     if (this.sync) return this.sync.phase === 'headers' ? this.#race() : this.#pump();
     this.sync = {
       phase: 'headers', heads: new Map(), open: true, whole: false,
@@ -2516,29 +2527,43 @@ export class QPeers {
 
   *#namedFor(peer, msg) {
     const places = createHash('sha256').update(peerFrame({ places: msg.places })).digest('hex');
-    yield Object.assign(() => this.#namedOf(peer, msg), { most: () => peerNamedMost(msg.places.length), key: `named:${hex(msg.id)}:${places}` });
+    // (What the answer holds is chosen once: an answer too long to be kept while its pieces
+    // go is made again for each piece, and made of the mempool as it is then it could be
+    // another answer, and the pieces of two are not one. PROT P1-1.)
+    const chosen = { ids: null };
+    yield Object.assign(() => this.#namedOf(peer, msg, chosen), { most: () => peerNamedMost(msg.places.length), key: `named:${hex(msg.id)}:${places}` });
   }
 
   // Of the places asked for, each transaction this node's mempool holds in the open (never
   // anything on its stem), in place order, as it goes on the wire; within what a fresh block
   // may count in all (peerNamedMost). A block this node has not: `gone`.
-  #namedOf(peer, msg) {
-    const height = this.node.index.get(hex(msg.id));
-    if (height === undefined || height < 1) return false;
-    const { next } = this.node.store.head(height);
-    // A place the list has not is no honest asking: the asker took the block from this node.
-    if (msg.places.some((i) => i >= next.length)) {
-      this.#fault(peer, 'shape');
-      return null;
-    }
+  #namedOf(peer, msg, chosen = { ids: null }) {
     const byId = new Map(this.node.mempool.entries.map((e) => [e.id, e]));
+    if (chosen.ids === null) {
+      const height = this.node.index.get(hex(msg.id));
+      if (height === undefined || height < 1) return false;
+      const { next } = this.node.store.head(height);
+      // A place the list has not is no honest asking: the asker took the block from this node.
+      if (msg.places.some((i) => i >= next.length)) {
+        this.#fault(peer, 'shape');
+        return null;
+      }
+      const ids = [];
+      let bytes = 0;
+      for (const i of msg.places) {
+        const e = byId.get(hex(next[i]));
+        if (e === undefined || bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) continue;
+        ids.push(e.id);
+        bytes += e.bytes;
+      }
+      chosen.ids = ids;
+    }
     const items = [];
-    let bytes = 0;
-    for (const i of msg.places) {
-      const e = byId.get(hex(next[i]));
-      if (e === undefined || bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) continue;
+    for (const id of chosen.ids) {
+      const e = byId.get(id);
+      // (One of them has left the mempool since: the answer is gone too.)
+      if (e === undefined) return false;
       items.push(bare(blockBody([e.tx], this.node.proofWire).items[0]));
-      bytes += e.bytes;
     }
     const answer = bare(peerSay.named(msg.id, items));
     return wireSize(answer) > this.limits.maxMessage ? false : wireEncode(answer);
@@ -2574,68 +2599,111 @@ export class QPeers {
 
   // ---- what a peer holds in the open, asked for when a link is new (C-1264) ------------------
   //
-  // A transaction is told to the peers there are when it comes into the open, and a block's
-  // sender gives what the block names (above). Neither reaches a node that connects, or comes
-  // back, after the telling and before a block names the transaction; and a node that makes
-  // blocks names only what it holds. So a node asks a peer it dialled, once on each link and
-  // when it is level with it (the same tip), for what the peer holds in the open, and names
-  // the digests of what it holds itself, the best of them by rate, as many as a list may name.
-  // The answer is what the peer holds besides, best rate first, no more than a list may name
-  // and no more bytes than a fresh block may count; more than that waits for the lists of the
-  // blocks. A peer that is asked asks back once on that link, so what the one that dialled
-  // holds goes the other way too. What comes is taken as a transaction told in the open is.
-  // Bounds: one asking each way on a link (a second is a fault, held_twice); an answer is
-  // made and sent in its turn as `named` is; the asker bounds what it reads by its asking.
-  // Never anything on a stem, either way: the digests named and the answer are both of the
-  // mempool alone (the stem keeps no digests), as for the named list.
+  // A transaction is told to the peers there are when it comes into the open, and the sender
+  // of a block gives what the block names (above). Neither reaches a node that connects, or
+  // comes back, after the telling and before a block names the transaction; and a node that
+  // makes blocks names only what it holds. So a node asks a peer it dialled, when it is level
+  // with it (the same tip), for what the peer holds in the open, and names the digests of what
+  // it holds itself, the best of them by rate, as many as a list may name (and of what this
+  // link has brought already). The answer is what the peer holds besides, best rate first, as
+  // much as one frame holds (or one transaction alone, when that is longer): a short asking,
+  // so what a sync or a block asks of the peer goes first between two. An answer with
+  // something in it is asked after again, when the link has time for its checks
+  // (#checkTimeLeft, as for a sync); an empty one ends it. A peer that is asked asks back, so
+  // what the one that dialled holds goes the other way too. What comes is taken as a
+  // transaction told in the open is.
+  // Bounds: what a peer gives on one link, in all its answers, is no more bytes than a fresh
+  // block may count, and an asking after its empty answer is a fault (held_twice); the asker
+  // asks so many times at most on a link (limits.heldRounds), and an answer longer than one
+  // frame with more than one transaction in it is a fault (held). The answer is chosen once
+  // for its asking and made again only of the same transactions: an answer too long to be
+  // kept while its pieces go is made for each piece (PROT P1-1). Never anything on a stem,
+  // either way: the digests named and the answer are both of the mempool alone.
   #askHeld(peer) {
-    if (this.closed || !this.limits.askHeld || peer.gone || !peer.hello || peer.heldAsked || peer.asked || peer.pending) return undefined;
+    if (this.closed || !this.limits.askHeld || peer.gone || !peer.hello || peer.heldDone || peer.asked || peer.pending) return undefined;
     if (!peer.outbound && !peer.heldOwed) return undefined;
     if (!peer.tip.id.equals(this.node.tip.id)) return undefined;
+    // (No time left for the checks this link brings: asked when it has some.)
+    if (this.#checkTimeLeft(peer) === null) return this.#lookAgain(this.#checkWait(peer));
     const most = peerHeldMost();
     if (this.joinRoom.place(peer.join, Math.min(most, this.limits.chunkBytes), this.#greeted()) === null) return undefined;
+    const got = (peer.heldGot ??= new Set());
     const have = this.node.mempool.byRate().slice(0, MAX_NEXT_ITEMS).map((e) => e.id);
-    peer.heldAsked = true;
+    const named = new Set(have);
+    for (const d of got) {
+      if (have.length === MAX_NEXT_ITEMS) break;
+      if (!named.has(d)) {
+        have.push(d);
+        named.add(d);
+      }
+    }
+    peer.heldRounds = (peer.heldRounds ?? 0) + 1;
     this.#send(peer, peerSay.getHeld(have.map((d) => Buffer.from(d, 'hex'))));
-    this.#expect(peer, 'held', { have: new Set(have), most });
+    this.#expect(peer, 'held', { have: named, most });
     return undefined;
   }
 
-  // Answered when its turn comes, as parts are (#onGetParts). Once on a link.
+  // Answered when its turn comes, as parts are (#onGetParts).
   #onGetHeld(peer, msg) {
-    if (peer.heldServed) return this.#fault(peer, 'held_twice');
-    peer.heldServed = true;
+    const given = (peer.heldGiven ??= { bytes: 0, done: false });
+    if (given.done) return this.#fault(peer, 'held_twice');
     peer.heldOwed = true;
     this.heldAsks = (this.heldAsks ?? 0) + 1;
     const key = `held:${this.heldAsks}`;
-    const wires = [Object.assign(() => this.#heldOf(msg), { most: () => peerHeldMost(), key })];
+    const chosen = { ids: null };
+    const wires = [Object.assign(() => this.#heldOf(chosen.ids ??= this.#heldPick(given, msg)), { most: () => peerHeldMost(), key })];
     const served = this.#serve(peer, wires[Symbol.iterator](), T.getHeld);
     this.#askHeld(peer);
     return served;
   }
 
   // What this node's mempool holds in the open (never anything on its stem) besides what the
-  // asker names, best rate first, as it goes on the wire.
-  #heldOf(msg) {
+  // asker names, best rate first: as much as one frame holds, or the first alone when it is
+  // longer; and no more, with what this link was given before, than a fresh block may count.
+  // Nothing: the link has been given all there is to give (an asking after that is a fault).
+  #heldPick(given, msg) {
     const skip = new Set(msg.have.map(hex));
-    const items = [];
+    const room = this.limits.chunkBytes - HELD_WRAP;
+    const ids = [];
     let bytes = 0;
+    let wire = 0;
     for (const e of this.node.mempool.byRate()) {
-      if (items.length === MAX_NEXT_ITEMS) break;
-      if (skip.has(e.id) || bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) continue;
-      items.push(bare(blockBody([e.tx], this.node.proofWire).items[0]));
+      if (skip.has(e.id)) continue;
+      if (given.bytes + bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) break;
+      const size = e.bytes + ITEM_WRAP;
+      if (ids.length > 0 && wire + size > room) break;
+      ids.push(e.id);
       bytes += e.bytes;
+      wire += size;
+      if (wire > room) break;
+    }
+    given.bytes += bytes;
+    if (ids.length === 0) given.done = true;
+    return ids;
+  }
+
+  // The answer of these transactions, as it goes on the wire; gone (false) when one of them
+  // is in the mempool no more.
+  #heldOf(ids) {
+    const byId = new Map(this.node.mempool.entries.map((e) => [e.id, e]));
+    const items = [];
+    for (const id of ids) {
+      const e = byId.get(id);
+      if (e === undefined) return false;
+      items.push(bare(blockBody([e.tx], this.node.proofWire).items[0]));
     }
     const answer = bare(peerSay.held(items));
     return wireSize(answer) > this.limits.maxMessage ? false : wireEncode(answer);
   }
 
-  // The answer: each transaction whole, none of them one the asking named as held, none
-  // twice. Then each is taken as one told in the open is.
-  #onHeld(peer, msg) {
+  // The answer: each transaction whole, none of them one the asking named, none twice, and
+  // longer than one frame only when it is one transaction. Then each is taken as one told in
+  // the open is. An empty answer ends the asking on this link.
+  #onHeld(peer, msg, size) {
     const asked = peer.asked?.kind === 'held' ? peer.asked : null;
     if (!asked) return this.#fault(peer, 'unasked_held');
     this.#answered(peer);
+    if (size > this.limits.chunkBytes && msg.txs.length > 1) return this.#fault(peer, 'held');
     const got = [];
     const seen = new Set();
     try {
@@ -2649,6 +2717,9 @@ export class QPeers {
     } catch {
       return this.#fault(peer, 'held');
     }
+    const brought = (peer.heldGot ??= new Set());
+    for (const d of seen) brought.add(d);
+    if (got.length === 0 || peer.heldRounds >= this.limits.heldRounds) peer.heldDone = true;
     for (const x of got) {
       if (peer.gone) break;
       this.#openRead(peer, x, true, true);
