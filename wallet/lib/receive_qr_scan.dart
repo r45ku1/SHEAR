@@ -14,9 +14,12 @@
 // - focus: CameraX keeps continuous autofocus; MobileScanner.tapToFocus lets a tap focus on the
 //   code as well.
 // Windows and Linux have no mobile_scanner plugin: a picked picture is read instead. A picture
-// holds one part of an animated code, so the page says so and keeps the count.
+// holds one part of an animated code, so the page says so and keeps the count. The picture is
+// decoded in another isolate (readReceiveQrPictureOffUi), never on the UI one, and a picture over
+// kQrPictureMaxBytes or kQrPictureMaxPixels (lib/shear_qr.dart) is refused before it is decoded.
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -31,6 +34,38 @@ const String kReceiveQrOnePartNote =
     'A picture holds one part of an animated code. Scan the code on the screen with the camera, or copy and paste the pay code.';
 const String kReceiveQrNotOurs = 'Not a Shear receive QR.';
 const String kReceiveQrPartRefused = 'A part did not read cleanly. Keep the camera on the code.';
+const String kReceiveQrPictureTooLarge = 'That picture is too large to read. Choose a screenshot of the code, or a smaller photo of it.';
+
+/// What reading a picked picture gave: the text of the QR code in it (null: none read), or
+/// [tooLarge] when the picture is refused for its size ([qrPictureTooLarge]) before it is decoded.
+/// [stamp] names the isolate the picture was read in.
+class ReceiveQrPictureRead {
+  const ReceiveQrPictureRead({this.text, this.tooLarge = false, this.stamp = ''});
+  final String? text;
+  final bool tooLarge;
+  final String stamp;
+}
+
+/// Reads a picked picture: the size bound first, then the image decode and ZXing. That is heavy (a
+/// 12 MP photo takes a second or more), so the page runs it through [readReceiveQrPictureOffUi].
+ReceiveQrPictureRead readReceiveQrPicture(Uint8List bytes) {
+  final stamp = identityHashCode(Isolate.current).toString();
+  if (qrPictureTooLarge(bytes)) return ReceiveQrPictureRead(tooLarge: true, stamp: stamp);
+  return ReceiveQrPictureRead(text: decodeQrImageText(bytes), stamp: stamp);
+}
+
+/// How many picked pictures [readReceiveQrPictureOffUi] has read, and the isolate the last one was
+/// read in (tests: never the UI isolate).
+int debugReceiveQrPictureIsolateRuns = 0;
+String debugReceiveQrPictureIsolateStamp = '';
+
+/// [readReceiveQrPicture] in another isolate, so the UI keeps drawing while a picture is decoded.
+Future<ReceiveQrPictureRead> readReceiveQrPictureOffUi(Uint8List bytes) async {
+  final read = await Isolate.run(() => readReceiveQrPicture(bytes), debugName: 'qr-picture');
+  debugReceiveQrPictureIsolateRuns += 1;
+  debugReceiveQrPictureIsolateStamp = read.stamp;
+  return read;
+}
 
 /// The live camera's settings (see the top of this file).
 MobileScannerController receiveQrScannerController() => MobileScannerController(
@@ -112,28 +147,52 @@ class ReceiveQrScanPageState extends State<ReceiveQrScanPage> {
     return null;
   }
 
-  Future<Uint8List?> _readPickedImage() async {
-    if (widget.pickImage != null) return widget.pickImage!();
-    final r = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
-    if (r == null || r.files.isEmpty) return null;
+  /// The picked picture's bytes, or none when nothing was picked. [tooLarge] when the file is over
+  /// [kQrPictureMaxBytes]: it is then not read into memory at all.
+  Future<({Uint8List? bytes, bool tooLarge})> _readPickedImage() async {
+    if (widget.pickImage != null) return (bytes: await widget.pickImage!(), tooLarge: false);
+    // The bytes come with the pick only where a picked file has no path (web); elsewhere the size
+    // of the file is checked before it is read.
+    final r = await FilePicker.platform.pickFiles(type: FileType.image, withData: kIsWeb);
+    if (r == null || r.files.isEmpty) return (bytes: null, tooLarge: false);
     final f = r.files.single;
-    if (f.bytes != null && f.bytes!.isNotEmpty) return f.bytes;
+    if (f.size > kQrPictureMaxBytes) return (bytes: null, tooLarge: true);
+    if (f.bytes != null && f.bytes!.isNotEmpty) return (bytes: f.bytes, tooLarge: false);
     final path = f.path;
-    if (path == null || path.isEmpty) return null;
-    return File(path).readAsBytes();
+    if (path == null || path.isEmpty) return (bytes: null, tooLarge: false);
+    final file = File(path);
+    if (await file.length() > kQrPictureMaxBytes) return (bytes: null, tooLarge: true);
+    return (bytes: await file.readAsBytes(), tooLarge: false);
   }
 
-  Future<void> _pickQrImage() async {
-    if (_done) return;
-    final bytes = await _readPickedImage();
-    if (bytes == null || bytes.isEmpty) return;
-    final text = decodeQrImageText(bytes);
-    final step = text == null ? null : _parts.add(text);
-    if (step != null && step.kind == ReceiveQrStepKind.done) return _finish(step.code!);
+  void _say(String text) {
     if (!mounted) return;
-    final part = step != null && (step.kind == ReceiveQrStepKind.part || step.kind == ReceiveQrStepKind.duplicate);
-    if (part) setState(() => _last = step);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: SheText(part ? kReceiveQrOnePartNote : kReceiveQrNotOurs)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: SheText(text)));
+  }
+
+  var _reading = false;
+
+  Future<void> _pickQrImage() async {
+    if (_done || _reading) return;
+    _reading = true;
+    try {
+      final picked = await _readPickedImage();
+      if (picked.tooLarge) return _say(kReceiveQrPictureTooLarge);
+      final bytes = picked.bytes;
+      if (bytes == null || bytes.isEmpty) return;
+      final read = await readReceiveQrPictureOffUi(bytes);
+      if (_done) return;
+      if (read.tooLarge) return _say(kReceiveQrPictureTooLarge);
+      final text = read.text;
+      final step = text == null ? null : _parts.add(text);
+      if (step != null && step.kind == ReceiveQrStepKind.done) return _finish(step.code!);
+      if (!mounted) return;
+      final part = step != null && (step.kind == ReceiveQrStepKind.part || step.kind == ReceiveQrStepKind.duplicate);
+      if (part) setState(() => _last = step);
+      _say(part ? kReceiveQrOnePartNote : kReceiveQrNotOurs);
+    } finally {
+      _reading = false;
+    }
   }
 
   Widget _progress(BuildContext context) {

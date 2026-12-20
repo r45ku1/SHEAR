@@ -35,17 +35,19 @@ Leave `SHEAR_STRATUM` unset, or set it to `0`, to let the system choose a free p
 A Sentinel node of a developer chain is started with `--network regtest --regtest-genesis <time>`. Give the pool that node and the same time:
 
 ```
-SHEAR_NETWORK=shear-regtest-q1 SHEAR_SENTINEL=127.0.0.1:30603 SHEAR_REGTEST_GENESIS=YYYY-MM-DDTHH:MM:SSZ SHEAR_QR_VERIFIER=shear-qr-binius-spend SHEAR_VERIFY_DIR=verify SHEAR_STRATUM=0 node pool/src/main.js
+SHEAR_NETWORK=shear-regtest-q1 SHEAR_SENTINEL=127.0.0.1:30603 SHEAR_REGTEST_GENESIS=YYYY-MM-DDTHH:MM:SSZ SHEAR_VERIFY_DIR=verify SHEAR_STRATUM=0 node pool/src/main.js
 ```
 
 `SHEAR_REGTEST_GENESIS` is the genesis time of that chain, written `YYYY-MM-DDTHH:MM:SSZ`, exactly as the node's `--regtest-genesis`. The pool then opens a node of that chain in memory, as it does for the public books: it checks every block, share and proof with the proof verifier and ShearHash, reads the wall clock, follows the Sentinel node's tip, and gives work only while it is level with that node. Without `SHEAR_SENTINEL`, or with a time that is not written that way, the process exits 2 and prints `book_unready`. The setting is for `shear-regtest-q1` only: any other book given it exits 2 and prints `book_unready`.
+
+The proof verifier is the program `shear-qr-binius-spend`, found by the Sentinel node's own rule (`sentinel/src/verifier_place.js`). With no `SHEAR_QR_VERIFIER`, as in the lines here, the pool takes the one beside the Sentinel program (`sentinel/bin`, where a pack puts it), and else the one this source tree builds (`crypto/native/qr/binius-spend/target/release`). `SHEAR_QR_VERIFIER=<path>` names another program: that program is used, never another in its place, and when no file is at that path the process exits 1 and prints `verifier_missing`. A path that is not absolute is read from the folder the pool is started in.
 
 ## Run mainnet
 
 From the repository root, with the pool's Sentinel node (a mainnet node's peer port is 30303):
 
 ```
-SHEAR_SENTINEL=127.0.0.1:30303 SHEAR_QR_VERIFIER=shear-qr-binius-spend SHEAR_VERIFY_DIR=verify SHEAR_STRATUM=0 node pool/src/main.js
+SHEAR_SENTINEL=127.0.0.1:30303 SHEAR_VERIFY_DIR=verify SHEAR_STRATUM=0 node pool/src/main.js
 ```
 
 The listening line names `shear-mainnet-q1`. A worker name logs in the same way as on the developer book.
@@ -59,7 +61,7 @@ Start that Sentinel node with `--own-peer 127.0.0.1`. The pool dials its node an
 From the repository root, with the genesis time, the pay-code file and the pool's Sentinel node (a testnet node's peer port is 2690):
 
 ```
-SHEAR_NETWORK=shear-testnet-q1 SHEAR_GENESIS=YYYY-MM-DDTHH:MM:SSZ SHEAR_GENESIS_PAY_FILE=pay.txt SHEAR_SENTINEL=127.0.0.1:2690 SHEAR_QR_VERIFIER=shear-qr-binius-spend SHEAR_VERIFY_DIR=verify SHEAR_STRATUM=0 node pool/src/main.js
+SHEAR_NETWORK=shear-testnet-q1 SHEAR_GENESIS=YYYY-MM-DDTHH:MM:SSZ SHEAR_GENESIS_PAY_FILE=pay.txt SHEAR_SENTINEL=127.0.0.1:2690 SHEAR_VERIFY_DIR=verify SHEAR_STRATUM=0 node pool/src/main.js
 ```
 
 The pay file is one line and the process does not print it. The listening line names `shear-testnet-q1`. A worker name logs in the same way as on the developer book. The job is for that genesis.

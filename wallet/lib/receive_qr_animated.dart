@@ -3,6 +3,7 @@
 // with a quiet zone of 4 modules whatever the theme, so each part reads off a laptop or phone
 // screen. Pause holds the part shown. The Copy pay code button beside it is unchanged.
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -16,7 +17,8 @@ class ReceiveQrAnimated extends StatefulWidget {
   /// The whole pay code.
   final String code;
 
-  /// The side of the white square, quiet zone included, in logical pixels.
+  /// The side of the white square, quiet zone included, in logical pixels. Where the width given
+  /// is less (a 360 phone's panel gives 296), the side is that width: the square stays square.
   final double size;
   final Duration period;
 
@@ -72,27 +74,34 @@ class ReceiveQrAnimatedState extends State<ReceiveQrAnimated> {
   Widget build(BuildContext context) {
     final frame = _frames[_at];
     final qr = receiveQrFrameQr(frame);
-    final quiet = widget.size / (qr.moduleCount + 8) * 4;
     final many = _frames.length > 1;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          key: const Key('receive-qr-square'),
-          width: widget.size,
-          height: widget.size,
-          color: Colors.white,
-          padding: EdgeInsets.all(quiet),
-          child: QrImageView.withQr(
-            key: Key('receive-qr-part-${_at + 1}'),
-            qr: qr,
-            padding: EdgeInsets.zero,
-            backgroundColor: Colors.white,
-            gapless: true,
-            eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
-            dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
-            semanticsLabel: many ? 'Pay code QR, part ${_at + 1} of ${_frames.length}' : 'Pay code QR',
-          ),
+        // The side is the width given when that is less than [ReceiveQrAnimated.size], and the quiet
+        // zone is 4 modules of that side, so the code sits square in the middle of a white square.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final side = constraints.maxWidth.isFinite ? min(widget.size, constraints.maxWidth) : widget.size;
+            final quiet = side / (qr.moduleCount + 8) * 4;
+            return Container(
+              key: const Key('receive-qr-square'),
+              width: side,
+              height: side,
+              color: Colors.white,
+              padding: EdgeInsets.all(quiet),
+              child: QrImageView.withQr(
+                key: Key('receive-qr-part-${_at + 1}'),
+                qr: qr,
+                padding: EdgeInsets.zero,
+                backgroundColor: Colors.white,
+                gapless: true,
+                eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
+                dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
+                semanticsLabel: many ? 'Pay code QR, part ${_at + 1} of ${_frames.length}' : 'Pay code QR',
+              ),
+            );
+          },
         ),
         if (many) ...[
           const SizedBox(height: 6),

@@ -35,8 +35,8 @@ String? receiveQrFailCopy(String raw) {
   return 'Not a Shear receive QR.';
 }
 
-/// PNG of a receive QR. Windows Scan QR decodes this via [decodeReceiveQrImage]
-/// (no mobile_scanner on Windows). [qr] draws that QR code instead of one made from [payload]
+/// PNG of a receive QR; [decodeQrImageText] reads it back (Scan's picked-picture path, no
+/// mobile_scanner on Windows). [qr] draws that QR code instead of one made from [payload]
 /// (a part of an animated receive QR, lib/receive_qr_frames.dart).
 Uint8List encodeReceiveQrPng(String payload, {int module = 4, QrCode? qr}) {
   final data = payload.trim();
@@ -65,8 +65,30 @@ Uint8List encodeReceiveQrPng(String payload, {int module = 4, QrCode? qr}) {
   return Uint8List.fromList(img.encodePng(image));
 }
 
-/// Decode a camera photo / picked PNG/JPEG of a Continuum receive QR.
-/// This is the Windows/Linux path — mobile_scanner has no Windows plugin.
+/// The largest picture file Scan reads, and the most pixels it decodes (every frame of an animated
+/// picture counted). A phone photo (12 MP, a few MB) is well inside both. A picture past either is
+/// refused before it is decoded, so a huge or crafted file cannot take the wallet's memory.
+const int kQrPictureMaxBytes = 32 * 1024 * 1024;
+const int kQrPictureMaxPixels = 50 * 1000 * 1000;
+
+/// Whether [bytes] is a picture too large to read: more than [kQrPictureMaxBytes], or a header that
+/// says more than [kQrPictureMaxPixels]. Reads the header only (no pixel is decoded), so a small
+/// file whose header claims a huge picture is refused as well.
+bool qrPictureTooLarge(Uint8List bytes) {
+  if (bytes.length > kQrPictureMaxBytes) return true;
+  try {
+    final info = img.findDecoderForData(bytes)?.startDecode(bytes);
+    if (info == null) return false;
+    final frames = info.numFrames < 1 ? 1 : info.numFrames;
+    return info.width * info.height * frames > kQrPictureMaxPixels;
+  } catch (_) {
+    // No header that reads: the decode below gives null for it.
+    return false;
+  }
+}
+
+/// The pay code in a picture of a plain receive QR, or null. Scan itself reads a picked picture with
+/// [decodeQrImageText] in another isolate (lib/receive_qr_scan.dart).
 String? decodeReceiveQrImage(Uint8List bytes) {
   final text = decodeQrImageText(bytes);
   return text == null ? null : parseReceiveQr(text);
@@ -75,7 +97,7 @@ String? decodeReceiveQrImage(Uint8List bytes) {
 /// The text of the QR code in a picture, whatever it holds, or null (the picked-image path of
 /// Scan; a part of an animated receive QR is read by lib/receive_qr_frames.dart).
 String? decodeQrImageText(Uint8List bytes) {
-  if (bytes.isEmpty) return null;
+  if (bytes.isEmpty || qrPictureTooLarge(bytes)) return null;
   try {
     final decoded = img.decodeImage(bytes);
     if (decoded == null || decoded.width < 8 || decoded.height < 8) return null;

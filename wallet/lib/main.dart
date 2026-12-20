@@ -76,7 +76,6 @@ import 'shear_qr.dart';
 import 'receive_qr_animated.dart';
 import 'receive_qr_scan.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'shear_social.dart';
 import 'shear_levy.dart';
@@ -345,8 +344,8 @@ class ShearWalletApp extends StatefulWidget {
   /// Test hook. Production opens the device camera to scan a Continuum receive QR.
   final Future<String?> Function()? scanQr;
 
-  /// Test hook for Scan QR image pick. Production uses FilePicker then
-  /// [decodeReceiveQrImage] (Windows has no mobile_scanner plugin).
+  /// Test hook for Scan QR image pick. Production uses FilePicker, and ReceiveQrScanPage reads
+  /// the picture off the UI isolate (Windows has no mobile_scanner plugin).
   final Future<Uint8List?> Function()? pickQrImage;
 
   /// Tests: session already sealed and identity in memory.
@@ -8173,135 +8172,10 @@ class _ReserveVoteSealDialogState extends State<_ReserveVoteSealDialog> {
 }
 
 /// Live camera on Android/iOS/macOS. Windows/Linux have no mobile_scanner
-/// plugin — Scan QR picks an image and [decodeReceiveQrImage] reads it.
+/// plugin: Scan QR (ReceiveQrScanPage, lib/receive_qr_scan.dart) reads a picked picture instead.
 bool scanQrUsesLiveCamera() {
   if (kIsWeb) return true;
   return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
-}
-
-class ScanReceiveQrPage extends StatefulWidget {
-  const ScanReceiveQrPage({super.key, this.pickImage});
-
-  /// Production: FilePicker. Tests inject PNG bytes of a receive QR.
-  final Future<Uint8List?> Function()? pickImage;
-
-  @override
-  State<ScanReceiveQrPage> createState() => ScanReceiveQrPageState();
-}
-
-class ScanReceiveQrPageState extends State<ScanReceiveQrPage> {
-  var _done = false;
-  MobileScannerController? _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    if (scanQrUsesLiveCamera()) {
-      _controller = MobileScannerController();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  Future<Uint8List?> _readPickedImage() async {
-    if (widget.pickImage != null) return widget.pickImage!();
-    final r = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      withData: true,
-    );
-    if (r == null || r.files.isEmpty) return null;
-    final f = r.files.single;
-    if (f.bytes != null && f.bytes!.isNotEmpty) return f.bytes;
-    final path = f.path;
-    if (path == null || path.isEmpty) return null;
-    return File(path).readAsBytes();
-  }
-
-  Future<void> _pickQrImage() async {
-    if (_done) return;
-    final bytes = await _readPickedImage();
-    if (bytes == null || bytes.isEmpty) return;
-    final got = decodeReceiveQrImage(bytes);
-    if (got != null) {
-      if (!mounted) return;
-      _done = true;
-      Navigator.pop(context, got);
-      return;
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: SheText('Not a Shear receive QR.')));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final live = scanQrUsesLiveCamera() && _controller != null;
-    return Scaffold(
-      key: const Key('scan-qr-page'),
-      appBar: AppBar(
-        title: const SheText('Scan receive QR'),
-        actions: [
-          IconButton(
-            key: const Key('scan-qr-pick'),
-            tooltip: 'Choose QR image',
-            onPressed: _pickQrImage,
-            icon: const Icon(Icons.photo_library_outlined),
-          ),
-        ],
-      ),
-      body: live
-          ? MobileScanner(
-              controller: _controller,
-              errorBuilder: (context, error) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: SheText(
-                    'Allow camera so Shear can scan a receive QR. ${error.errorCode}',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-              onDetect: (barcodes) {
-                if (_done) return;
-                for (final b in barcodes.barcodes) {
-                  final raw = b.rawValue;
-                  if (raw == null || raw.isEmpty) continue;
-                  final got = parseReceiveQr(raw);
-                  if (got == null) continue;
-                  _done = true;
-                  Navigator.pop(context, got);
-                  return;
-                }
-              },
-            )
-          : Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SheText(
-                      'No live camera on this desktop. Choose a photo of a Continuum receive QR.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      key: const Key('scan-qr-pick-button'),
-                      onPressed: _pickQrImage,
-                      child: const SheText('Choose QR image'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-    );
-  }
 }
 
 /// One π leaf, to the protocol unit (11 decimals), as the Deposit shows it.

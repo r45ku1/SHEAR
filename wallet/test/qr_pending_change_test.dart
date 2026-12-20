@@ -39,6 +39,7 @@ import 'package:shear_wallet/qr/qr_send_panel.dart' show kQrSendLevy;
 import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
 import 'package:shear_wallet/qr/qr_wallet_controller.dart';
+import 'package:shear_wallet/qr/qr_wallet_ffi.dart' show qrWalletOpenLibrary;
 import 'package:shear_wallet/qr/qr_wallet_ledger.dart';
 import 'package:shear_wallet/qr/qr_wallet_sync.dart';
 import 'package:shear_wallet/qr/qr_wire.dart';
@@ -47,6 +48,8 @@ import 'package:shear_wallet/shear_identity.dart';
 import 'package:shear_wallet/shear_ledger.dart';
 import 'package:shear_wallet/shear_session.dart';
 import 'package:shear_wallet/shear_theme.dart';
+
+import 'support/sealed_book.dart' show SealedBook, sealedNoteOn;
 
 /// STEP 4 switch: the test through the real Continuum screen (lib/main.dart) runs once the
 /// main.dart insertion (QrPendingChangeLine under the new-chain figures) is applied. Set this to
@@ -250,7 +253,15 @@ Future<Uint8List> _prove(Map<String, Object?> inputs) async => Uint8List(0);
 final BigInt _big = BigInt.from(144000) * _she;
 
 void main() {
-  final skip = Platform.environment['SHEAR_QR_WALLET_LIB'] == null ? 'needs the wallet native library (SHEAR_QR_WALLET_LIB)' : null;
+  // No silent skip (CA P3-4): the core of these cases runs in the wallet's native library. The run
+  // opens it the way the app and the vector tests (qr_note_seal_vector_test.dart,
+  // qr_link_vector_test.dart) open it, qrWalletOpenLibrary; without SHEAR_QR_WALLET_LIB the file
+  // fails here, by name.
+  setUpAll(() {
+    expect(Platform.environment['SHEAR_QR_WALLET_LIB'], isNotNull,
+        reason: 'SHEAR_QR_WALLET_LIB is not set: point it at the wallet native library (libshear_qr_wallet, crypto/native/qr/wallet). These cases do not skip without it.');
+    qrWalletOpenLibrary();
+  });
   final big517 = qrLockUnits[1];
 
   // The Owner's wallet: the 144,000 SHE note and smaller coins that cannot pay 25.85 SHE alone.
@@ -344,7 +355,7 @@ void main() {
     expect(() => w.c.handedTxs.add(t), throwsUnsupportedError);
     expect(qrPendingChangeLineOf(w.c.handedTxs), 'Pending change: ${sheText(change)} SHE · waiting for block');
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(b) a send: the change of the note it spends is pending change, Spendable and the other figures as before', () async {
     final w = owner(seed: 0x52);
@@ -365,7 +376,7 @@ void main() {
     expect(qrHexOf(t.digest), qrHexOf(qrItemDigest(w.node.handed.single, _book)));
     expect(qrHexOf(t.digest), qrHexOf(made.digest));
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(c) the block with the lock is read: the pending change goes and Pending rises by exactly the change in the same round, never both and never neither', () async {
     final w = owner(seed: 0x53);
@@ -413,7 +424,7 @@ void main() {
     await w.c.round();
     expect(w.c.spendable, change + BigInt.from(25) * _she);
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(c2) the block with the send is read: the same in the same round', () async {
     final w = owner(seed: 0x54);
@@ -436,7 +447,7 @@ void main() {
     expect(w.c.pending, pending0 + made.change);
     expect(w.c.pendingChange, BigInt.zero);
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(d) the line shows from the hold; a refusal, a failed proof or a hand-in with no answer takes it away in the same step that frees the note: never Spendable back with the line on, never the line gone with Spendable down', () async {
     final w = owner(seed: 0x55);
@@ -488,7 +499,7 @@ void main() {
     w.c.removeListener(look);
     expect(bad, isEmpty);
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(d2) one transaction being sent and one waiting for its block: one line with their total, on their way', () async {
     final w = owner(seed: 0x5b);
@@ -517,7 +528,7 @@ void main() {
     expect([for (final t in w.c.handedTxs) t.state], [QrHandedState.waiting, QrHandedState.waiting]);
     expect(qrPendingChangeLineOf(w.c.handedTxs), 'Pending change: ${sheText(send.change + change)} SHE · 2 transactions waiting for block');
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(e) a transaction that never lands: the line goes when the hold of its note ends (41 blocks), and Spendable has the note again', () async {
     final w = owner(seed: 0x56);
@@ -536,7 +547,7 @@ void main() {
     expect(w.c.waitingLost, 0, reason: 'a hold that ends is no fault');
     expect(w.c.spendable, all, reason: 'the note is free again');
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(f) two waiting transactions: one line with their total and how many', () async {
     final w = owner(seed: 0x57);
@@ -556,7 +567,7 @@ void main() {
     expect(w.c.pendingChange, lock.change);
     expect(qrPendingChangeLineOf(w.c.handedTxs), 'Pending change: ${sheText(lock.change)} SHE · waiting for block');
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(g) the wallet opened again, or restored from its seed, before the block: no line, the same figures; the block then shows the change as Pending', () async {
     final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x58);
@@ -597,7 +608,7 @@ void main() {
     for (final x in [c, reopened, restored]) {
       x.dispose();
     }
-  }, skip: skip);
+  });
 
   test('(i) every figure is the same whatever the records: being sent, waiting, or none; each is the ledger\'s own', () async {
     final w = owner(seed: 0x59);
@@ -627,7 +638,7 @@ void main() {
       expect(_figures(w.c)[k], none[k], reason: '$k is as with no record');
     }
     w.c.dispose();
-  }, skip: skip);
+  });
 
   test('(j) the note is seen spent by another transaction and the change never comes: the line goes, and the wallet counts it', () async {
     final w = owner(seed: 0x5a);
@@ -653,7 +664,7 @@ void main() {
     expect(w.c.waitingLost, 1);
     expect(w.c.pending, elsewhere.change, reason: 'what the chain holds');
     w.c.dispose();
-  }, skip: skip);
+  });
 
   group('Reserve actions (crypto/vectors/qr_wallet_lock.json)', () {
     final v = jsonDecode(File('../crypto/vectors/qr_wallet_lock.json').readAsStringSync()) as Map<String, dynamic>;
@@ -699,7 +710,7 @@ void main() {
       expect(c.pendingChangeCount, 1);
       expect(qrPendingChangeLineOf(c.handedTxs), 'Pending change: ${sheText(coin.value - fee)} SHE · waiting for block');
       c.dispose();
-    }, skip: skip);
+    });
   });
 
   group('(h) the line alone (lib/qr/qr_pending_change.dart)', () {
@@ -823,7 +834,33 @@ void main() {
     expect(find.byKey(kQrPendingChangeKey), findsNothing);
     expect(tester.widget<Text>(find.byKey(const Key('qr-pending'))).data, 'Pending  ${sheText(change)} SHE');
     await tester.pumpWidget(const SizedBox.shrink());
-  }, skip: skip != null || !screenOn);
+  }, skip: !screenOn);
+
+  // FUX P3-5 (mutant M2): the old chain's pending change row has the key of this line
+  // (kQrPendingChangeKey). On the new chain it is never drawn. The old ShearLedger given to the app
+  // is funded and holds the change of its own send (a sealed note with no height: what the old row
+  // counts), and it would draw that row; while nothing is handed in on the new chain, nothing with
+  // the key is on the screen. Without the guard (`!v13 &&` in main.dart) the old row is drawn here.
+  testWidgets('Continuum on the new chain: the old chain\'s pending change row is never drawn, even from an old ledger that holds its own change', (tester) async {
+    final session = await _session(tester);
+    final ident = session.identity!;
+    final net = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero);
+    final keys = QrWalletKeys.fromSeed(ident.seedBytes);
+    final chain = _chainWith(keys, [_big], genesis: net.genesis, book: net.book, reserve: net.reserve, levy: kQrSendLevy);
+    final node = _Node(chain);
+    final old = SealedBook.fund([5 * 100000000000], identity: ident);
+    old.ledger.rememberNote(sealedNoteOn(old.from, old.seed, 3 * 100000000000));
+    bool oldRowWouldShow() =>
+        old.ledger.spendableFigureReady(ident.address, paymentCode: ident.paymentCode) &&
+        old.ledger.unminedChangeNanos(ident.address, paymentCode: ident.paymentCode) > BigInt.zero;
+    expect(oldRowWouldShow(), isTrue, reason: 'control: the old ledger is read and holds a change it would show');
+    await _pumpApp(tester, session, net, () => node, ledger: old.ledger);
+    await _atTip(tester, 25);
+    expect(oldRowWouldShow(), isTrue, reason: 'control: still so at the tip of the new chain');
+    expect(node.handed, isEmpty, reason: 'control: nothing is handed in on the new chain');
+    expect(find.byKey(kQrPendingChangeKey), findsNothing, reason: 'no old-chain figure on the new chain, and never two widgets with one key');
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !screenOn);
 }
 
 /// A node serving a vector chain, as qr_vortex_panel_test.dart's.
@@ -872,13 +909,13 @@ Future<ShearSession> _session(WidgetTester tester) async {
   return session;
 }
 
-Future<void> _pumpApp(WidgetTester tester, ShearSession session, QrNetwork net, QrWalletSource Function() node) async {
+Future<void> _pumpApp(WidgetTester tester, ShearSession session, QrNetwork net, QrWalletSource Function() node, {ShearLedger? ledger}) async {
   await tester.binding.setSurfaceSize(const Size(1200, 2800));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final now = net.genesis.timeMs + BigInt.from(86400000);
   await tester.pumpWidget(ShearWalletApp(
     session: session,
-    ledger: ShearLedger()..bindIdentity(session.identity!),
+    ledger: ledger ?? (ShearLedger()..bindIdentity(session.identity!)),
     startUnlocked: true,
     skipPoolSync: true,
     hostAndroid: true,
