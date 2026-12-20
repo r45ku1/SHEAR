@@ -92,8 +92,8 @@ void main() {
   test('mainnet shows no testnet wording', () {
     final label = qrCornerLabel('shear-mainnet-q1');
     expect(label, kQrMainnetLabel);
+    expect(label, 'SHE IS PRIVATE', reason: 'the banner of mainnet is these words exactly');
     expect(label.toLowerCase(), isNot(contains('testnet')));
-    expect(label, contains("Shear's Quantum-Immune Ledger Locks"));
     expect(qrCornerLabel('shear-testnet-q1'), kQrTestnetLabel);
     expect(qrCornerLabel('shear-regtest-q1'), kQrRegtestLabel);
     expect(qrCornerLabel(null), kQrRegtestLabel);

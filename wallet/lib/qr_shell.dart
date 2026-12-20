@@ -41,8 +41,8 @@ const List<String> kQrTabs = ['Spendable', 'Receive', 'Mining', 'Codes', 'Closur
 const String kQrTestnetLabel = "Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)";
 const String kQrRegtestLabel = 'Developer chain (regtest)';
 
-/// The corner label of mainnet: the chain's name in full, and no testnet wording.
-const String kQrMainnetLabel = "Shear mainnet (Shear's Quantum-Immune Ledger Locks)";
+/// The banner of mainnet, on every platform: these words exactly, and no testnet wording.
+const String kQrMainnetLabel = 'SHE IS PRIVATE';
 
 /// The corner label of the chain called `name`; a developer chain's when none is open.
 String qrCornerLabel(String? name) {
