@@ -50,22 +50,55 @@
   <link rel="icon" href="brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="css/site.css" />
-  <link rel="stylesheet" href="shared/shear-chrome.css" />
+  <link rel="stylesheet" href="shared/shear-chrome.css?v=11.2.0" />
   <link rel="stylesheet" href="css/saas-dark.css" />
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="MAIN" data-brand-base="brand/"></div>
-  <script src="shared/shear-chrome.js"></script>
+  <div id="shear-chrome-root" data-active="MAIN" data-brand-base="https://shear.digital/brand/" data-network-pill="1"><header class="top-banner" id="shear-topbar">
+  <div class="banner-brand">
+    <a href="https://shear.digital/" aria-label="Shear home">
+      <img id="shear-wordmark" class="banner-wordmark theme-img-light" alt="Shear"
+        src="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-light="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-dark="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+      <img class="banner-wordmark theme-img-dark" alt=""
+        src="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+    </a>
+  </div>
+  <nav class="nav" id="shear-nav" aria-label="Product">
+      <a class="nav-btn is-on active" href="https://shear.digital/">MAIN</a>
+      <a class="nav-btn" href="https://pool.shear.digital/">POOL</a>
+      <a class="nav-btn" href="https://explorer.shear.digital/">EXPLORER</a>
+      <a class="nav-btn" href="https://mempool.shear.digital/">MEMPOOL</a>
+      <a class="nav-btn" href="https://blunote.shear.digital/">BLU</a>
+      <a class="nav-btn" href="https://shear.digital/miner/">MINER</a>
+      <a class="nav-btn" href="https://shear.digital/node/">NODE</a>
+      <a class="nav-btn" href="https://shear.digital/wallet/">WALLET</a>
+      <a class="nav-btn" href="https://vortices.shear.digital/">VORTICES</a>
+      <a class="nav-btn" href="https://team.shear.digital/">TEAM</a>
+      <a class="nav-btn" href="https://donate.shear.digital/">DONATE</a>
+      <a class="nav-btn" href="https://shear.digital/docs/">DOCS</a>
+  </nav>
+  <div class="banner-tools">
+      <span class="shear-network-badge">Mainnet</span>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark" title="Dark">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>
+      </button>
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="shear-nav" aria-label="Open menu" title="Menu"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+  </div>
+</header></div>
+  <script src="shared/shear-chrome.js?v=11.2.0"></script>
 
 <div class="banner" role="status">
-    <strong>Mainnet.</strong> <code>shear-mainnet-q1</code> is the network every Shear program joins by default
+    <strong>Mainnet is live.</strong> Network <code>shear-mainnet-q1</code>
   </div>
 
   <main>
     <div class="wrap page-hero">
       <p class="section-label">Network</p>
       <h1>Issuance &amp; Continuity</h1>
-      <p class="lede">Pot schedule, hash bonus, and settlement pulse for <strong data-shear-network>shear-mainnet-q1</strong>. The node stores the seals. Continuum 11.2.0 shows Spendable only after 9 confirmations. Pages and builds are at https://shear.digital/docs/#/surfaces.</p>
+      <p class="lede">Pot schedule, hash bonus, and settlement pulse for <strong data-shear-network>shear-mainnet-q1</strong>. The node stores the seals. Notes pass ADMITv3 under Shear's Quantum-Immune Ledger Locks. The wallet shows Spendable only after 9 confirmations. Pages and builds are at https://shear.digital/docs/#/surfaces.</p>
     </div>
 
     <section class="wrap section">
@@ -79,13 +112,30 @@
         <div class="panel">
           <div class="card-kicker">Work</div>
           <h3>Hash bonus</h3>
-          <p>Extra issuance of 1 rho for valid work that lands, paid to the hasher dest. 1 SHE = 10^11 rho. Continuum treats an opened coin as settled at <strong>9 confirmations</strong>. Until then it stays pending. A pool dashboard figure does not replace that coin.</p>
+          <p>Extra issuance of a fixed amount per unit of share work (1 rho at launch), paid once, in the block that first commits the share, and collected with private claims. 1 SHE = 10^11 rho. Continuum treats an opened coin as settled at <strong>9 confirmations</strong>. Until then it stays pending. A pool dashboard figure does not replace that coin.</p>
         </div>
         <div class="panel">
           <div class="card-kicker">Proof</div>
           <h3>ShearHash-v3</h3>
           <p>CPU-oriented PoW on this tip. Miner: ShearK-Miner 11.2.0. Explorer: <a href="https://explorer.shear.digital" rel="noopener">explorer.shear.digital</a>.</p>
         </div>
+      </div>
+    </section>
+
+    <section class="wrap section" id="shear-at-a-glance">
+      <p class="section-label">At a glance</p>
+      <div class="section-head">
+        <h2>Shear in six lines</h2>
+      </div>
+      <div class="bento">
+        <article class="card span-6">
+          <p><strong>150-day epochs:</strong> Every 150 days (144,000 blocks, about 5 months), the Reserve starts a fresh cycle where holders can lock coins for a stake claim and a locked return across 16 periods, and vote on the hash bonus for the next cycle.</p>
+          <p><strong>12 billion horizons in each Generation:</strong> Each layer of Shear's note tree ("Generation") can hold around 12 billion private notes before the chain smoothly opens the next layer, so the ledger never fills up, never needs a reset, and older coins stay spendable forever.</p>
+          <p><strong>1 coin per block at the start:</strong> The block pot is 1.00 SHE in epoch 0 and falls by 0.01 SHE each epoch to a 0.20 SHE floor.</p>
+          <p><strong>1 block every 90 seconds average:</strong> Mining difficulty adjusts automatically to keep blocks arriving about every 90 seconds (960 blocks a day), giving steady confirmations and a predictable block-height clock.</p>
+          <p><strong>Tail emissions:</strong> The block pot never drops below its 0.20 SHE floor, so miners always have a steady reason to keep securing the network long-term even if transaction fees are low.</p>
+          <p><strong>SHE is private:</strong> Payments hide sender, receiver, and amount by default rather than leaving privacy as an optional extra.</p>
+        </article>
       </div>
     </section>
 
@@ -138,13 +188,44 @@
     <div class="wrap footer-inner">
       <div data-shear-foot data-wallet-fallback="11.2.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
       <nav>
-        <a href="index.html">Home</a>
-        <a href="governance.html">Governance</a>
-        <a href="https://explorer.shear.digital" rel="noopener">Explorer</a>
+        <a href="https://shear.digital/">Home</a>
+        <a href="https://shear.digital/network.html">Network</a>
+        <a href="https://shear.digital/docs/index.html">Docs</a>
+        <a href="https://shear.digital/privacy.html">Privacy</a>
+        <a href="https://shear.digital/legal.html">Legal &amp; licences</a>
       </nav>
     </div>
   </footer>
   <script src="js/site.js"></script>
   <script src="shared/site-identity.js"></script>
+<script>
+(function () {
+  function dash(id) {
+    var el = document.getElementById(id);
+    if (el && !el.getAttribute('data-live')) el.textContent = '—';
+  }
+  dash('nc-integral');
+  dash('nc-nodes');
+  fetch('/api/stats', { cache: 'no-store' }).then(function (r) {
+    if (!r.ok) throw new Error('stats');
+    return r.json();
+  }).then(function (s) {
+    var nodes = document.getElementById('nc-nodes');
+    if (nodes && s && Object.prototype.hasOwnProperty.call(s, 'nodesOnline') && Number.isFinite(Number(s.nodesOnline))) {
+      nodes.textContent = String(s.nodesOnline);
+      nodes.setAttribute('data-live', '1');
+    }
+    var integral = document.getElementById('nc-integral');
+    var raw = null;
+    if (s && Object.prototype.hasOwnProperty.call(s, 'circulating')) raw = Number(s.circulating);
+    else if (s && Object.prototype.hasOwnProperty.call(s, 'circulatingNanos')) raw = Number(s.circulatingNanos) / 100000000000;
+    if (integral && raw !== null && Number.isFinite(raw)) {
+      integral.textContent = String(raw);
+      integral.setAttribute('data-live', '1');
+    }
+  }).catch(function () {});
+})();
+</script>
+
 </body>
 </html>

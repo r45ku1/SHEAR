@@ -20,6 +20,7 @@
         { id: 'WALLET', label: 'WALLET', href: '/wallet/' },
         { id: 'VORTICES', label: 'VORTICES', href: '/vortices/' },
         { id: 'TEAM', label: 'TEAM', href: 'https://team.shear.digital/' },
+        { id: 'DONATE', label: 'DONATE', href: 'https://donate.shear.digital/' },
         { id: 'DOCS', label: 'DOCS', href: '/docs/' }
       ];
     }
@@ -34,6 +35,7 @@
       { id: 'WALLET', label: 'WALLET', href: 'https://shear.digital/wallet/' },
       { id: 'VORTICES', label: 'VORTICES', href: 'https://vortices.shear.digital/' },
       { id: 'TEAM', label: 'TEAM', href: 'https://team.shear.digital/' },
+      { id: 'DONATE', label: 'DONATE', href: 'https://donate.shear.digital/' },
       { id: 'DOCS', label: 'DOCS', href: 'https://shear.digital/docs/' }
     ];
   })();
@@ -56,6 +58,7 @@
     var darkWm = brandBase + '05d-wordmark-nevia-dark-transparent.png';
     var lightWm = brandBase + '05c-wordmark-nevia-light-transparent.png';
     var mainHref = LINKS[0].href;
+    var showBadge = opts.networkPill === true;
 
     var navHtml = LINKS.map(function (link) {
       var on = link.id === active;
@@ -73,6 +76,11 @@
         '</a>'
       );
     }).join('\n      ');
+
+    /* The network badge: the book this chrome serves, beside the theme toggle. */
+    var badgeHtml = showBadge
+      ? '<span class="shear-network-badge">Mainnet</span>\n      '
+      : '';
 
     return (
       '<header class="top-banner" id="shear-topbar">' +
@@ -102,6 +110,7 @@
       '\n  </nav>' +
       '\n  <div class="banner-tools">' +
       '\n      ' +
+      badgeHtml +
       '<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark" title="Dark">' +
       '\n        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/></svg>' +
       '\n        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>' +
@@ -272,6 +281,10 @@
     if (!opts.brandBase && target.getAttribute) {
       opts.brandBase = target.getAttribute('data-brand-base') || 'brand/';
     }
+    if (opts.networkPill == null && target.getAttribute) {
+      var badge = target.getAttribute('data-network-pill');
+      if (badge === '1' || badge === 'true') opts.networkPill = true;
+    }
     var html = buildMarkup(opts);
     var wrap = document.createElement('div');
     wrap.innerHTML = html.trim();
@@ -296,10 +309,12 @@
   function autoMount() {
     var root = document.getElementById('shear-chrome-root');
     if (!root) return;
-    if (root.querySelector('.top-banner')) return;
+    /* A page with the nav written in its HTML: wire it, do not render it again. */
+    if (root.querySelector('.top-banner')) { wireChrome(); return; }
     mount({
       active: root.getAttribute('data-active') || '',
-      brandBase: root.getAttribute('data-brand-base') || 'brand/'
+      brandBase: root.getAttribute('data-brand-base') || 'brand/',
+      networkPill: root.getAttribute('data-network-pill') === '1'
     });
   }
 

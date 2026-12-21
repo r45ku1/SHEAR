@@ -1,5 +1,5 @@
 /* Shear site identity ? foot line + live network magic binder
-   Sources: Date (year), the latest release of russell/SHEAR on Forgejo (wallet), pool /api/stats magic (network).
+   Sources: Date (year), the latest release of russell/SHEAR on Forgejo (wallet), pool /api/stats book or magic (network).
    Paints [data-shear-foot] and every [data-shear-network] / [data-shear-network-slug].
    Falls back to shared/pins.json then data-* attrs on [data-shear-foot].
    Future network cuts (v6+): update pool /api/stats only ? pages pick up magic without HTML edits. */
@@ -165,7 +165,7 @@
   function loadNetwork() {
     return fetchJson(statsUrl())
       .then(function (s) {
-        return String(s.magic || s.network || '').trim();
+        return String(s.book || s.magic || s.network || '').trim();
       })
       .catch(function () {
         return '';

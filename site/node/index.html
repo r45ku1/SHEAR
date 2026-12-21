@@ -45,8 +45,8 @@
       }
     })();
   </script>
-  <title>Shear Node — shear-mainnet-q1</title>
-  <meta name="description" content="Build and run a Shear validating node for shear-mainnet-q1. Multi-OS deps including Fedora/RHEL, Debian, Arch, openSUSE, macOS, Windows/WSL." />
+  <title>Sentinel node — Shear</title>
+  <meta name="description" content="Windows and Linux Sentinel node, Shear Sentinel 11.2.0. Zero config. The node verifies proofs and does not hold wallet keys. To build it yourself: multi-OS deps including Fedora/RHEL, Debian, Arch, openSUSE, macOS, Windows/WSL." />
   <link rel="icon" href="../brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="../brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="../css/site.css" />
@@ -90,21 +90,64 @@
 </style>
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="NODE" data-brand-base="../brand/"></div>
+  <div id="shear-chrome-root" data-active="NODE" data-brand-base="../brand/" data-network-pill="1"></div>
   <script src="../shared/shear-chrome.js"></script>
 
   <div class="banner" role="status">
-    <strong>Shear Sentinel 11.2.0.</strong> On the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>
+    <strong>Mainnet is live.</strong> Network <code>shear-mainnet-q1</code>
     <span class="sep">·</span>
-    network shear-mainnet-q1 · sequential IBD
+    Shear Sentinel 11.2.0 on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>
   </div>
 
   <main>
     <div class="wrap page-hero">
-      <p class="section-label">Validating node</p>
-      <h1>Run a Shear node</h1>
+      <p class="section-label">Node</p>
+      <h1>Run a Sentinel node</h1>
+      <p class="lede">Windows and Linux. Download the package, start it, and it syncs Shear mainnet with no setup file. A Sentinel node verifies proofs. It does not hold wallet keys. Notes on this chain pass ADMITv3 under Shear's Quantum-Immune Ledger Locks.</p>
       <p class="lede">The node is the book. It syncs height 1, 2, 3, … to the tip and answers Continuum with the notes sealed to one dest. Download the Shear Sentinel 11.2.0 pack, or clone <code>russell/SHEAR</code> and build RandomX + <code>crypto/native</code>. Optional <code>--solo</code> mining with your wallet's mining tag. Get Continuum from the <a href="/wallet/">wallet page</a>.</p>
     </div>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Download</h2>
+        <p>On the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>), download the Shear Sentinel 11.2.0 package for <strong>Windows</strong> or <strong>Linux</strong>. There is no phone build of the node.</p>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Windows</h2>
+        <ol class="steps">
+          <li>Unzip <code>shear-sentinel-11.2.0-win-x64.zip</code>.</li>
+          <li>Double-click <code>shear-sentinel.cmd</code>. You can also start it from PowerShell or Terminal. It needs zero config.</li>
+          <li>Leave the window open. The node connects to the live mainnet peers on port <strong>30303</strong> and syncs the chain.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Linux</h2>
+        <ol class="steps">
+          <li>Download <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code> and extract it.</li>
+          <li><code>cd</code> into the folder.</li>
+          <li>Run <code>./shear-sentinel</code>. It needs zero config.</li>
+          <li>Leave the window open. The node connects to the live mainnet peers on port <strong>30303</strong> and syncs the chain.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Point your wallet at this node</h2>
+        <p>Continuum on this machine reads the node's wallet service at <code>127.0.0.1:44044</code>, the local wallet listen port. The live mainnet peer port is <strong>30303</strong>. A wallet on another device reads a public or added node.</p>
+        <p>The node verifies proofs and passes only private data. Wallet keys stay in <code>shewall.bin</code> on your own computer. They do not live on Sentinel.</p>
+        <div class="cta-row" style="margin-top:1rem">
+          <a class="btn btn-primary" href="/get-started.html">Wallet guide</a>
+          <a class="btn btn-ghost" href="/miner/">Miner guide</a>
+        </div>
+      </div>
+    </section>
 
     <section class="wrap section-sm">
       <div class="panel honest">
