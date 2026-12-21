@@ -153,7 +153,9 @@ export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random
   const events = [];
   const peers = new QPeers({
     node: made.node,
-    limits: { fluffMeanMs: 0, embargoMeanMs: 600_000, ...limits },
+    // (Peers start with egress tokens to spare: a test that looks at pacing, which a clock that
+    // stands still would hold up, sets serveStartBytes itself; crypto/qr_peer_egress.test.js.)
+    limits: { fluffMeanMs: 0, embargoMeanMs: 600_000, serveStartBytes: 2 ** 40, ...limits },
     // (All the nodes and peers of these tests are on one machine, and so of one address
     // group: each is a group of its own for the way a stem goes, as a developer network
     // on one machine has it, unless a test says otherwise. C-892.)

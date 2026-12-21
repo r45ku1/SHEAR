@@ -171,6 +171,19 @@ export const PEER = Object.freeze({
   // Blocks are asked for up to this many bytes at once: the peer stops after the block that
   // reaches it (so one block always comes).
   askBytes: 16 * 1024 * 1024,
+  // What a node sends in answer to what a peer asks (blocks, parts, named and held
+  // transactions) is paid from that connection's egress tokens (security audit #4): they
+  // start empty, fill at the connection's rate, and hold at most `serveBurstBytes`. The
+  // first frame of an answer goes at once and is owed for; the next waits until the owing
+  // is paid. The peers that came share `serveInBytesPerSec` in equal parts, so more
+  // connections from one place take no more of the node's uplink; a peer the node dialled
+  // has `serveOutBytesPerSec` of its own; an own peer (the pool on this machine) is not paced.
+  serveInBytesPerSec: 16 * 1024 * 1024,
+  serveOutBytesPerSec: 16 * 1024 * 1024,
+  serveBurstBytes: 16 * 1024 * 1024,
+  // The tokens a new connection starts with: none, so that dialling again and again buys
+  // nothing (a test harness that does not look at pacing starts its peers with many).
+  serveStartBytes: 0,
   // A long answer is made a frame at a time, while less than this waits in the socket.
   sendAhead: 2 * 1024 * 1024,
   // What may wait unsent for one peer. A peer that lets more pile up does not read: it is
@@ -513,7 +526,8 @@ const SHAPES = {
   [T.tip]: shaped({ t: uint(255), tip: bytes(48), height: HEIGHT, work: whole }),
   [T.getHeaders]: shaped({ t: uint(255), locator: list(PEER.maxLocator, shaped({ height: HEIGHT, id: bytes(48) })) }),
   [T.headers]: shaped({ t: uint(255), from: HEIGHT, headers: list(PEER.maxHeaders, bytes(128)) }),
-  [T.getBlocks]: shaped({ t: uint(255), from: HEIGHT, count: uint(PEER.maxBlocksAsk), bytes: uint(2 ** 32) }),
+  // (No more bytes than one honest ask: security audit #4.)
+  [T.getBlocks]: shaped({ t: uint(255), from: HEIGHT, count: uint(PEER.maxBlocksAsk), bytes: uint(PEER.askBytes) }),
   [T.block]: shaped({ t: uint(255), height: HEIGHT, coinbase: record, template: record, shares: list(MAX_BLOCK_SHARES, share), seats: list(MAX_BLOCK_SHARES, share), next: list(MAX_NEXT_ITEMS, bytes(48)), body }),
   [T.tx]: shaped({ t: uint(255), item, stem: flag }),
   [T.share]: shaped({ t: uint(255), share, stem: flag }),
@@ -763,7 +777,7 @@ export class QPeers {
       // connection (C-852: a node has no identity).
       nonce: randomBytes(8),
       socket, outbound, host, port, key: outbound ? `${host}:${port}` : null, hello: null, tip: { id: null, height: 0, work: 0n },
-      known: new Remembered(this.limits.knownMax), stuck: null, pace: { bytes: 0, ms: 0 }, pingOut: false, cancelled: false, piece: false, controlQueued: 0, headersWait: null, stemsWait: new Set(), serve: this.serveRoom.holder(), part: this.joinRoom.holder(), queue: [], relayQueued: 0, relaying: false, relayMissed: false, join: this.joinRoom.holder(), tokens: { msgs: this.limits.msgBurst, bytes: this.limits.byteBurst, stems: this.limits.stemBurst, at: this.now() }, checkTime: { ms: -owed, at: this.now(), owes: !place.own }, headTime: { ms: -Math.min(this.limits.headCheckBurstMs, owed), at: this.now() }, later: [], laterBytes: 0, laterTimer: null, asked: null, chunks: null, pending: null, waiting: null, behind: null, heard: this.now(), pinged: null, gone: false,
+      known: new Remembered(this.limits.knownMax), stuck: null, pace: { bytes: 0, ms: 0 }, pingOut: false, cancelled: false, piece: false, controlQueued: 0, headersWait: null, stemsWait: new Set(), serve: this.serveRoom.holder(), part: this.joinRoom.holder(), queue: [], relayQueued: 0, relaying: false, relayMissed: false, join: this.joinRoom.holder(), tokens: { msgs: this.limits.msgBurst, bytes: this.limits.byteBurst, stems: this.limits.stemBurst, at: this.now() }, egress: { bytes: this.limits.serveStartBytes, at: this.now(), timer: null }, checkTime: { ms: -owed, at: this.now(), owes: !place.own }, headTime: { ms: -Math.min(this.limits.headCheckBurstMs, owed), at: this.now() }, later: [], laterBytes: 0, laterTimer: null, asked: null, chunks: null, pending: null, waiting: null, behind: null, heard: this.now(), pinged: null, gone: false,
     };
     const refusal = place.refusal;
     if (refusal !== null || this.peers.size >= this.limits.maxPeers - (place.own ? 0 : this.#keptFree())) {
@@ -986,9 +1000,17 @@ export class QPeers {
       }
       return true;
     };
-    // One frame. It is held, as it waits in the queue, until the socket has taken it.
+    // Until the connection owes no egress, the answer waits (a timer goes on with it).
+    const egressWait = () => this.#egressWait(peer);
+    const paid = function* paid() {
+      while (egressWait()) yield null;
+    };
+    // One frame. It is held, as it waits in the queue, until the socket has taken it. It is
+    // paid from the connection's egress tokens (security audit #4).
     const out = function* out(frame) {
+      yield* paid();
       if (!(yield* roomFor(frame.length))) return false;
+      peer.egress.bytes -= frame.length;
       stats.framesOut += 1;
       stats.bytesOut += frame.length;
       // (A frame of a long answer: the one kind that may wait in the shared half.)
@@ -1067,6 +1089,35 @@ export class QPeers {
       peer.behind = null;
       if (next) this.#serve(peer, next.wires, next.what);
     });
+  }
+
+  // Does this connection still owe for what it was sent (security audit #4)? Its tokens fill
+  // first, at its rate: a peer the node dialled at serveOutBytesPerSec; the peers that came,
+  // own peers aside, at serveInBytesPerSec in equal parts among them. While it owes, a timer
+  // goes on with its answer when it will owe nothing (one timer at a time). An own peer owes
+  // nothing.
+  #egressWait(peer) {
+    if (peer.own || peer.gone) return false;
+    const e = peer.egress;
+    const { serveInBytesPerSec, serveOutBytesPerSec, serveBurstBytes } = this.limits;
+    let rate = serveOutBytesPerSec;
+    if (!peer.outbound) {
+      let came = 0;
+      for (const p of this.peers.values()) if (!p.outbound && !p.own && !p.gone) came += 1;
+      rate = serveInBytesPerSec / Math.max(1, came);
+    }
+    const now = this.now();
+    // (Time fills the tokens up to the burst; it never takes away what a connection has.)
+    if (e.bytes < serveBurstBytes) e.bytes = Math.min(serveBurstBytes, e.bytes + (Math.max(0, now - e.at) * rate) / 1000);
+    e.at = now;
+    if (e.bytes >= 0) return false;
+    if (e.timer === null) {
+      e.timer = this.#later(() => {
+        e.timer = null;
+        if (!peer.gone) peer.link.resume();
+      }, Math.max(1, Math.ceil((-e.bytes * 1000) / rate)));
+    }
+    return true;
   }
 
   // May an answer be made for this peer now? Not while the node is to rest from the last

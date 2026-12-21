@@ -79,9 +79,9 @@ test('a block longer than a piece crosses the link in pieces, and blocks come up
   assert.deepEqual(await answerTo(r, { t: T.getBlocks, from: 1, count: 16, bytes: budget }, 3), wires.slice(0, 3));
   // One block always comes; with bytes enough, as many as were asked for.
   assert.deepEqual(await answerTo(r, { t: T.getBlocks, from: 2, count: 16, bytes: 0 }, 1), [wires[1]]);
-  assert.deepEqual(await answerTo(r, { t: T.getBlocks, from: big - 2, count: 8, bytes: 2 ** 32 }, 8), wires.slice(big - 3, big + 5));
+  assert.deepEqual(await answerTo(r, { t: T.getBlocks, from: big - 2, count: 8, bytes: PEER.askBytes }, 8), wires.slice(big - 3, big + 5));
   // Past the tip: what is there, then `gone`.
-  assert.deepEqual(await answerTo(r, { t: T.getBlocks, from: top, count: 2, bytes: 2 ** 32 }, 2), [wires[top - 1], peerFrame({ t: T.gone, what: T.getBlocks })]);
+  assert.deepEqual(await answerTo(r, { t: T.getBlocks, from: top, count: 2, bytes: PEER.askBytes }, 2), [wires[top - 1], peerFrame({ t: T.gone, what: T.getBlocks })]);
   // The parts of a block, asked for by place, come in pieces too.
   const block = a.node.block(big);
   const places = block.body.items.map((_, i) => i);
@@ -167,7 +167,7 @@ test('pieces that no honest node sends: the sender is hung up on, and nothing of
   const slow = await rogue(tight);
   slow.socket.pause();
   const asks = tight.peers.stats.framesIn;
-  for (let i = 0; i < 1500; i++) slow.send({ t: T.getBlocks, from: tight.big - 1, count: 16, bytes: 2 ** 32 });
+  for (let i = 0; i < 1500; i++) slow.send({ t: T.getBlocks, from: tight.big - 1, count: 16, bytes: PEER.askBytes });
   await settled(() => tight.faults().length > 0, 'dropped');
   assert.deepEqual([tight.faults(), tight.peers.list()], [['ask_overlap'], []]);
   // It went as any peer at fault goes: the close was seen, and nothing broke on the way.
@@ -331,7 +331,7 @@ test('a chain that moves under an answer ends it with `gone`, and an answer that
   const clock = newClock();
   const tight = await chain(clock, { sendAhead: 2048 });
   const { big } = tight;
-  const ask = { t: T.getBlocks, from: big - 1, count: 16, bytes: 2 ** 32 };
+  const ask = { t: T.getBlocks, from: big - 1, count: 16, bytes: PEER.askBytes };
   const old = [];
   for (let h = big - 1; h < big + 15; h++) old.push(blockWire(tight, h));
   const perAnswer = old.reduce((n, w) => n + piecesOf(w).length, 0);
@@ -1096,7 +1096,7 @@ test('stood counts only its own connection\'s answer', async () => {
   const a = await chain(newClock());
   const r = await rogue(a);
   const o = await rogue(a);
-  const ask = { t: T.getBlocks, from: 1, count: 16, bytes: 2 ** 32 };
+  const ask = { t: T.getBlocks, from: 1, count: 16, bytes: PEER.askBytes };
   let stop = false;
   const asking = (async () => {
     while (!stop) {
