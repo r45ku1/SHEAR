@@ -586,5 +586,17 @@ class FontInstallTests(unittest.TestCase):
         self.assertEqual(checked.returncode, 0, checked.stderr)
 
 
+
+class ShippedWhereTest(unittest.TestCase):
+    """Every component is listed for a pack that is still made. The C ShearK-Miner and its zips
+    and distro miner packs are gone (security audit #9): no entry says it ships there."""
+
+    def test_no_component_ships_in_the_removed_c_miner_packs(self):
+        with open(os.path.join(REPO, "scripts", "licenses", "components.json"), encoding="utf-8") as f:
+            components = json.load(f)["components"]
+        stale = [c["name"] for c in components if re.search(r"ShearK-Miner (Windows )?zips?|miner packs|ShearK-Miner\.exe", str(c.get("shipped", "")))]
+        self.assertEqual(stale, [])
+
+
 if __name__ == "__main__":
     unittest.main()
