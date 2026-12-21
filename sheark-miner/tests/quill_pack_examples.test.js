@@ -2,10 +2,10 @@
 // first. The Shear Sentinel pack carries them beside shear-k as example-miner.sh (Linux) and
 // example-miner.bat (Windows). What is proved: unedited, example.sh starts nothing and says what
 // to edit, the pool's host included (no pool is named for the miner); edited, it starts shear-k
-// on mainnet, the default, with a command line the miner accepts, on the pool's TLS port, so a
-// pickup key works at the first start, and with --tls, so an example whose port was edited
-// connects with TLS all the same (never in the clear) and still takes a pickup key; example.bat holds the same values and options as text
-// (it cannot run here) and is stored with CRLF; the README says the same.
+// on mainnet, the default, with a command line the miner accepts, on the pool's miner port 3334
+// with --tls, so a pickup key works at the first start, and an example whose port was edited
+// connects with TLS all the same (never in the clear); example.bat holds the same values and
+// options as text (it cannot run here) and is stored with CRLF; the README says the same.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -22,8 +22,8 @@ const HERE = join(dirname(fileURLToPath(import.meta.url)), '../pack/quill');
 const ROOT = join(HERE, '../../..');
 const read = (name) => readFileSync(join(HERE, name), 'utf8');
 // A pool for the edited runs: a reserved name (RFC 2606), never a real host.
-const POOL = 'pool.example.org:443';
-const PLACEHOLDER = 'paste-the-pool-host-here:443';
+const POOL = 'pool.example.org:3334';
+const PLACEHOLDER = 'paste-the-pool-host-here:3334';
 const WORKER = 'Ab3_xY-9Ab3_xY-9Ab3_xY-9';
 const PICKUP = `shp1${'q'.repeat(60)}`;
 const NAME = 'example-miner.sh';
@@ -72,7 +72,7 @@ test('example.sh, edited, starts the miner on mainnet, on the pool\'s TLS port, 
   assert.equal(plain.status, 0, plain.err);
   assert.deepEqual(plain.args, ['--pool', POOL, '--tls', '--claim-key', claimKey, '--worker', WORKER]);
   const c = minerConfig(plain.args);
-  assert.deepEqual({ ...c.pool }, { host: 'pool.example.org', port: 443, tls: true });
+  assert.deepEqual({ ...c.pool }, { host: 'pool.example.org', port: 3334, tls: true });
   assert.equal(c.network, 'mainnet');
   assert.equal(c.book, 'shear-mainnet-q1');
   assert.equal(c.worker, WORKER);
@@ -113,7 +113,7 @@ test('example.bat holds the same values and options as example.sh, refuses the p
   assert.equal(raw.toString('latin1').replace(/\r\n/g, '').includes('\n'), false, 'every line of example.bat ends in CRLF');
   assert.match(execFileSync('git', ['check-attr', 'text', '--', 'sheark-miner/pack/quill/example.bat'], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 }), /: text: unset$/m, 'stored byte for byte (-text), so a commit keeps the CRLF');
   for (const [name, text] of [['example.bat', bat], ['example.sh', sh], ['README.txt', read('README.txt')]]) {
-    assert.equal(text.includes('3334'), false, `${name} does not name the plain port`);
+    assert.equal(/:443\b|port 443/.test(text), false, `${name} names the miners' port 3334, not 443`);
     assert.equal(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(text), false, `${name} names no address`);
     assert.deepEqual(hostAddressLines(text), [], `${name} names no host address`);
     assert.doesNotMatch(text, /testnet|\b2690\b|\b2974\b|\b30405\b/i, `${name} names no testnet, and no testnet port`);
@@ -144,6 +144,6 @@ test('example.bat holds the same values and options as example.sh, refuses the p
   for (const m of bat.matchAll(/goto (:\w+)/g)) assert.match(bat, new RegExp(`^${m[1]}$`, 'm'));
   const readme = read('README.txt');
   assert.match(readme, /POOL/);
-  assert.match(readme, /port 443, with TLS/);
+  assert.match(readme, /port 3334, with TLS/);
   assert.match(readme, /--tls/, 'the README says the example asks for TLS on any port');
 });
