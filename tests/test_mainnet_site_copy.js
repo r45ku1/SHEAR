@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import { USAGE as SENTINEL_USAGE, NETWORKS, DEFAULT_NETWORK } from '../sentinel/src/config.js';
 import { USAGE as MINER_USAGE, minerConfig } from '../sheark-miner/quill/config.js';
 import { encodeClaimTag } from '../crypto/qr/claim_tag_text.js';
@@ -43,6 +44,7 @@ const PAGES = [
   'site/r2r/index.html',
   'site/b2b/index.html',
   'site/wallet/index.html',
+  'site/privacy.html',
   'site/js/site.js',
   'site/shared/site-identity.js',
   'pool/public/index.html',
@@ -482,7 +484,7 @@ describe('the network badge', () => {
   const BADGE = '<span class="shear-network-badge">Mainnet</span>';
   const BADGE_PAGES = [
     'site/index.html', 'site/network.html', 'site/governance.html', 'site/mine.html',
-    'site/miner/index.html', 'site/node/index.html', 'site/wallet/index.html',
+    'site/miner/index.html', 'site/node/index.html', 'site/wallet/index.html', 'site/privacy.html',
     'pool/public/index.html', 'pool/public/miner.html', 'explorer/explorer.html', 'mempool/index.html',
   ];
 
@@ -567,5 +569,117 @@ describe('robots.txt on the public web homes', () => {
     for (const bot of ['GPTBot', 'ClaudeBot', 'CCBot', 'Google-Extended', 'PerplexityBot']) assert.match(groups[0], new RegExp(`^User-agent: ${bot}$`, 'm'));
     assert.match(groups[0], /^Disallow: \/$/m);
     assert.equal(groups[1], 'User-agent: *\nDisallow:');
+  });
+});
+
+// The privacy page (Owner order: the Shear Project is the one contact, privacy@shear.digital). It
+// names no person, no other e-mail and no date, and says nothing the software does not do: no
+// recovery phrase, no payout address, no snapshot host, no browser call to another company, no
+// old pool port. What it says of the wallet, the miner and the pool is the code's own words.
+describe('the privacy page', () => {
+  const PAGE = 'site/privacy.html';
+  const CONTACT = 'privacy@shear.digital';
+  const page = () => read(PAGE);
+  // The words as a reader sees them: inline tags drop out, block tags end a phrase.
+  const text = () => copyOf(PAGE).replace(/<script\b[\s\S]*?<\/script>/g, ' ').replace(/<\/?(?:code|strong|em|a)\b[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+  it('is a page of the site, in the shared shell, with the Privacy and Legal links in its foot', () => {
+    assert.ok(fs.existsSync(path.join(root, PAGE)), `${PAGE} is in the source`);
+    const html = page();
+    assert.match(html, /<footer class="footer">[\s\S]*href="https:\/\/shear\.digital\/privacy\.html">Privacy<[\s\S]*href="https:\/\/shear\.digital\/legal\.html">Legal &amp; licences</);
+    assert.match(html, /data-wallet-fallback="11\.2\.0" data-network-fallback="shear-mainnet-q1"/);
+  });
+
+  it('names the Shear Project and privacy@shear.digital, and no person, other address or date', () => {
+    const html = page();
+    assert.match(html, /run by the Shear Project\./);
+    assert.ok(html.includes(`<a href="mailto:${CONTACT}">${CONTACT}</a>`));
+    const mails = [...html.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g)].map((m) => m[0]);
+    assert.ok(mails.length >= 2);
+    assert.deepEqual(mails.filter((m) => m !== CONTACT), []);
+    // Who runs Shear: the project, and nobody by name.
+    assert.deepEqual([...text().matchAll(/run by ([^.]+)\./gi)].map((m) => m[1]), ['the Shear Project']);
+    assert.doesNotMatch(html, /data controller|controller|Last updated|updated on|\b20\d\d\b/i);
+  });
+
+  it('says nothing the software does not do', () => {
+    const bad = /seed phrase|payout address|boot\.shear|\/boot\/|snapshot|bootstrap|api\.github\.com|github|:1111\b|\b1111\b|\bdays?\b|retain|retention|we do not log|ico\.org|GDPR|Hetzner|Namecheap|Finland|Germany|United States/i;
+    assert.deepEqual([...text().matchAll(new RegExp(bad.source, 'gi'))].map((m) => m[0]), []);
+  });
+
+  it('quotes the wallet, the miner and the pool as their code has it', () => {
+    const t = text();
+    // No recovery phrase in the wallet: the wallet is shewall.bin and its password.
+    const lib = path.join(root, 'wallet/lib');
+    const dart = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? dart(path.join(dir, e.name)) : e.name.endsWith('.dart') ? [path.join(dir, e.name)] : []));
+    assert.deepEqual(dart(lib).filter((f) => /seed phrase|recovery phrase|mnemonic|bip-?39/i.test(fs.readFileSync(f, 'utf8'))), []);
+    assert.match(t, /no recovery phrase\. Your wallet is one encrypted file, shewall\.bin, sealed by your password/);
+    // The remote-node warning, word for word.
+    assert.ok(t.includes(`“${dartString('wallet/lib/shear_request_guard.dart', 'kRemoteNodeWarning')}”`), 'quotes kRemoteNodeWarning');
+    // The miner's own help: the pool is given the worker name and nothing else.
+    const given = 'is given your worker name and nothing else of you';
+    assert.ok(MINER_USAGE.replace(/\s+/g, ' ').includes(given));
+    assert.ok(t.includes(`“${given}”`));
+    // The pool's stats: counted per worker name, in memory, shown to whoever asks for the name.
+    const stats = read('pool/src/shear_stats.js');
+    assert.match(stats, /The counts are kept in memory and begin again when the pool starts/);
+    assert.match(read('pool/src/shear_http.js'), /GET \/api\/miner\/<tag> {4}what the pool has seen of one worker name/);
+    assert.match(t, /The pool keeps them in memory, and they start again when the pool restarts\./);
+    // The one theme cookie: shear-theme, light or dark, one year, on .shear.digital.
+    const chromeJs = read('site/shared/shear-chrome.js');
+    assert.match(chromeJs, /var KEY = 'shear-theme';/);
+    assert.match(chromeJs, /Max-Age=31536000; SameSite=Lax/);
+    assert.match(chromeJs, /Domain=\.shear\.digital/);
+    assert.match(t, /one cookie and one local storage entry, shear-theme, which holds only light or dark\. It is set for one year on \.shear\.digital/);
+    // Pages load nothing from another host: every src and stylesheet is local or a shear.digital host.
+    const homes = [...ALL, 'vortices/index.html'].filter((rel) => rel.endsWith('.html'));
+    const foreign = [];
+    for (const rel of homes) {
+      for (const m of read(rel).matchAll(/<(?:script|img|iframe|source)\b[^>]*\bsrc="(https?:)?\/\/([^/"]+)|<link\b[^>]*\bhref="(https?:)?\/\/([^/"]+)[^>]*>|fetch\(\s*'https?:\/\/([^/']+)/g)) {
+        const host = m[2] || m[4] || m[5];
+        if (!/(^|\.)shear\.digital$/.test(host)) foreign.push(`${rel}: ${host}`);
+      }
+    }
+    assert.deepEqual(foreign, []);
+    assert.deepEqual(hitsIn(homes, /gtag\(|google-analytics|googletagmanager|plausible|matomo/i), []);
+  });
+});
+
+// The live webroot's old folders how-to/, admin/, sync/, fcg/ and boot/ are retired (Owner order),
+// and boot.shear.digital with them. No page, script, chrome copy, manifest or deploy file of a web
+// home links one. The nginx file of the retired boot host is a server file, not a link: it is the
+// one file left out, by name.
+describe('the retired web folders are linked from nowhere', () => {
+  const HOMES = ['site', 'pool/public', 'explorer', 'mempool', 'dag', 'vortices', 'team', 'deploy'];
+  const TESTS = /(^|\/)tests?\//;
+  const SERVER_FILES = new Set(['deploy/nginx-boot.shear.digital.conf']);
+  const TEXT = /\.(html|js|mjs|css|json|md|txt|sh|conf|service)$/;
+  const FOLDER = '(?:how-to|admin|sync|fcg|boot)';
+  const RETIRED = new RegExp([
+    `(?:href|src|action)=["'](?:https?:\\/\\/(?:www\\.)?shear\\.digital)?(?:\\.\\.?\\/)*\\/?${FOLDER}(?:\\/|\\.html|["'#?])`,
+    `(?:https?:)?\\/\\/(?:www\\.)?shear\\.digital\\/${FOLDER}\\b`,
+    `fetch\\(\\s*['"\`](?:\\.\\.?\\/)*\\/?${FOLDER}\\/`,
+    'boot\\.shear\\.digital',
+  ].join('|'), 'gi');
+  const hits = (text) => [...String(text).matchAll(RETIRED)].map((m) => m[0]);
+
+  it('the reader finds a link to each retired folder in every form and passes other words', () => {
+    for (const bad of ['<a href="/how-to/">', '<a href="https://shear.digital/admin/">', '<a href="../sync/index.html">',
+      '<a href="fcg/">', "fetch('/boot/latest.json')", 'see https://www.shear.digital/fcg/ now', 'boot.shear.digital']) {
+      assert.equal(hits(bad).length, 1, bad);
+    }
+    for (const ok of ["crumb: 'mining / how-to'", '<a href="/docs/#/sync">', 'node-sync', '<a href="/bootstrap-free/">', 'admin key', '/api/sync']) {
+      assert.deepEqual(hits(ok), [], ok);
+    }
+  });
+
+  it('no tracked file of a web home links one', () => {
+    const files = execFileSync('git', ['ls-files', '-z', '--', ...HOMES], { cwd: root, encoding: 'utf8' })
+      .split('\0').filter((f) => f && TEXT.test(f) && !TESTS.test(f) && !SERVER_FILES.has(f));
+    assert.ok(files.includes('site/shared/shear-chrome.js') && files.includes('site/snapshot-manifest.json'), 'the chrome and the manifest are read');
+    const found = [];
+    for (const f of files) for (const h of hits(read(f))) found.push(`${f}: ${h}`);
+    assert.deepEqual(found, []);
+    for (const f of SERVER_FILES) assert.ok(fs.existsSync(path.join(root, f)), `${f} is still a file; drop it from the list when it goes`);
   });
 });

@@ -68,6 +68,10 @@
       "skeleton": "086fc74f48f416039866de0d50dec5f649e0c4bca24c3529374ac1eedc215e76",
       "style": "5aae7de3b4d1515b536ef53d3bf66676a1ae9230dc5f9c773e7754d56e2d2fcc"
     },
+    "site/privacy.html": {
+      "skeleton": "fc2df3b9a3a21e2969a30f52f1d3cc5709e4ad155378b2e7d944bd514351c192",
+      "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
     "site/wallet/index.html": {
       "skeleton": "ce9c960eef06783285b3cf0a7bc22f1982de3c1d041a7a9e822aaa3c194580c3",
       "style": "4a410ccd78e0094693bde09c7fc8dcf9472c96fa67b4dbd3141e1ef411503ba7"

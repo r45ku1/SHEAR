@@ -194,6 +194,10 @@
       "file": "site/node/index.html"
     },
     {
+      "url": "https://shear.digital/privacy.html",
+      "file": "site/privacy.html"
+    },
+    {
       "url": "https://shear.digital/wallet/",
       "file": "site/wallet/index.html"
     },
