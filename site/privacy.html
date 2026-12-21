@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    (function () {
+      var KEY = 'shear-theme';
+      function readCookie() {
+        var found = '';
+        var parts = String(document.cookie || '').split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (p.indexOf(KEY + '=') !== 0) continue;
+          try {
+            var v = decodeURIComponent(p.slice(KEY.length + 1));
+            if (v === 'dark' || v === 'light') found = v;
+          } catch (e1) {}
+        }
+        return found;
+      }
+      function writeCookie(t) {
+        var clear = KEY + '=; Path=/; Max-Age=0; SameSite=Lax';
+        document.cookie = clear;
+        if (location.protocol === 'https:') document.cookie = clear + '; Secure';
+        var bits = KEY + '=' + encodeURIComponent(t) + '; Path=/; Max-Age=31536000; SameSite=Lax';
+        if (/(^|\.)shear\.digital$/.test(location.hostname || '')) bits += '; Domain=.shear.digital';
+        if (location.protocol === 'https:') bits += '; Secure';
+        document.cookie = bits;
+      }
+      try {
+        var t = readCookie();
+        if (t !== 'dark' && t !== 'light') {
+          try { t = localStorage.getItem(KEY); } catch (e2) { t = ''; }
+        }
+        if (t === 'dark' || t === 'light') {
+          try { localStorage.setItem(KEY, t); } catch (e3) {}
+          if (readCookie() !== t) writeCookie(t);
+        } else {
+          t = 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <title>Privacy — Shear</title>
+  <meta name="description" content="What the Shear website, wallet, miner, pool and node show to others, and what stays with you. Contact: privacy@shear.digital." />
+  <link rel="icon" href="brand/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="brand/favicon-32.png" sizes="32x32" />
+  <link rel="stylesheet" href="css/site.css" />
+  <link rel="stylesheet" href="shared/shear-chrome.css?v=11.2.0" />
+  <link rel="stylesheet" href="css/saas-dark.css" />
+</head>
+<body>
+  <div id="shear-chrome-root" data-active="MAIN" data-brand-base="https://shear.digital/brand/" data-network-pill="1"><header class="top-banner" id="shear-topbar">
+  <div class="banner-brand">
+    <a href="https://shear.digital/" aria-label="Shear home">
+      <img id="shear-wordmark" class="banner-wordmark theme-img-light" alt="Shear"
+        src="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-light="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-dark="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+      <img class="banner-wordmark theme-img-dark" alt=""
+        src="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+    </a>
+  </div>
+  <nav class="nav" id="shear-nav" aria-label="Product">
+      <a class="nav-btn is-on active" href="https://shear.digital/">MAIN</a>
+      <a class="nav-btn" href="https://pool.shear.digital/">POOL</a>
+      <a class="nav-btn" href="https://explorer.shear.digital/">EXPLORER</a>
+      <a class="nav-btn" href="https://mempool.shear.digital/">MEMPOOL</a>
+      <a class="nav-btn" href="https://blunote.shear.digital/">BLU</a>
+      <a class="nav-btn" href="https://shear.digital/miner/">MINER</a>
+      <a class="nav-btn" href="https://shear.digital/node/">NODE</a>
+      <a class="nav-btn" href="https://shear.digital/wallet/">WALLET</a>
+      <a class="nav-btn" href="https://vortices.shear.digital/">VORTICES</a>
+      <a class="nav-btn" href="https://team.shear.digital/">TEAM</a>
+      <a class="nav-btn" href="https://donate.shear.digital/">DONATE</a>
+      <a class="nav-btn" href="https://shear.digital/docs/">DOCS</a>
+  </nav>
+  <div class="banner-tools">
+      <span class="shear-network-badge">Mainnet</span>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark" title="Dark">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>
+      </button>
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="shear-nav" aria-label="Open menu" title="Menu"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+  </div>
+</header></div>
+  <script src="shared/shear-chrome.js?v=11.2.0"></script>
+
+<div class="banner" role="status">
+    <strong>Mainnet is live.</strong> Network <code>shear-mainnet-q1</code>
+  </div>
+
+  <main>
+    <div class="wrap page-hero">
+      <p class="section-label">Privacy</p>
+      <h1>Privacy</h1>
+      <p class="lede">What the Shear website, the Continuum wallet, ShearK-Miner, the public pool and a Shear Sentinel node show to others, and what stays with you. There are no accounts: the wallet is a file on your device, and the pool takes a worker name only.</p>
+    </div>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h3>Who we are</h3>
+        <p>Shear is run by the Shear Project. Questions and requests about personal data go to <a href="mailto:privacy@shear.digital">privacy@shear.digital</a>.</p>
+
+        <h3>The website</h3>
+        <ul>
+          <li>The pages of shear.digital, the pool, the explorer, the mempool, BluNotes and Vortices are static pages. Every page, font, image and script they use is served from shear.digital and its subdomains; none of them loads anything from another company's servers.</li>
+          <li>Some pages read live network figures from Shear's own servers, and the number of the latest release from git.shear.digital.</li>
+          <li>The pages carry no analytics, no advertising and no tracking scripts.</li>
+          <li>Your browser keeps one cookie and one local storage entry, <code>shear-theme</code>, which holds only light or dark. It is set for one year on .shear.digital, so your choice applies across the Shear sites. The pool page also keeps the worker name you type into its form in your browser's local storage, and the pool and explorer pages keep a list of the pool's recent block times there.</li>
+          <li>A listing you send on the Vortices page (its title, explanation, <code>vort1</code> link and tag) is shown on that page to everyone.</li>
+          <li>The web servers, like any server, receive your IP address with each request.</li>
+        </ul>
+
+        <h3>The Continuum wallet</h3>
+        <ul>
+          <li>There is no account and no recovery phrase. Your wallet is one encrypted file, <code>shewall.bin</code>, sealed by your password, and it stays on your device. The file and its password together restore the wallet; without the password the file cannot be opened.</li>
+          <li>Wallets build proofs on the device, so secrets never leave the wallet.</li>
+          <li>The wallet reads a Shear Sentinel node: a local Sentinel on this machine at <code>127.0.0.1:44044</code>, or, when no node is on this device (always on Android), a public or added node. For a node that is not on your device, the wallet shows this warning: “This node is not on this device. It sees your IP address, when you sync and each transaction you send through it. Reading your balance and history sends it nothing about your addresses or keys.”</li>
+          <li>When <strong>Has this wallet mined?</strong> is switched on in Flux, the wallet asks the pool for the sealed shares left under your worker tag. The pool cannot open them. When the switch is off, the wallet never asks any pool for shares.</li>
+        </ul>
+
+        <h3>Mining on the pool</h3>
+        <ul>
+          <li>There is no pool account. In ShearK-Miner's own words, the pool “is given your worker name and nothing else of you”. A worker name is never an address.</li>
+          <li>The pool receives the IP address of each miner connection, as any server does.</li>
+          <li>The pool counts what it has seen of each worker name: the shares it took and refused, the blocks among them, and a hashrate. Anyone who asks the pool's miner page for that worker name can see these figures. The pool keeps them in memory, and they start again when the pool restarts.</li>
+          <li>With <code>--pickup-key</code>, the miner also leaves each share's secret at the pool, sealed so that only your wallet opens it.</li>
+        </ul>
+
+        <h3>Running a node</h3>
+        <p>A Shear Sentinel node connects to other nodes, and each of its peers sees its IP address, as in any peer-to-peer network.</p>
+
+        <h3>On the chain</h3>
+        <p>The docs page <a href="/docs/#/privacy">What is public</a> sets out what stays private on the chain and what is visible to everyone. Amounts of payments, change and memos, recipients and senders, and which note any spend used (ADMITv3) stay private. That every block is valid, with its proof of work, that every transaction balances, with its levy, the admit-set root at every height, and circulating supply and the audit status are visible to everyone.</p>
+
+        <h3>Your requests</h3>
+        <p>Requests about personal data go to <a href="mailto:privacy@shear.digital">privacy@shear.digital</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div data-shear-foot data-wallet-fallback="11.2.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
+      <nav>
+        <a href="https://shear.digital/">Home</a>
+        <a href="https://shear.digital/network.html">Network</a>
+        <a href="https://shear.digital/docs/index.html">Docs</a>
+        <a href="https://shear.digital/privacy.html">Privacy</a>
+        <a href="https://shear.digital/legal.html">Legal &amp; licences</a>
+      </nav>
+    </div>
+  </footer>
+  <script src="js/site.js"></script>
+  <script src="shared/site-identity.js"></script>
+</body>
+</html>
