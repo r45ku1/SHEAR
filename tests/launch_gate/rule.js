@@ -38,3 +38,16 @@ export function noteClass(L, seen) {
 export function claimableIn(C, at) {
   return at >= C + 1 && at - C <= MAX_DEPTH;
 }
+
+// The ceiling on a node or a pool coming level with a chain of `height` blocks, from its start.
+// Each takes the chain from genesis and checks it, so the time grows with the chain, and the
+// chain of a gate run is as long as its miners were quick and its earlier layers slow (176, 368
+// and 508 blocks in three runs of one head): one fixed number passes or fails by that alone.
+// The floor is for a short chain; past it, 1.5 s a block (measured: 0.57 s a block for the pool
+// on the gate's host). A node or pool that hangs is still red at the ceiling.
+export const LEVEL_MOST_MS = 180_000;
+export const LEVEL_BLOCK_MS = 1_500;
+export function levelMostMs(height) {
+  if (!Number.isSafeInteger(height) || height < 0) throw new Error('launch_gate_level_height');
+  return Math.max(LEVEL_MOST_MS, height * LEVEL_BLOCK_MS);
+}

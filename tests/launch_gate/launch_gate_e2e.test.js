@@ -41,7 +41,7 @@ import { anchorHeights } from '../../crypto/qr/ledger.js';
 import { itemDigest, blockBody } from '../../crypto/qr/block.js';
 import { PEER, peerFrame, peerSay } from '../../crypto/qr/peer.js';
 import { Procs, MinerSlot, POOL_MAIN, startSentinel, startFollower, startProbe, regtestWallet, keptShares, until, sleep, hex } from './stack.js';
-import { firstSpendHeight, claimableIn, noteClass } from './rule.js';
+import { firstSpendHeight, claimableIn, noteClass, levelMostMs } from './rule.js';
 import { runWalletLayer, refereeWallet, quiet } from './wallet_layer.js';
 import { verifierMatch } from './verifier_match.js';
 
@@ -323,9 +323,8 @@ async function poolMempool(pool) {
 // Owner ruling C-1279 (MP-3 = A): the bound for a node or pool that starts, or comes back, counts
 // from when it is level with the tip (its own status, or the pool's /api/mempool, names the tip
 // the node it follows has), not from its start; no retries. The time to come level is printed,
-// and must be within LEVEL_MOST_MS (a hang is red).
+// and must be within levelMostMs(height) (rule.js: it grows with the chain; a hang is red).
 const HELD_BOUND_MS = 20_000;
-const LEVEL_MOST_MS = 180_000;
 // A node that comes back level with the one peer it dials, which holds n waiting transactions
 // (step 3), holds the first within HELD_BOUND_MS of level and all n within heldAllBound(n,
 // checkMs). It asks for them a frame at a time and checks each answer before it asks again
@@ -368,13 +367,13 @@ test('C-1264: a spend and a claim handed to one node reach the others, and a nod
   const H = await follower.synced();
   const tipH = follower.log[H].id;
   // A node is level when its own status names the tip H and its id (C-1279: the bound of a
-  // node or pool that starts counts from then). Each comes level within LEVEL_MOST_MS of its
+  // node or pool that starts counts from then). Each comes level within levelMostMs(H) of its
   // start, or the part fails there: a hang is red. Gives when it was seen level.
   const level = async (node, what) => {
-    await until(`${step(what[0], what[1])} (the ceiling: ${LEVEL_MOST_MS} ms from its start)`, async () => {
+    await until(`${step(what[0], what[1])} (the ceiling: ${levelMostMs(H)} ms from its start)`, async () => {
       const s = await node.status();
       return s.height === H && s.tip === tipH;
-    }, { ms: LEVEL_MOST_MS, every: 250 });
+    }, { ms: levelMostMs(H), every: 250 });
     return Date.now();
   };
   await level(B, [1, 'B level with A at the tip']);
@@ -436,9 +435,10 @@ test('C-1264: a spend and a claim handed to one node reach the others, and a nod
   const pool = await startPool('pool-held', A);
   // The pool, from when it says it listens: level when its /api/mempool names the tip H (its
   // node's height; the pool's answers name no tip id, and no block is made from step 1 to step
-  // 5, so height H is A's tip there), which it must be within LEVEL_MOST_MS (a hang is red);
+  // 5, so height H is A's tip there), which it must be within levelMostMs(H) (rule.js: the
+  // pool replays the chain from genesis, so the ceiling grows with the chain; a hang is red);
   // then it holds both (pending 2 at H) within HELD_BOUND_MS of that read (C-1279). The time to
-  // come level is printed, not held to a bound.
+  // come level is printed.
   const read = async (n, what) => {
     const t = Date.now();
     let m = null;
@@ -454,9 +454,10 @@ test('C-1264: a spend and a claim handed to one node reach the others, and a nod
     };
     const isLevel = (r) => r.ok === true && r.tip === H;
     const holds = (r) => isLevel(r) && r.pending === 2;
-    const levelAt = await until(step(n, `${what}: the pool level at block ${H}`), () => take(isLevel), { ms: LEVEL_MOST_MS, every: 250 }).then(() => mAt, () => null);
-    fact(`held step ${n}: the pool came level at block ${H} ${levelAt === null ? `not within ${LEVEL_MOST_MS} ms` : `${levelAt - t} ms after it was listening`}`);
-    assert.ok(levelAt !== null, step(n, `${what}: the pool is level at block ${H} within ${LEVEL_MOST_MS} ms of listening; read ${JSON.stringify(m)}; as read: ${seen.map((r) => `${r.ms}ms ${r.row}`).join('; ')}`));
+    const most = levelMostMs(H);
+    const levelAt = await until(step(n, `${what}: the pool level at block ${H}`), () => take(isLevel), { ms: most, every: 250 }).then(() => mAt, () => null);
+    fact(`held step ${n}: the pool came level at block ${H} ${levelAt === null ? `not within ${most} ms` : `${levelAt - t} ms after it was listening (ceiling ${most} ms)`}`);
+    assert.ok(levelAt !== null, step(n, `${what}: the pool is level at block ${H} within ${most} ms of listening; read ${JSON.stringify(m)}; as read: ${seen.map((r) => `${r.ms}ms ${r.row}`).join('; ')}`));
     const heldAt = holds(m) ? mAt : await until(step(n, what), () => take(holds), { ms: HELD_BOUND_MS, every: 250 }).then(() => mAt, () => null);
     const ok = heldAt !== null && heldAt - levelAt <= HELD_BOUND_MS;
     fact(`held step ${n}: the pool read ${JSON.stringify(m)} ${heldAt === null ? `within ${HELD_BOUND_MS} ms of level` : `${heldAt - levelAt} ms after it came level (${heldAt - t} ms after it was listening)`}`);
@@ -592,7 +593,8 @@ test('the pool in front of the Sentinel serves jobs on its chain, and ShearK-Min
     const line = pool.out().split('\n').find((l) => l.includes('"listening"'));
     return line ? JSON.parse(line) : null;
   }, { ms: 120_000 });
-  // A worker logs in: the pool gives it a job on the Sentinel's tip once its node is there.
+  // A worker logs in: the pool gives it a job on the Sentinel's tip once its node is there
+  // (pool_syncing until then; within levelMostMs(tip), rule.js).
   const login = async () => {
     const sock = net.connect(up.port, '127.0.0.1');
     try {
@@ -617,7 +619,7 @@ test('the pool in front of the Sentinel serves jobs on its chain, and ShearK-Min
   await until('a job from the pool on the Sentinel\'s tip', async () => {
     said = await login();
     return said.ok === true && said.job?.prev === follower.log[tip].id;
-  }, { ms: 180_000, every: 3000 }).catch(() => null);
+  }, { ms: levelMostMs(tip), every: 3000 }).catch(() => null);
   fact(`pool login at Sentinel block ${tip}: ${said?.ok ? `job on ${said.job.prev.slice(0, 12)} (Sentinel tip ${follower.log[tip].id.slice(0, 12)})` : `refused ${said?.reason}`}`);
   assert.equal(said?.ok, true, `the pool in front of the Sentinel serves no job: ${said?.reason}`);
   assert.equal(said.job.prev, follower.log[tip].id, 'the pool\'s job is on the Sentinel\'s tip');

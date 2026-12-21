@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { refereeWallet } from './launch_gate/wallet_layer.js';
-import { firstSpendHeight, noteClass } from './launch_gate/rule.js';
+import { firstSpendHeight, noteClass, LEVEL_MOST_MS, levelMostMs } from './launch_gate/rule.js';
 
 const CM = (n) => n.toString(16).padStart(96, '0');
 const ROOT = (h) => `root${h}`;
@@ -156,4 +156,17 @@ test('a wallet left with something to claim, or with sums that do not add up, is
     obs.push({ t: 'fail', msg: 'nothing was Claimable' });
   });
   assert.ok(failed.includes('the wallet test: nothing was Claimable'));
+});
+
+test('the ceiling on a node or pool coming level grows with the chain it replays, and a hang is still red', () => {
+  // A node or pool takes the chain from genesis at its start. How long that may take cannot be one
+  // number for every chain: the chain of one gate run is as long as its earlier layers were slow.
+  assert.equal(LEVEL_MOST_MS, 180_000);
+  assert.equal(levelMostMs(0), 180_000, 'never under the floor');
+  assert.equal(levelMostMs(120), 180_000, 'a short chain keeps the floor');
+  assert.equal(levelMostMs(176), 264_000);
+  assert.equal(levelMostMs(368), 552_000, 'the chain of the run that showed the fault');
+  assert.equal(levelMostMs(508), 762_000);
+  assert.ok(Number.isFinite(levelMostMs(100_000)), 'a ceiling, whatever the chain');
+  for (const bad of [-1, 1.5, NaN, '368', null]) assert.throws(() => levelMostMs(bad), /launch_gate_level_height/);
 });
