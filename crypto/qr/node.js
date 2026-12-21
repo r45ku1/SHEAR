@@ -837,8 +837,14 @@ export class QNode {
     for (; this.side.has(at); at = this.side.get(at).prev) branch.unshift(at);
     const fork = this.index.get(at);
     const top = this.height;
-    // A branch that leaves the pinned block is not followed, however much work it has.
-    if (this.checkpoint !== null && fork < this.checkpoint.height && top >= this.checkpoint.height) return fail('reorg_checkpoint');
+    // A branch that leaves the pinned block is not followed, however much work it has: one
+    // from below the pinned height that holds another block there, or that would take the
+    // pinned block off the node's chain and not reach that height itself.
+    const pin = this.checkpoint;
+    if (pin !== null && fork < pin.height) {
+      const i = pin.height - fork - 1;
+      if (i < branch.length ? !this.side.get(branch[i]).id.equals(pin.id) : top >= pin.height) return fail('reorg_checkpoint');
+    }
     const was = { state: encodeState(this.dumpState()), work: this.work };
     const back = () => {
       this.#loadState(decodeState(was.state));
