@@ -212,8 +212,10 @@ export class QNode {
   // checkpoint: a block of the chain this node means to follow, pinned (params.js
   // pinnedCheckpoint): { height, id, work }, or null. The node follows no chain with another
   // block at that height: it syncs no such headers (header_checkpoint), takes no such block on
-  // its tip (block_checkpoint) and does not reorganise to a branch that leaves it
-  // (reorg_checkpoint). Security audit #2.
+  // its tip or off it (block_checkpoint), holds no block off its tip at or below that height once
+  // its own chain holds the pin (block_checkpoint: that branch can never hold it), syncs no chain
+  // from genesis in place of its own that would leave it (reorg_checkpoint), and reopens a stored
+  // chain only up to another block at that height. Security audit #2.
   // genesisPay: the start-payment code of a network that opens with an allocation, or
   // genesisNote: the commitment of that opening note, as a pinned genesis holds it (params.js
   // pinnedGenesis). One or the other, never both; with either, genesis.id must be the header
@@ -354,6 +356,13 @@ export class QNode {
   // then every stored block above it, checked and applied as when it first came. A block that
   // does not read back, or is refused, ends the chain before it.
   #reopen() {
+    // A stored chain with another block at the pinned height is kept only below it; the node
+    // goes on from there as from any stored block that is refused.
+    const pin = this.checkpoint;
+    if (pin !== null && this.store.height() >= pin.height && !this.store.head(pin.height).id.equals(pin.id)) {
+      for (const h of this.store.states()) if (h >= pin.height) this.store.dropState(h);
+      this.store.dropFrom(pin.height);
+    }
     const top = this.store.height();
     for (const height of this.store.states()) {
       if (height > top) {
@@ -615,6 +624,16 @@ export class QNode {
     return this.checkpoint !== null && height === this.checkpoint.height && !id.equals(this.checkpoint.id);
   }
 
+  // Is a block of this id at this height, off the tip, on a branch that can never be followed?
+  // Another block at the pinned height; or, once this node's chain holds the pin, any block at
+  // or below that height: the pinned block names its parents, so a branch from below it holds
+  // it only by being this chain.
+  #offPin(height, id) {
+    const pin = this.checkpoint;
+    if (pin === null) return false;
+    return this.#leavesPin(height, id) || (this.height >= pin.height && height <= pin.height);
+  }
+
   // Check headers in order and keep them as a run: each joins the one before, is not from this
   // node's future, has the difficulty the rule gives, and shows its work. onto: a run to go on
   // with (it is the run returned), or the height of the block of this node's chain the first
@@ -721,6 +740,12 @@ export class QNode {
     if (this.side.has(key)) {
       // A held block whose branch could not be checked the last time is tried again.
       const held = this.side.get(key);
+      // (Held while this node was below the pinned height, its branch now leaves the pin.)
+      if (this.#offPin(held.height, held.id)) {
+        this.#dropSide(key);
+        this.#trimSide();
+        return fail('block_checkpoint');
+      }
       if (held.again && held.work > this.work) return this.#reorg(key);
       return fail('block_known');
     }
@@ -734,6 +759,8 @@ export class QNode {
     }
     // A parent the node does not have, or one too far down to go back to.
     if (!parent) return fail('block_orphan');
+    // Not held, and no work counted for it: a block whose branch leaves the pinned block.
+    if (this.#offPin(parent.height + 1, id)) return fail('block_checkpoint');
     // The header alone: its time is after its parent's, its bits are the ones its parent
     // gives, and its work is done. A held block so costs its maker a block's work.
     const bits = this.dag.bitsRule(parent, h.timeMs);
@@ -837,14 +864,8 @@ export class QNode {
     for (; this.side.has(at); at = this.side.get(at).prev) branch.unshift(at);
     const fork = this.index.get(at);
     const top = this.height;
-    // A branch that leaves the pinned block is not followed, however much work it has: one
-    // from below the pinned height that holds another block there, or that would take the
-    // pinned block off the node's chain and not reach that height itself.
-    const pin = this.checkpoint;
-    if (pin !== null && fork < pin.height) {
-      const i = pin.height - fork - 1;
-      if (i < branch.length ? !this.side.get(branch[i]).id.equals(pin.id) : top >= pin.height) return fail('reorg_checkpoint');
-    }
+    // (No branch here leaves the pinned block: #offTip holds none, and drops any held before
+    // this node's chain reached the pinned height.)
     const was = { state: encodeState(this.dumpState()), work: this.work };
     const back = () => {
       this.#loadState(decodeState(was.state));
@@ -1092,6 +1113,10 @@ export class QNode {
     // The node leaves its chain only for more work, as in any fork choice; a tie stays put.
     if (over && total <= this.work) return failAt('sync_not_heavier', 1);
     if (over && count !== ahead) return failAt('sync_take', 1);
+    // A chain from genesis that would take the pinned block off this node's chain and not reach
+    // that height itself (headers past it hold it: checkHeaders). Its work is not counted.
+    const pin = this.checkpoint;
+    if (over && pin !== null && this.height >= pin.height && top < pin.height) return failAt('reorg_checkpoint', top);
     const known = this.bestWork;
     if (total > this.bestWork) this.bestWork = total;
 
