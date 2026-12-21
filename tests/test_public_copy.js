@@ -281,4 +281,17 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
     }
   });
 
+  it('every page footer falls back to the 11.2.0 release on shear-mainnet-q1', () => {
+    // (The footer names the wallet and network a page is about until the page reads them live.)
+    const pages = fs.readdirSync(path.join(root, 'site'), { recursive: true }).map(String)
+      .filter((f) => f.endsWith('.html')).map((f) => `site/${f.split(path.sep).join('/')}`);
+    const feet = [];
+    for (const rel of pages) {
+      for (const m of read(rel).matchAll(/<div data-shear-foot([^>]*)>/g)) feet.push([rel, m[1]]);
+    }
+    assert.ok(feet.length >= 9, `${feet.length} footers`);
+    const off = feet.filter(([, attrs]) => !/data-wallet-fallback="11\.2\.0"/.test(attrs) || !/data-network-fallback="shear-mainnet-q1"/.test(attrs));
+    assert.deepEqual(off, []);
+  });
+
 });
