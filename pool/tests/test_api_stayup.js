@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hostAddressLines } from '../../tests/host_addresses.js';
+import { QR_NETWORKS } from '../../crypto/qr/params.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -40,28 +41,24 @@ describe('pool UI/API cannot vanish on restart', () => {
       assert.doesNotMatch(conf, /\/fingerprint\b/, `${rel} names no /fingerprint route`);
     }
     const poolUnit = fs.readFileSync(path.join(root, 'deploy/shear-pool.service'), 'utf8');
-    assert.match(poolUnit, /SHEAR_DATA=\/var\/lib\/shear\/testnet-v13-pool$/m);
-    assert.doesNotMatch(poolUnit, /testnet-v4-pool/);
-    assert.match(poolUnit, /SHEAR_P2P_IPC=127\.0\.0\.1:30313/);
-    assert.doesNotMatch(poolUnit, /SHEAR_P2P_PORT=30303/);
-    assert.doesNotMatch(poolUnit, /SHEAR_P2P_BIND=/);
     assert.match(poolUnit, /pool\/src\/main\.js/);
-    assert.deepEqual(hostAddressLines(poolUnit), [], 'names hosts by name, never by address');
-    const sideUnit = fs.readFileSync(path.join(root, 'deploy/shear-p2p.service'), 'utf8');
-    const nodeUnit = fs.readFileSync(path.join(root, 'deploy/shear-node.service'), 'utf8');
-    for (const unit of [sideUnit, nodeUnit]) {
-      assert.match(unit, /--mode=p2p-sync/);
-      assert.match(unit, /SHEAR_P2P_PORT=30303/);
-      assert.match(unit, /p2p\.shear\.digital:30303/);
-      assert.match(unit, /r2r\.shear\.digital:30303/);
-      assert.match(unit, /b2b\.shear\.digital:30303/);
-      assert.doesNotMatch(unit, /pool\/src\/main/);
-      assert.doesNotMatch(unit, /SHEAR_HTTP=8088/);
-      assert.doesNotMatch(unit, /SHEAR_STRATUM=1111/);
-      assert.deepEqual(hostAddressLines(unit), [], 'names hosts by name, never by address');
+    // The book the unit names is one the pool serves (a lock book), so it starts and does not
+    // exit 2: mainnet, with its Sentinel node and the verifier's folder named.
+    const book = /^Environment=SHEAR_NETWORK=(\S+)$/m.exec(poolUnit)?.[1];
+    assert.equal(book, QR_NETWORKS.mainnet.name);
+    assert.match(poolUnit, /^Environment=SHEAR_SENTINEL=127\.0\.0\.1:30303$/m);
+    assert.match(poolUnit, /^Environment=SHEAR_VERIFY_DIR=\S+$/m);
+    assert.match(poolUnit, /^Environment=SHEAR_STATS=127\.0\.0\.1:8088$/m);
+    // No setting the pool does not read, and no old node or cleartext stratum port.
+    for (const name of poolUnit.matchAll(/^Environment=(SHEAR_[A-Z_]+)=/gm)) {
+      assert.ok(['SHEAR_NETWORK', 'SHEAR_SENTINEL', 'SHEAR_VERIFY_DIR', 'SHEAR_STRATUM', 'SHEAR_STATS', 'SHEAR_POOL_HOST'].includes(name[1]), name[1]);
     }
-    assert.match(sideUnit, /SHEAR_P2P_IPC=127\.0\.0\.1:30313/);
-    assert.match(sideUnit, /SHEAR_DATA=\/var\/lib\/shear\/testnet-v13-p2p$/m);
+    assert.doesNotMatch(poolUnit, /\b1111\b|testnet-v1\d|node\/src\/node\.js/);
+    assert.deepEqual(hostAddressLines(poolUnit), [], 'names hosts by name, never by address');
+    // The node is the Shear Sentinel, with its own unit; no unit starts the old node.
+    for (const gone of ['deploy/shear-p2p.service', 'deploy/shear-node.service']) {
+      assert.equal(fs.existsSync(path.join(root, gone)), false, gone);
+    }
     const p2pNgx = fs.readFileSync(path.join(root, 'deploy/nginx-p2p.shear.digital.conf'), 'utf8');
     const r2rNgx = fs.readFileSync(path.join(root, 'deploy/nginx-r2r.shear.digital.conf'), 'utf8');
     const b2bNgx = fs.readFileSync(path.join(root, 'deploy/nginx-b2b.shear.digital.conf'), 'utf8');

@@ -28,13 +28,10 @@ in the same span), `script` (the same, for a whole script),
 | `pool/src/main.js` | entry | yes | `poolNetworkGate` refuses `network_missing` / `network_unserved` (exit 2) before the hash check |
 | `node/src/help.js` | help | yes | "SHEAR_NETWORK required"; the solo recipe exports it |
 | `wallet/lib/shear_closure.dart` | wallet | yes | starts its node with `'SHEAR_NETWORK': kBookMagic` |
-| `deploy/shear-node.service` | unit | yes | `Environment=SHEAR_NETWORK=shear-testnet-v12` |
-| `deploy/shear-p2p.service` | unit | yes | `Environment=SHEAR_NETWORK=shear-testnet-v12` |
-| `deploy/shear-pool.service` | unit | yes | `Environment=SHEAR_NETWORK=shear-testnet-v12` |
+| `deploy/shear-pool.service` | unit | yes | `Environment=SHEAR_NETWORK=shear-mainnet-q1` |
 | `node/pack/shear-node.sh` | launcher | yes | exports `SHEAR_NETWORK` (testnet-v12 unless the user names one) before `node.js` |
 | `node/pack/shear-node.cmd` | launcher | yes | sets `SHEAR_NETWORK` (testnet-v12 unless the user names one) before `node.js` |
 | `node/pack/shear-node.bat` | launcher | yes | same as `shear-node.cmd` |
-| `scripts/packaging/shear-node` | launcher | yes | exports `SHEAR_NETWORK` before `node.js` |
 | `README.md` | doc | yes | the build check, the run block and the solo block name `shear-testnet-v12` |
 | `docs/V12-DISTRO-PACKS.md` | doc | yes | the `--print-config` check names `shear-testnet-v12` |
 | `docs/MAINNET.md` | doc | yes | no code block; the inline start names `SHEAR_NETWORK=shear-v1` |
@@ -66,3 +63,12 @@ in the same span), `script` (the same, for a whole script),
   at it, and the reload tool refuses a unit with no served network before it restarts.
 - A live pool unit must set `Environment=SHEAR_NETWORK=shear-testnet-v12` before this change
   is deployed, or the pool will not start (and with `RestartPreventExitStatus=2` it stops once).
+
+## Retired with the old node and the C miner
+
+- `deploy/shear-node.service`, `deploy/shear-p2p.service` and `scripts/packaging/shear-node`
+  started `node/src/node.js`, which the new chain does not have, and are deleted. The node is
+  the Shear Sentinel, with its own unit (`sentinel/pack/shear-sentinel.service`).
+  `deploy/STRATUM_CHECKLIST.md` and `deploy/reload-stratum-units.sh` described the old
+  cleartext stratum on :1111 and are deleted too. `deploy/shear-pool.service` starts the
+  mainnet pool (`shear-mainnet-q1`).
