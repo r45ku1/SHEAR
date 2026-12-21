@@ -515,3 +515,26 @@ test('headers are checked once into a run, and a chain is taken from the run a p
   assert.deepEqual(own.node.checkHeaders(all, 2), { ok: false, reason: 'malformed:qr_node_height', height: 1 });
   assert.equal(own.node.height, 1);
 });
+
+// Security audit #2: the floor alone is a figure; a cheap chain that meets it could feed a new
+// node bodies without their proofs. A node with a checkpoint (crypto/qr_node_checkpoint.test.js)
+// takes no chain without the pinned block, so a chain that forks below it feeds it nothing,
+// whatever floor it was given; the real chain, pruned, still syncs.
+test('a cheap chain of more than 1,000 blocks feeds a pinned node no body without its proofs, whatever floor it was given', () => {
+  const a = archive();
+  if (a.node.store.prunedTo() === 0) a.node.pruneProofs();
+  const f = cheap();
+  const honest = offer(a);
+  const fake = offer(f);
+  const clock = () => ({ ms: f.clock.ms });
+  const checkpoint = { height: 5, id: headerId(a.node.headers(5, 5)[0]), work: a.node.store.head(5).work };
+  assert.ok(!headerId(f.node.headers(5, 5)[0]).equals(checkpoint.id));
+  // A floor the cheap chain meets: only the pin keeps it out.
+  const n = devNode({ clock: clock(), minPrunedWork: 1n, checkpoint });
+  assert.deepEqual(n.node.syncChain(fake.headers, fake.fetch), { ok: false, reason: 'header_checkpoint', height: 5 });
+  untouched(n);
+  const r = n.node.syncChain(honest.headers, honest.fetch);
+  assert.equal(r.ok, true, r.reason);
+  assert.ok(r.pruned > 0);
+  assert.ok(stateOf(n.node).equals(stateOf(a.node)));
+});
