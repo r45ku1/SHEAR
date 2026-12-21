@@ -13684,7 +13684,7 @@ class ShearLedger implements ReadProofSink {
   /// Pool/merchant "confirmed" band. Policy, not consensus. From getpolicy.
   int confirmedNeed = 30;
 
-  /// Policy freeze: Continuum spendable stays pending even past 6.
+  /// Policy freeze: Continuum spendable stays pending even past nine confirmations.
   bool creditsFrozen = false;
 
   /// Policy freeze_reason from getpolicy (h_ratio / d_max / side_lead).
@@ -14809,7 +14809,8 @@ class ShearLedger implements ReadProofSink {
   }
 
   /// Move immature credits into spendable once the committing block is accepted.
-  /// Six confirmations is the fingerprint floor. A freeze banner does not hold them.
+  /// Nine confirmations is the floor (spendableConfirmations, with the anchor
+  /// spendReadyAt asks for). A freeze banner does not hold them.
   void settleTo(int tip) {
     if (tip > _verifiedTip) _verifiedTip = tip;
     if (tip > _sealedHeight) _sealedHeight = tip;

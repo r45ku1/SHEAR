@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tracked = (...specs) => execFileSync('git', ['ls-files', '--', ...specs], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 }).split('\n').filter(Boolean);
-const SIX = /\b(six|6)\b[^.\n]{0,30}confirm|confirm[a-z]*[^.\n]{0,30}\b(six|6)\b|confirm[^.\n]{0,60}past (six|6)\b|pending even past (six|6)\b/i;
+// (Six as a day of a month, "6 Dec 2026", is no count.)
+const MONTH = '(?!\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\b)';
+const SIX = new RegExp(`\\b(six|6)\\b${MONTH}[^.\\n]{0,30}confirm|confirm[a-z]*[^.\\n]{0,30}\\b(six|6)\\b${MONTH}|pending even past (six|6)\\b`, 'i');
 
 test('the wallet holds a coin back until nine confirmations', () => {
   const ledger = readFileSync(join(ROOT, 'wallet/lib/shear_ledger.dart'), 'utf8');
@@ -30,4 +32,6 @@ test('no wallet source, README or public page names six confirmations', () => {
     });
   }
   assert.deepEqual(hits, []);
+  // The check finds what it is for.
+  assert.ok(SIX.test('Six confirmations is the floor') && SIX.test('stays pending even past 6.') && !SIX.test('9 confirmations (owner card, 6 Dec 2026)'));
 });
