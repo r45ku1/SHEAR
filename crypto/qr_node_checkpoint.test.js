@@ -54,6 +54,8 @@ test('a mainnet Sentinel is given the pin, and the work up to it is its floor fo
   assert.equal(net.minPrunedWork, pin.work);
 });
 
+const ahead = () => ({ ms: 1_800_000_000_000n + 86_400_000n });
+
 // Two chains from one genesis: `a` of blocks 90 seconds apart, and `b`, which takes a's first
 // two blocks and goes on faster, so that its branch soon has more work. Every block is kept
 // as a node takes it.
@@ -62,7 +64,8 @@ function twoChains() {
   const blocksA = [null];
   const minerA = honestNodeMiner({ node: a.node, keys: walletKeys(), clock: a.clock });
   for (let i = 0; i < 5; i++) blocksA.push(minerA.mine().block);
-  const b = devNode();
+  // (b's clock stands past a's blocks: a node takes no header from its future.)
+  const b = devNode({ clock: ahead() });
   for (const blk of blocksA.slice(1, 3)) assert.equal(b.node.acceptBlock(blk).ok, true);
   const blocksB = blocksA.slice(0, 3);
   const minerB = honestNodeMiner({ node: b.node, keys: walletKeys(), clock: b.clock });
@@ -72,7 +75,6 @@ function twoChains() {
   return { a, b, blocksA, blocksB };
 }
 const pinOf = (x, height) => ({ height, id: headerId(x.node.headers(height, height)[0]), work: x.node.store.head(height).work });
-const ahead = () => ({ ms: 1_800_000_000_000n + 86_400_000n });
 
 test('a pinned node syncs no chain of headers with another block at the pinned height', () => {
   const { a, b } = twoChains();
