@@ -239,7 +239,11 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
     expectAbsent('wallet/README.md', /release pack/);
     expectPresent('wallet/README.md', /idle Continuum in a release build stays quiet/);
     expectAbsent('site/docs/content.js', /the released file/);
-    expectPresent('site/docs/content.js', /INTERNET granted on the APK you built, not a split APK/);
+    // The released APK holds the arm64-v8a libraries only (wallet/android/app/build.gradle.kts
+    // abiFilters): the copy says so, and never that it is one package for all ABIs.
+    expectAbsent('site/docs/content.js', /fat package|all ABIs/i);
+    expectPresent('site/docs/content.js', /The APK is one package for 64-bit ARM phones \(arm64-v8a\), not a split APK/);
+    assert.deepEqual([...read('wallet/android/app/build.gradle.kts').matchAll(/abiFilters\.add\("([^"]+)"\)/g)].map((m) => m[1]), ['arm64-v8a']);
     expectAbsent('vortices/index.html', /Build Continuum 0\.72 from https:\/\/shear\.digital\/wallet\//);
     expectAbsent('vortices/index.html', /Continuum 0\.72|not published yet/);
     expectPresent('vortices/index.html', /Get Continuum 11\.2\.0 from the <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest" rel="noopener">latest release<\/a> of <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR" rel="noopener">russell\/SHEAR<\/a>, or build it from <code>wallet\/<\/code>/);
