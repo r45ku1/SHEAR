@@ -45,22 +45,56 @@
       }
     })();
   </script>
-  <title>Shear — mainnet</title>
+  <title>Shear — She is Private</title>
   <meta name="description" content="Shear mainnet (shear-mainnet-q1): CPU PoW, Continuity-settled. A send uses a live ADMITv3 proof." />
   <link rel="icon" href="brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="css/site.css" />
-  <link rel="stylesheet" href="shared/shear-chrome.css" />
+  <link rel="stylesheet" href="shared/shear-chrome.css?v=11.2.0" />
   <link rel="stylesheet" href="css/saas-dark.css" />
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="MAIN" data-brand-base="brand/"></div>
-  <script src="shared/shear-chrome.js"></script>
+  <div id="shear-chrome-root" data-active="MAIN" data-brand-base="https://shear.digital/brand/" data-network-pill="1"><header class="top-banner" id="shear-topbar">
+  <div class="banner-brand">
+    <a href="https://shear.digital/" aria-label="Shear home">
+      <img id="shear-wordmark" class="banner-wordmark theme-img-light" alt="Shear"
+        src="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-light="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-dark="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+      <img class="banner-wordmark theme-img-dark" alt=""
+        src="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+    </a>
+  </div>
+  <nav class="nav" id="shear-nav" aria-label="Product">
+      <a class="nav-btn is-on active" href="https://shear.digital/">MAIN</a>
+      <a class="nav-btn" href="https://pool.shear.digital/">POOL</a>
+      <a class="nav-btn" href="https://explorer.shear.digital/">EXPLORER</a>
+      <a class="nav-btn" href="https://mempool.shear.digital/">MEMPOOL</a>
+      <a class="nav-btn" href="https://blunote.shear.digital/">BLU</a>
+      <a class="nav-btn" href="https://shear.digital/miner/">MINER</a>
+      <a class="nav-btn" href="https://shear.digital/node/">NODE</a>
+      <a class="nav-btn" href="https://shear.digital/wallet/">WALLET</a>
+      <a class="nav-btn" href="https://vortices.shear.digital/">VORTICES</a>
+      <a class="nav-btn" href="https://team.shear.digital/">TEAM</a>
+      <a class="nav-btn" href="https://donate.shear.digital/">DONATE</a>
+      <a class="nav-btn" href="https://shear.digital/docs/">DOCS</a>
+  </nav>
+  <div class="banner-tools">
+      <span class="shear-network-badge">Mainnet</span>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark" title="Dark">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>
+      </button>
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="shear-nav" aria-label="Open menu" title="Menu"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+  </div>
+</header></div>
+  <script src="shared/shear-chrome.js?v=11.2.0"></script>
 
 <div class="banner" role="status">
-    <strong>Mainnet.</strong> <code>shear-mainnet-q1</code> is the network every Shear program joins by default
+    <strong>Mainnet is live.</strong> Network <code>shear-mainnet-q1</code>
     <span class="banner-extra"><span class="sep">·</span> Version 11.2.0 is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>.</span>
   </div>
+
 
   <main>
     <section class="scroll-hero" id="scroll-hero" aria-label="Continuum hero">
@@ -69,8 +103,8 @@
           <div class="cui-panel cui-a">
             <div class="cui-top"><span class="cui-app">Continuum</span><span class="cui-ver">11.2.0</span></div>
             <div class="cui-label">Spendable</div>
-            <div class="cui-bal">63.649 <span>SHE</span></div>
-            <div class="cui-row"><span>In Reserve</span><span>35.000</span></div>
+            <div class="cui-bal">— <span>SHE</span></div>
+            <div class="cui-row"><span>In Reserve</span><span>—</span></div>
             <div class="cui-pills"><span>Window</span><span>Sealed</span><span class="on">Spendable</span></div>
           </div>
           <div class="cui-panel cui-b">
@@ -78,13 +112,13 @@
             <div class="cui-qr" role="img" aria-label="Shear logarithmic lattice">
               <img src="brand/mempool-lattice-receive.png" alt="" width="240" height="240" decoding="async" />
             </div>
-            <div class="cui-mono">she1q…</div>
+            <div class="cui-mono">she1q…private</div>
             <div class="cui-row soft"><span>Claim tag</span><span class="cui-chip">shc1</span></div>
           </div>
           <div class="cui-panel cui-c">
             <div class="cui-top"><span class="cui-app">Vortex</span><span class="cui-chip">Reserve</span></div>
-            <div class="cui-label">Epoch stake</div>
-            <div class="cui-bal sm">π unlocks 1 vote</div>
+            <div class="cui-label">Epoch lock</div>
+            <div class="cui-bal sm">π (1 vote) · 5.17σ (2)</div>
             <div class="cui-bars"><i></i><i></i><i class="hi"></i></div>
             <div class="cui-row soft"><span>Ballot</span><span>hashbonus ±1 rho</span></div>
           </div>
@@ -115,8 +149,8 @@
             <span class="sub">Shear mainnet</span>
           </h1>
           <p class="lede">
-            A send uses a live ADMITv3 proof. CPU proof-of-work tip,
-            <strong>Continuity-settled</strong>, live on mainnet.
+            A send uses a live <strong>ADMITv3</strong> proof under Shear's Quantum-Immune Ledger Locks. CPU proof-of-work tip,
+            <strong>Continuity-settled</strong>, live on Shear mainnet.
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" href="get-started.html">Get wallet</a>
@@ -131,24 +165,27 @@
       <div class="link-strip">
         <a class="link-chip" href="https://pool.shear.digital" rel="noopener">Pool <span class="ext">↗</span></a>
         <a class="link-chip" href="https://explorer.shear.digital" rel="noopener">Explorer <span class="ext">↗</span></a>
+        <a class="link-chip" href="/whitepaper/">White Paper</a>
+        <a class="link-chip" href="/techpaper/">Technical Paper</a>
         <a class="link-chip" href="/docs/">Docs</a>
-        <a class="link-chip" href="https://git.shear.digital/russell/SHEAR" rel="noopener">Source <span class="ext">↗</span></a>
+        <a class="link-chip" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Releases <span class="ext">↗</span></a>
       </div>
     </section>
 
     <section class="wrap section">
       <p class="section-label">Surface</p>
       <div class="section-head">
-        <h2>Built as a ledger tip</h2>
+        <h2>Built as a private ledger tip</h2>
       </div>
       <div class="bento">
         <article class="card span-3">
           <div class="card-kicker">Addresses</div>
-          <h3>Sealed notes</h3>
-          <p>Three prefixes. Spend keys stay local. Never paste a Closure key into a miner or chat.</p>
+          <h3>Private notes</h3>
+          <p>Spend keys stay local. Never paste a Closure key into a miner or chat.</p>
           <ul class="addr-list">
             <li><span class="tag">she1</span> receive</li>
-            <li><span class="tag">shc1</span> claim tag / mining</li>
+            <li><span class="tag">shc1</span> mining claim key</li>
+            <li><span class="tag">shp1</span> AFK share pickup</li>
             <li><span class="tag">shear1</span> Closure — never share</li>
           </ul>
           <a class="learn" href="docs/index.html">Learn more →</a>
@@ -157,7 +194,7 @@
         <article class="card span-3">
           <div class="card-kicker">Issuance</div>
           <h3>How SHE is created</h3>
-          <p>No premine. No ICO. CPU PoW only — scheduled pot plus a hash bonus of 1 rho for work that lands. 1 SHE = 10^11 rho.</p>
+          <p>No premine: 0 SHE at mainnet genesis. No ICO. CPU PoW only — scheduled pot plus a hash bonus of 1 rho for work that lands. 1 SHE = 10^11 rho.</p>
           <a class="learn" href="network.html">Network schedule →</a>
         </article>
 
@@ -177,21 +214,21 @@
         <article class="card span-2">
           <div class="card-kicker">Votes</div>
           <h3>Governance</h3>
-          <p>Reserve, π, hashbonus ±1 rho. 1 SHE = 10^11 rho. Pot is not on the ballot.</p>
+          <p>Reserve locks: π SHE (1 anonymous ballot) or 5.17σ SHE (2 anonymous ballots). Hashbonus ±1 rho; 1 SHE = 10^11 rho. Pot is not on the ballot.</p>
           <a class="learn" href="governance.html">Tease →</a>
         </article>
 
         <article class="card span-2">
-          <div class="card-kicker">Mixing</div>
+          <div class="card-kicker">Reserve</div>
           <h3>Vortex</h3>
-          <p>Privacy path for notes. Spec and status live in docs.</p>
+          <p>Lock π or 5.17σ SHE for anonymous ballots with lock size kept private.</p>
           <a class="learn" href="docs/index.html">Docs →</a>
         </article>
 
         <article class="card span-4">
           <div class="card-kicker">Hashpower</div>
           <h3>Mine</h3>
-          <p>Pool (ShearK-Miner + your shc1 claim tag) for most miners. Solo for operators who run a full node. Mining is ShearK-Miner — separate from the wallet. What you mine is claimed by your wallet, and by nobody else.</p>
+          <p>Pool (<code>pool.shear.digital:3334</code>, TLS, + <code>shc1</code> claim key) for most miners. Solo for operators running a Shear Sentinel node. Mining is ShearK-Miner — separate from the wallet, with optional encrypted AFK share pickup (<code>shp1</code>).</p>
           <a class="learn" href="mine.html">Pool vs solo →</a>
         </article>
       </div>
@@ -202,8 +239,8 @@
       <h2 style="margin-bottom:1rem">Short answers</h2>
       <div class="faq" role="list">
         <div class="faq-item open" role="listitem">
-          <button class="faq-q" type="button" aria-expanded="true">Which network?<span class="chev">▾</span></button>
-          <div class="faq-a">You are on <strong data-shear-network>shear-mainnet-q1</strong>, the network every Shear program joins by default. Its genesis block holds nothing (0 SHE, no premine).</div>
+          <button class="faq-q" type="button" aria-expanded="true">Which network is this?<span class="chev">▾</span></button>
+          <div class="faq-a">You are on Shear mainnet, <strong data-shear-network>shear-mainnet-q1</strong>, the network every Shear program joins by default. Its genesis block holds nothing (0 SHE, no premine). Mainnet SHE is real value: keep your wallet backup and password safe.</div>
         </div>
         <div class="faq-item" role="listitem">
           <button class="faq-q" type="button" aria-expanded="false">Is Continuum instant?<span class="chev">▾</span></button>
@@ -219,24 +256,24 @@
         </div>
         <div class="faq-item" role="listitem">
           <button class="faq-q" type="button" aria-expanded="false">Pool or solo?<span class="chev">▾</span></button>
-          <div class="faq-a">Most people use the pool (<code>pool.shear.digital:3334</code>, TLS) with ShearK-Miner and the shc1 claim tag from the wallet's Flux tab. What you mine is claimed by that wallet, and by nobody else. Continuum reads a local Sentinel on this machine, or a public or added node, and follows the chain to the tip, including blocks from while the wallet was closed. Solo needs a synced node (ibd=false) and is documented under Mine → docs. Explorer lists sealed blocks with no dest and no amount. The mempool lattice shows pending sends and purple confirming rings through 9 confirmations. Download Continuum 11.2.0 from the wallet page and Shear Sentinel 11.2.0 from the node page.</div>
+          <div class="faq-a">Most people use the pool (<code>pool.shear.digital:3334</code>, TLS) with ShearK-Miner and the shc1 claim tag from the wallet's Flux tab (plus an optional <code>shp1</code> key for encrypted AFK share pickup). What you mine is claimed by that wallet, and by nobody else. Continuum reads a local Sentinel on this machine, or a public or added node, and follows the chain to the tip, including blocks from while the wallet was closed. Solo needs a synced node (ibd=false) and is documented under Mine → docs. Explorer lists sealed blocks with no dest and no amount. The mempool lattice shows pending sends and purple confirming rings through 9 confirmations. Download Continuum 11.2.0 from the wallet page and Shear Sentinel 11.2.0 from the node page.</div>
         </div>
         <div class="faq-item" role="listitem">
           <button class="faq-q" type="button" aria-expanded="false">Can I share my shear1 address?<span class="chev">▾</span></button>
-          <div class="faq-a"><strong>No.</strong> <code>shear1</code> is Closure — never share it. Use <code>she1</code> to receive and the <code>shc1</code> claim tag to mine.</div>
+          <div class="faq-a"><strong>No.</strong> <code>shear1</code> is Closure — never share it. Use <code>she1</code> to receive, <code>shc1</code> as your mining claim key, and <code>shp1</code> for encrypted AFK share pickup.</div>
         </div>
       </div>
     </section>
 
     <section class="wrap section">
       <div class="cta-block">
-        <h2>Start on mainnet</h2>
+        <h2>Start on Shear mainnet</h2>
         <p>Wallet first (Continuum 11.2.0). Node when you want the book on this machine (Shear Sentinel 11.2.0). Mining second, with ShearK-Miner. Explorer, mempool, and the pool are the public views. Docs when you need the how-to.</p>
         <div class="cta-row" style="justify-content:center">
           <a class="btn btn-primary" href="get-started.html">Get wallet</a>
           <a class="btn btn-ghost" href="https://pool.shear.digital" rel="noopener">Open pool</a>
         </div>
-        <p class="honesty">Honest line: Spendable is opened coins with 9 confirmations. A pool balance is not a coin.</p>
+        <p class="honesty">Honest line: Shear is experimental software. Keep your <code>shewall.bin</code> backup and password safe; nobody can recover them for you.</p>
       </div>
     </section>
   </main>
@@ -245,17 +282,49 @@
     <div class="wrap footer-inner">
       <div data-shear-foot data-wallet-fallback="11.2.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
       <nav>
-        <a href="network.html">Network</a>
+        <a href="https://shear.digital/">Home</a>
+        <a href="https://shear.digital/network.html">Network</a>
         <a href="governance.html">Governance</a>
         <a href="mine.html">Mine</a>
-        <a href="docs/index.html">Docs</a>
+        <a href="https://shear.digital/docs/index.html">Docs</a>
         <a href="/wallet/">Wallet 11.2.0</a>
         <a href="/miner/">Miner</a>
         <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">Source</a>
+        <a href="https://shear.digital/privacy.html">Privacy</a>
+        <a href="https://shear.digital/legal.html">Legal &amp; licences</a>
       </nav>
     </div>
   </footer>
   <script src="js/site.js"></script>
   <script src="shared/site-identity.js"></script>
+<script>
+(function () {
+  function dash(id) {
+    var el = document.getElementById(id);
+    if (el && !el.getAttribute('data-live')) el.textContent = '—';
+  }
+  dash('nc-integral');
+  dash('nc-nodes');
+  fetch('/api/stats', { cache: 'no-store' }).then(function (r) {
+    if (!r.ok) throw new Error('stats');
+    return r.json();
+  }).then(function (s) {
+    var nodes = document.getElementById('nc-nodes');
+    if (nodes && s && Object.prototype.hasOwnProperty.call(s, 'nodesOnline') && Number.isFinite(Number(s.nodesOnline))) {
+      nodes.textContent = String(s.nodesOnline);
+      nodes.setAttribute('data-live', '1');
+    }
+    var integral = document.getElementById('nc-integral');
+    var raw = null;
+    if (s && Object.prototype.hasOwnProperty.call(s, 'circulating')) raw = Number(s.circulating);
+    else if (s && Object.prototype.hasOwnProperty.call(s, 'circulatingNanos')) raw = Number(s.circulatingNanos) / 100000000000;
+    if (integral && raw !== null && Number.isFinite(raw)) {
+      integral.textContent = String(raw);
+      integral.setAttribute('data-live', '1');
+    }
+  }).catch(function () {});
+})();
+</script>
+
 </body>
 </html>

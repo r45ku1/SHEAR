@@ -43,6 +43,10 @@ html[data-theme="light"] .top-banner a.nav-btn.is-on {
   background: var(--shear-chrome-accent-dim) !important;
 }
 
+html[data-theme="light"] .shear-network-badge::before {
+  box-shadow: 0 0 6px rgba(20, 184, 166, 0.35);
+}
+
 @media (max-width: 1024px) {
   html[data-theme="light"] .top-banner > .nav,
   html[data-theme="light"] .top-banner .nav {
@@ -143,7 +147,7 @@ html[data-theme="light"] a.nav-btn {
   justify-content: center;
   text-align: center;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 4px;
   color: var(--shear-chrome-text-dim);
   text-decoration: none;
   font-family: var(--shear-chrome-font);
@@ -184,6 +188,31 @@ a.nav-btn.active.is-on,
   gap: 6px;
   margin-left: auto;
   justify-self: end;
+}
+
+/* Network badge (same on every surface when the page asks for it) */
+.shear-network-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-family: var(--shear-chrome-font);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--shear-chrome-hairline-strong);
+  color: var(--shear-chrome-accent);
+  background: var(--shear-chrome-accent-dim);
+}
+.shear-network-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--shear-chrome-accent);
+  box-shadow: 0 0 6px rgba(94, 234, 212, 0.28);
 }
 
 button.theme-toggle,
@@ -381,3 +410,9 @@ html[data-theme="dark"] img.theme-img-dark { display: block; }
   button.nav-toggle,
   .top-banner button.nav-toggle { display: none; }
 }
+
+/* Nav pin: px sizes match pool.shear.digital (root 15px) on every page, whatever the page's root font-size. */
+a.nav-btn,
+.top-banner a.nav-btn,
+html[data-theme="dark"] a.nav-btn,
+html[data-theme="light"] a.nav-btn { font-size: 10.8px; }

@@ -46,11 +46,11 @@
     })();
   </script>
   <title>Continuum Wallet — Shear</title>
-  <meta name="description" content="Continuum 11.2.0 — the Shear wallet. Copy ID. Claim tag for mining." />
+  <meta name="description" content="Continuum 11.2.0 — the Shear wallet. Copy ID. Claim tag for mining. She is Private." />
   <link rel="icon" href="../brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="../brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="../css/site.css" />
-  <link rel="stylesheet" href="../shared/shear-chrome.css" />
+  <link rel="stylesheet" href="../shared/shear-chrome.css?v=11.2.0" />
   <link rel="stylesheet" href="../css/saas-dark.css" />
   <style>
     .wallet-hero {
@@ -148,21 +148,21 @@
     .vs-grid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
     @media (max-width:700px){ .vs-grid { grid-template-columns:1fr; } }
   </style>
-  <link rel="stylesheet" href="/fonts/greatvibes/great-vibes.css"/>
+  <link rel="stylesheet" href="/fonts/greatvibes/great-vibes.css" />
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="WALLET" data-brand-base="../brand/"></div>
+  <div id="shear-chrome-root" data-active="WALLET" data-brand-base="../brand/" data-network-pill="1"></div>
   <script src="../shared/shear-chrome.js"></script>
 
   <div class="banner" role="status">
-    <strong>Continuum 11.2.0.</strong> Mainnet, <code>shear-mainnet-q1</code>, is the default network of the wallet
+    <strong>Continuum 11.2.0 · Shear mainnet.</strong> Network <code>shear-mainnet-q1</code>, the default network of the wallet
   </div>
 
   <section class="wallet-hero">
     <div class="wrap">
-      <p class="wallet-kicker">Continuum · 11.2.0</p>
+      <p class="wallet-kicker">Continuum · release 11.2.0</p>
       <h1 class="wallet-manifesto">THIS IS IT, THIS IS THE CONTINUUM OF CRYPTOCURRENCIES</h1>
-      <p class="wallet-sub">Shear mainnet</p>
+      <p class="wallet-sub">She is Private</p>
       <p class="wallet-lede">
         Copy ID when someone pays you. Give your miner the claim tag from Flux.
         Six tabs. One password. Continuum reads a local Sentinel on this machine (127.0.0.1:44044) or a public or added node that is not on this device. Reading your balance and history sends a node nothing about your addresses or keys. Spendable is opened coins with 9 confirmations.
@@ -179,8 +179,8 @@
     <section class="wrap section-sm">
       <div class="feat-grid">
         <article class="feat">
-          <h3>ADMITv3</h3>
-          <p>A send uses a live ADMITv3 proof. Offer <code>she1</code>. Incoming coin lands on revolving <code>ssa1</code>. Rest-frame stays in Closure.</p>
+          <h3>Confidential amounts</h3>
+          <p>ADMITv3 membership. Offer <code>she1</code>. Incoming coin lands on revolving <code>ssa1</code>. Rest-frame stays in Closure.</p>
         </article>
         <article class="feat">
           <h3>Copy ID · Claim tag</h3>
@@ -196,10 +196,91 @@
     <section class="wrap section" id="downloads">
       <p class="section-label">Download</p>
       <h2 style="margin:0 0 .35rem">Continuum <span style="color:var(--accent)">11.2.0</span></h2>
-      <p style="color:var(--text-dim);margin:0 0 1rem">Continuum 11.2.0 is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>). Pick the file for your device: <code>shear-wallet-11.2-windows.zip</code> on Windows, <code>shear-wallet-11.2-linux.zip</code> on Linux, <code>shear-wallet-11.2-archlinux.zip</code> on Arch Linux, <code>shear-wallet-11.2-android.apk</code> on Android. The SHA-256 of each file is in <code>SHA256SUMS.txt</code> on the same page. To build it yourself, build it from <code>wallet/</code> in this tree. On Android, export shewall.bin before replacing an older install, then sideload the APK. Set a password, export the backup from Closure, and use a local Sentinel or a public or added node. shear restore imports that sealed file, not a raw seed.</p>
-      <div class="cta-row" style="margin-top:0">
+      <p style="color:var(--text-dim);margin:0 0 1rem">Windows, Linux, Arch Linux and Android builds of Continuum 11.2.0 are on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>). The SHA-256 of each file is in <code>SHA256SUMS.txt</code> on the same page. To build it yourself, build it from <code>wallet/</code> in this tree. Unzip a desktop build and open it from a stable folder. On Android, export <code>shewall.bin</code> from Closure before replacing an older install, then sideload the APK. Set a password, export the backup from Closure, and use a local Sentinel or a public or added node. shear restore imports that sealed file, not a raw seed.</p>
+      <div class="dl-grid">
+        <article class="dl-card">
+          <h3>Windows</h3>
+          <p>Unzip the archive and double-click <code>shear_wallet.exe</code>.</p>
+          <div class="dl-meta"><code>shear-wallet-11.2-windows.zip</code></div>
+          <a class="btn btn-primary" style="align-self:flex-start" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Latest release ↗</a>
+        </article>
+        <article class="dl-card">
+          <h3>Linux</h3>
+          <p>Unzip and launch <code>shear_wallet</code>. Do not keep running from Downloads forever — move it somewhere stable.</p>
+          <div class="dl-meta"><code>shear-wallet-11.2-linux.zip</code></div>
+          <a class="btn btn-primary" style="align-self:flex-start" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Latest release ↗</a>
+        </article>
+        <article class="dl-card">
+          <h3>Arch Linux</h3>
+          <p>Arch-oriented package of the same Continuum wallet. Unzip and launch <code>shear_wallet</code>.</p>
+          <div class="dl-meta"><code>shear-wallet-11.2-archlinux.zip</code></div>
+          <a class="btn btn-primary" style="align-self:flex-start" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Latest release ↗</a>
+        </article>
+        <article class="dl-card">
+          <h3>Android APK</h3>
+          <p>Sideload the Continuum 11.2.0 APK. Fingerprint / face unlock stays on-device.</p>
+          <div class="dl-meta"><code>shear-wallet-11.2-android.apk</code></div>
+          <a class="btn btn-primary" style="align-self:flex-start" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Latest release ↗</a>
+        </article>
+      </div>
+      <div class="cta-row" style="margin-top:1rem">
         <a class="btn btn-primary" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Download Continuum 11.2.0 ↗</a>
         <a class="btn btn-ghost" href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub mirror ↗</a>
+      </div>
+    </section>
+
+    <section class="wrap section" id="sentinel">
+      <p class="section-label">Sentinel node</p>
+      <h2 style="margin:0 0 .35rem">Run a Sentinel node — <span style="color:var(--accent)">zero setup</span></h2>
+      <p style="color:var(--text-dim);margin:0 0 1rem">A Sentinel node is a full node of Shear's Quantum-Immune Ledger Locks, and running one is the simplest way to strengthen the network. Download Shear Sentinel 11.2.0 from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>, unzip, and double-click <code>shear-sentinel.cmd</code> on Windows (or run <code>./shear-sentinel</code> on Linux). With no options it joins Shear mainnet by itself. It checks the chain on its own, keeps no wallet keys, and every node you run helps decentralize Shear mainnet. Notes on this chain pass ADMITv3. Step-by-step help is on the <a href="/node/">node page</a>.</p>
+      <div class="dl-grid">
+        <article class="dl-card">
+          <h3>Sentinel · Windows</h3>
+          <p>Unzip, then double-click <code>shear-sentinel.cmd</code>. Zero setup. Leave the window open while it syncs.</p>
+          <div class="dl-meta"><code>shear-sentinel-11.2.0-win-x64.zip</code></div>
+        </article>
+        <article class="dl-card">
+          <h3>Sentinel · Linux</h3>
+          <p>Extract the archive, <code>cd</code> into the folder and run <code>./shear-sentinel</code>. Zero setup.</p>
+          <div class="dl-meta"><code>shear-sentinel-11.2.0-linux-x64.tar.gz</code></div>
+        </article>
+        <article class="dl-card">
+          <h3>Sentinel · Debian / Ubuntu</h3>
+          <p>Install with <code>sudo apt install ./shear-sentinel_11.2.0_amd64.deb</code>. See the <a href="/node/">node page</a> for the service it adds.</p>
+          <div class="dl-meta"><code>shear-sentinel_11.2.0_amd64.deb</code></div>
+        </article>
+        <article class="dl-card">
+          <h3>Sentinel · Arch Linux</h3>
+          <p>Put <code>PKGBUILD</code> beside <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code> and run <code>makepkg -si</code>.</p>
+          <div class="dl-meta"><code>PKGBUILD</code></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap section" id="miner">
+      <p class="section-label">ShearK-Miner</p>
+      <h2 style="margin:0 0 .35rem">ShearK-Miner</h2>
+      <p style="color:var(--text-dim);margin:0 0 1rem">The Shear miner for Windows and Linux, ShearK-Miner 11.2.0, on the same <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>. Give it the claim tag, worker tag and pickup key from the wallet Flux tab. Setup steps are on the <a href="/miner/">miner page</a>.</p>
+      <div class="dl-grid">
+        <article class="dl-card">
+          <h3>ShearK-Miner · Windows</h3>
+          <p>Unzip, then run <code>shear-k.cmd</code> with the options on the miner page.</p>
+          <div class="dl-meta"><code>ShearK-Miner-11.2.0-win-x64.zip</code></div>
+        </article>
+        <article class="dl-card">
+          <h3>ShearK-Miner · Linux</h3>
+          <p>Extract the archive, then run <code>./shear-k</code> with the options on the miner page.</p>
+          <div class="dl-meta"><code>ShearK-Miner-11.2.0-linux-x64.tar.gz</code></div>
+        </article>
+        <article class="dl-card">
+          <h3>Checksums</h3>
+          <p>SHA-256 checksum of every file in the release. On Linux run <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code>; on Windows use <code>Get-FileHash</code> in PowerShell.</p>
+          <div class="dl-meta"><code>SHA256SUMS.txt</code></div>
+        </article>
+      </div>
+      <div class="cta-row" style="margin-top:1rem">
+        <a class="btn btn-ghost" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Latest release →</a>
+        <a class="btn btn-ghost" href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub mirror →</a>
       </div>
     </section>
 
@@ -209,7 +290,7 @@
         <div class="panel preferred">
           <span class="badge">This page</span>
           <h3>Continuum = wallet</h3>
-          <p>Continuum, Flow send/receive, Vortex, Flux, Shearview (with Advanced / raw), Closure (settings). Password + <code>shewall.bin</code>. Does <strong>not</strong> mine. Shearview lists each payment to your dest once. Younger than 9 confirmations stays pending.</p>
+          <p>Six tabs: Continuum, Flow, Flux, Vortex, Shearview, Closure. Password + <code>shewall.bin</code>. Does <strong>not</strong> mine. Shearview lists each payment to your dest once. Younger than 9 confirmations stays pending.</p>
           <div class="cta-row" style="margin-top:1rem">
             <a class="btn btn-primary" href="/get-started.html">Get-started flow →</a>
           </div>
@@ -231,6 +312,7 @@
         <div class="cta-row">
           <a class="btn btn-ghost" href="/docs/#/wallet">Docs · Wallet →</a>
           <a class="btn btn-ghost" href="/docs/#/continuum">Docs · Continuum →</a>
+          <a class="btn btn-ghost" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Latest release</a>
         </div>
       </div>
     </section>
@@ -240,10 +322,11 @@
     <div class="wrap footer-inner">
       <div data-shear-foot data-wallet-fallback="11.2.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
       <nav>
-        <a href="/">Main</a>
-        <a href="/get-started.html">Get started</a>
-        <a href="/miner/">Miner</a>
-        <a href="/docs/">Docs</a>
+        <a href="https://shear.digital/">Home</a>
+        <a href="https://shear.digital/network.html">Network</a>
+        <a href="https://shear.digital/docs/index.html">Docs</a>
+        <a href="https://shear.digital/privacy.html">Privacy</a>
+        <a href="https://shear.digital/legal.html">Legal &amp; licences</a>
       </nav>
     </div>
   </footer>

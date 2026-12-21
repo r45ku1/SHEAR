@@ -46,7 +46,7 @@
     })();
   </script>
   <title>Get started — Shear</title>
-  <meta name="description" content="High-level Shear wallet steps on mainnet (shear-mainnet-q1). Mining is separate (ShearK)." />
+  <meta name="description" content="Set up the Shear wallet and ShearK-Miner step by step, so mined shares are picked up and claimed into Spendable by themselves." />
   <link rel="icon" href="brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="css/site.css" />
@@ -58,60 +58,139 @@
   <script src="shared/shear-chrome.js"></script>
 
 <div class="banner" role="status">
-    <strong>Mainnet.</strong> <code>shear-mainnet-q1</code> is the network every Shear program joins by default
-    <span class="sep">·</span>
-    Continuum <strong>11.2.0</strong>
+    <strong>Mainnet is live.</strong> Network <code>shear-mainnet-q1</code>
   </div>
 
   <main>
     <div class="wrap page-hero">
-      <p class="section-label">Wallet</p>
+      <p class="section-label">Wallet and miner</p>
       <h1>Get started</h1>
-      <p class="lede">Download Continuum 11.2.0, keep shewall.bin, then let a node fill Shearview. Deep OS notes live in the docs. The node is Shear Sentinel 11.2.0.</p>
+      <p class="lede">This page walks you through every step, from a new wallet to mining on the pool and having your mined coins land in your wallet by themselves. You need two programs: the <strong>Continuum</strong> wallet, and <strong>ShearK-Miner</strong>, which does the mining. The wallet joins Shear mainnet by itself. Locks on this chain are Shear's Quantum-Immune Ledger Locks. Every note passes ADMITv3 before it can be spent.</p>
     </div>
 
     <section class="wrap section">
-      <div class="grid-2">
-        <div class="panel">
-          <h3>Continuum steps</h3>
-          <ol class="steps">
-            <li><strong>Download Continuum 11.2.0</strong> for shear-mainnet-q1 from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-wallet-11.2-windows.zip</code>, <code>shear-wallet-11.2-linux.zip</code>, <code>shear-wallet-11.2-archlinux.zip</code> or <code>shear-wallet-11.2-android.apk</code>. Check it against <code>SHA256SUMS.txt</code> on the same page, or build it from <code>wallet/</code> in this tree. Android has no full node: it reads a public or added node. A desktop node is Shear Sentinel 11.2.0, from the node page.</li>
-            <li><strong>Set a password</strong> and store it offline. There is no recovery email. shear restore opens a password-sealed shewall.bin. It does not import a raw spend seed.</li>
-            <li><strong>Create or restore</strong>, then note your <code>she1</code>. Continuum reads a local Sentinel on this machine (127.0.0.1:44044), or a public or added node: Shear's public Sentinels, or a node you add in Closure. Reading your balance and history sends a node nothing about your addresses or keys. Empty blocks do not appear.</li>
-            <li><strong>Export backup</strong> as <code>shewall.bin</code> from Closure and keep it offline. On Android, export before you uninstall an older install, then sideload this Continuum wallet.</li>
-            <li><strong>Wait for Continuity</strong>. Spendable is opened coins with 9 confirmations. Younger seals stay pending. A pool balance does not become Spendable. Mine with ShearK-Miner and the shc1 claim tag from Flux: what you mine is claimed by this wallet, and by nobody else.</li>
-          </ol>
-          <div class="note">Mining is <strong>not</strong> inside Continuum. Use ShearK separately — see Mine.</div>
-        </div>
-        <div class="panel">
-          <h3>Address cheat-sheet</h3>
-          <ul class="addr-list">
-            <li><span class="tag">she1</span> share to receive</li>
-            <li><span class="tag">shc1</span> claim tag for mining</li>
-            <li><span class="tag warn-line">shear1</span> Closure — never share</li>
-          </ul>
-          <div class="note" style="margin-top:1rem">
-            Tip pin: Continuum <strong>11.2.0</strong> · network <strong data-shear-network>shear-mainnet-q1</strong> · algo <strong>ShearHash-v3</strong>
-          </div>
-          <div class="cta-row" style="margin-top:1.25rem">
-            <a class="btn btn-primary" href="mine.html">Next: Mine</a>
-            <a class="btn btn-ghost" href="/docs/">Docs →</a>
-            <a class="btn btn-soft" href="/wallet/">Continuum hub →</a>
-          </div>
-        </div>
+      <div class="panel">
+        <h2>What you need</h2>
+        <ul>
+          <li><strong>The Continuum wallet</strong> for Windows, Linux, or Android. This holds your coins and claims what you mine.</li>
+          <li><strong>ShearK-Miner</strong> for Windows or Linux. This is the program that mines. It runs on a computer, not on a phone.</li>
+          <li><strong>Optional: Shear Sentinel</strong>, your own node, for Windows or Linux. You do not need it to mine on the pool.</li>
+        </ul>
+        <p>All downloads are on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>), version 11.2.0. The wallet downloads are also listed on the <a href="/wallet/">wallet page</a>, the node on the <a href="/node/">node page</a> and the miner on the <a href="/miner/">miner page</a>; each also builds from source. The how-to for explorer, mempool, pool, and the share lattice is in the docs under <a href="/docs/#/surfaces">Pages and builds</a>.</p>
+        <p>Each download comes with a <code>SHA256SUMS.txt</code> file. You can use it to check that your download arrived complete.</p>
       </div>
     </section>
-      <section class="wrap section-sm">
+
+    <section class="wrap section">
       <div class="panel">
-        <h3>Download or build</h3>
-        <p>Every pack is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>), and the SHA-256 of each file is in <code>SHA256SUMS.txt</code> on the same page. Continuum 11.2.0 is on the wallet page, Shear Sentinel 11.2.0 on the node page and ShearK-Miner 11.2.0 on the miner page; each also builds from source. The how-to for explorer, mempool, pool, and the share lattice is in the docs under Pages and builds.</p>
-        <div class="cta-row" style="margin-top:0.85rem">
-          <a class="btn btn-primary" href="/wallet/">Open Continuum hub →</a>
-          <a class="btn btn-soft" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Latest release ↗</a>
-        </div>
+        <h2>Step 1 — Set up the Continuum wallet and Flux</h2>
+        <ol class="steps">
+          <li><strong>Install and open the wallet.</strong> On Windows or Linux, unzip the package into a folder you will keep, then start the wallet program in that folder. On Android, install the APK.</li>
+          <li><strong>Create your wallet.</strong> Choose a password and type it again, then tap <strong>Set password</strong>. The password field has a show and hide control. There is no recovery phrase to write down.</li>
+          <li><strong>Back it up.</strong> Your wallet is one file, <code>shewall.bin</code>. Open the <strong>Closure</strong> tab and use <strong>Export shewall.bin</strong>. Keep that file and its password in a safe place, apart from each other. Together they bring back the same wallet on any device, with <strong>Import shewall.bin</strong>.</li>
+          <li><strong>Open the Flux (<code>Φ</code>) tab</strong> in the bar along the bottom. Flux is the mining part of the wallet.</li>
+          <li><strong>Switch <em>Has this wallet mined?</em> to ON.</strong> The first time, the wallet asks you to agree that it may contact the pool; accept it. When this switch is ON, the wallet asks the pool for your sealed shares and claims them into Spendable by itself. When it is OFF, the wallet never asks any pool for shares and claims nothing by itself.</li>
+          <li><strong>Make your worker tag.</strong> Still in Flux, tap <strong>Generate worker tag</strong>. This is a random name for your miner. It is not made from your wallet, so the pool cannot tie it to your coins. Your wallet looks for your shares at the pool under this name, so your miner must use exactly this tag.</li>
+          <li><strong>Copy three things from the Flux tab:</strong>
+            <ul>
+              <li>Your <strong>claim tag</strong> (<code>shc1...</code>, 87 characters). It tells the chain which wallet gets to claim what you mine. Only that wallet can claim it.</li>
+              <li>Your <strong>worker tag</strong>. It tells the pool which name your shares are left under.</li>
+              <li>Your <strong>pickup key</strong> (<code>shp1...</code>, a very long line). It lets the miner seal your mined shares so that only your wallet can open them. The pool cannot read them. Your wallet can then collect them by itself, even for shares mined while the wallet was closed.</li>
+            </ul>
+          </li>
+        </ol>
+        <div class="note">Copy each value whole, with its Copy button. Do not mix them up: the claim tag starts with <code>shc1</code>, and the pickup key starts with <code>shp1</code>.</div>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Step 2 — Set up ShearK-Miner</h2>
+        <ol class="steps">
+          <li><strong>Unpack it.</strong> On Windows, unzip <code>ShearK-Miner-11.2.0-win-x64.zip</code>. On Linux, extract <code>ShearK-Miner-11.2.0-linux-x64.tar.gz</code>. Open the folder that was unpacked. It already holds everything the miner needs, so nothing else has to be installed.</li>
+          <li><strong>Open a terminal in that folder.</strong> On Windows, a Command Prompt in the miner folder. On Linux, any terminal in the miner folder.</li>
+          <li><strong>Start mining</strong> with your claim tag, your worker tag and your pickup key on the public pool:
+            <br/><code>./shear-k --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker rig1 --pickup-key shp1...</code>
+            <ul>
+              <li><code>--claim-key</code> — your <code>shc1...</code> claim tag.</li>
+              <li><code>--worker</code> — replace <code>rig1</code> with your <strong>worker tag</strong> from the Flux tab, exactly as the wallet shows it. If you run more than one mining computer, use the same worker tag on each.</li>
+              <li><code>--pickup-key</code> — your <code>shp1...</code> pickup key, whole.</li>
+              <li>On Windows, run <code>shear-k.cmd</code> with the same options.</li>
+            </ul>
+          </li>
+          <li><strong>Why <code>--tls</code>?</strong> The public pool is <code>pool.shear.digital:3334</code>, over TLS, so keep <code>--tls</code>: the miner then connects with TLS, the pool's certificate checked. The miner takes port 443 as TLS by itself, and any other port only with <code>--tls</code>. It sends a pickup key to a pool on another machine only over TLS.</li>
+          <li><strong>The pool fee (optional).</strong> When it starts, the miner prints what the pool takes of each share. <code>--max-fee</code> sets the most you allow: 0, 0.5, 1, 1.5 or 2. The default is 2, the most any pool may take, and if the pool asks more than your limit, the miner does not mine on it.</li>
+          <li><strong>Leave it running.</strong> The window shows the miner working. Leave it open while you mine.</li>
+        </ol>
+        <div class="note">The miner only tells the pool your worker tag, and nothing else about you. It sends no reports and checks for no updates.</div>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Step 3 — Watch automatic pool payments land</h2>
+        <ol class="steps">
+          <li>Keep <strong>Has this wallet mined?</strong> switched ON in the <strong>Flux</strong> tab.</li>
+          <li>As your miner finds shares and the pool finds blocks, your sealed shares are left at the pool. Your wallet collects them by itself while it is open.</li>
+          <li>The shares the wallet can claim show under <strong>Claimable</strong> in <strong>Flux</strong>. With the switch ON, the wallet claims them by itself, so you do not need to press <strong>Claim</strong>.</li>
+          <li>Once the claim is confirmed on the chain, the coins move into <strong>Spendable</strong>. Spendable counts coins with nine confirmations. It is the first figure on the <strong>Continuum</strong> tab, and the payment also shows in <strong>Shearview</strong>.</li>
+        </ol>
+        <p><strong>The manual backup way.</strong> Before it sends each share, the miner always saves that share's secret on your computer, in a file called <code>sheark-shares.jsonl</code> in its data folder:</p>
+        <ul>
+          <li>Windows: <code>%LOCALAPPDATA%\Shear\shear-mainnet-q1\sheark-shares.jsonl</code></li>
+          <li>Linux: <code>~/.local/share/shear/shear-mainnet-q1/sheark-shares.jsonl</code></li>
+        </ul>
+        <p>If you ever mine without a pickup key, or the pool no longer holds some older shares, bring this file into the wallet: open <strong>Flux</strong> and tap <strong>Import mined shares</strong>. Anyone who has this file could try to claim your shares, so keep it private and do not send it to anyone.</p>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Step 4 — Optional: run your own Sentinel node</h2>
+        <p>Shear Sentinel is a full node of Shear's Quantum-Immune Ledger Locks. You do not need it for pool mining: with no node on your machine, the wallet reads a public or added node.</p>
+        <ol class="steps">
+          <li>Download Shear Sentinel 11.2.0 for Windows or Linux from the <a href="/node/">node page</a> and unpack it.</li>
+          <li>On Linux, run <code>./shear-sentinel</code>. On Windows, double-click <code>shear-sentinel.cmd</code>.</li>
+          <li>It needs no setup. It joins Shear mainnet, and its window shows a <code>node up:</code> line, then its height and peers. Stop it with Ctrl+C.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>Quick checklist and troubleshooting</h2>
+        <ul>
+          <li><strong>Has this wallet mined?</strong> is ON in Flux, and you accepted the pool question.</li>
+          <li><code>--claim-key</code> holds your <code>shc1...</code> claim tag, all 87 characters.</li>
+          <li><code>--pickup-key</code> holds your <code>shp1...</code> pickup key, whole, with no spaces or line breaks.</li>
+          <li><code>--worker</code> is exactly the worker tag shown in Flux. If it is different, the wallet looks under the wrong name and will not find your shares.</li>
+          <li><code>--pool</code> is <code>pool.shear.digital:3334</code>, with <code>--tls</code>.</li>
+          <li>If the miner says the pickup key needs a TLS connection, add <code>--tls</code>.</li>
+          <li>If the miner says a character is mistyped or missing, copy the pickup key from the wallet again.</li>
+          <li>Check the pool at <a href="https://pool.shear.digital">pool.shear.digital</a> and the explorer at <a href="https://explorer.shear.digital">explorer.shear.digital</a>.</li>
+          <li>If automatic pickup does not bring your shares in, use <strong>Import mined shares</strong> in Flux with your <code>sheark-shares.jsonl</code> file.</li>
+        </ul>
+        <div class="note">For more about the miner, see the <a href="/miner/">miner page</a>.</div>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <div class="panel">
+        <h2>The six tabs</h2>
+        <p>The bar along the bottom of the wallet has six tabs, in this order.</p>
+        <ol class="steps">
+          <li><strong>Continuum (<code>∇·J = 0</code>).</strong> Your real <strong>Spendable</strong> balance is the first figure after login. Your public pay code is <code>she1...</code>. Use Copy or Show QR so someone can pay you. The payment stays private.</li>
+          <li><strong>Flow (<code>J^μ</code>).</strong> Send SHE, Receive, and <strong>Cypher (<code>|ψ⟩</code>)</strong> private codes.</li>
+          <li><strong>Flux (<code>Φ</code>).</strong> The mining hub. It shows <strong>Claimable</strong> mined credit, the <strong>Claim</strong> button, <strong>Has this wallet mined?</strong>, and <strong>Import mined shares</strong>, plus your claim tag, pickup key, worker tag and <strong>My miner stats</strong>.</li>
+          <li><strong>Vortex (<code>Ω^{μν}</code>).</strong> The Reserve. Lock whole units of <strong><code>π</code> SHE (<code>3.14159265358 SHE</code>, 1 vote)</strong> or <strong><code>5.17σ</code> (<code>5.17 SHE</code>, 2 votes via two separate hidden ballot tags)</strong>. Claim each locked return with its stake claim here, and vote in private.</li>
+          <li><strong>Shearview (<code>S_{μν}</code>).</strong> The block explorer built into the wallet.</li>
+          <li><strong>Closure (<code>G_{μν}</code>).</strong> Settings. See connected nodes. <strong>My pool</strong> checks <code>https://pool.shear.digital</code>. Change the password. Export <code>shewall.bin</code>. The wallet's <code>shear1</code> ID is private to you and is never shared publicly.</li>
+        </ol>
       </div>
     </section>
   </main>
+
+
 
   <footer class="footer">
     <div class="wrap footer-inner">

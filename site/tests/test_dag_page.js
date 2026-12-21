@@ -100,7 +100,7 @@ describe('BluNotes page (blunote.shear.digital)', () => {
     assert.doesNotMatch(page, /GHOSTDAG/);
     assert.doesNotMatch(page, /GH\/s|sol\/s|hashes per second/i);
     const labels = navLabels(page);
-    assert.deepEqual(labels, ['MAIN', 'POOL', 'EXPLORER', 'MEMPOOL', 'BLU', 'MINER', 'NODE', 'WALLET', 'VORTICES', 'DOCS']);
+    assert.deepEqual(labels, ['MAIN', 'POOL', 'EXPLORER', 'MEMPOOL', 'BLU', 'MINER', 'NODE', 'WALLET', 'VORTICES', 'TEAM', 'DONATE', 'DOCS']);
     const nginx = fs.readFileSync(path.join(here, '../../deploy/nginx-dag.shear.digital.conf'), 'utf8');
     assert.match(nginx, /server_name dag\.shear\.digital;/);
     assert.match(nginx, /return 301 https:\/\/blunote\.shear\.digital\$request_uri;/);

@@ -45,15 +45,14 @@ describe('shear.digital/docs', () => {
     assert.match(content, /ShearK-Miner/);
     assert.doesNotMatch(content, /ShearK(?:-Miner)? 3\.1/);
     assert.match(content, /Copy dest/);
-    assert.match(content, /hasher dest/);
+    assert.match(content, /paid once, in the block that first commits the share/);
     assert.match(content, /ShearHash-v3/);
     assert.match(content, /shewall\.bin/);
     assert.match(content, /Continuum/);
     assert.match(content, /0\.001 SHE/);
-    assert.match(content, /all of <code>L<\/code> is paid to that block/);
-    assert.match(content, /finder-fee/);
-    assert.match(content, /splits <code>L<\/code> by work/);
-    assert.match(content, /one public finder-fee note/);
+    assert.match(content, /The levy is paid to the miners of the block that includes the transaction/);
+    assert.match(content, /split by work across the share DAG \(DINS\)/);
+    assert.doesNotMatch(content, /finder-fee note/);
     assert.doesNotMatch(content, /reserve-fee/);
     assert.doesNotMatch(content, /vault fee bank/);
     assert.match(content, /not sent - try again/);
@@ -68,8 +67,9 @@ describe('shear.digital/docs', () => {
     assert.doesNotMatch(content, /The Join/);
     assert.doesNotMatch(content, /join1\./);
     assert.match(content, /not instant/);
-    assert.match(content, /after 9 confirmations while the pool shows sent/);
-    assert.match(content, /wallet\/sync bug/);
+    assert.match(content, /shown on its own Anchoring line for up to 7 blocks, not as Spendable/);
+    assert.match(content, /a failed read shows as "syncing" or as the error itself, never as zero/);
+    assert.doesNotMatch(content, /until soak is green/);
     assert.match(content, /Tx detail/);
     assert.match(content, /https:\/\/pool\.shear\.digital/);
     assert.match(content, /pool HUD is not spendable/);
@@ -181,8 +181,8 @@ describe('shear.digital/docs', () => {
     // The old anchor still opens the page.
     assert.match(content, /P\['dins-dag'\] = P\['dins'\];/);
     assert.match(content, /Deterministic In-Node Shares/);
-    assert.match(content, /blue set, sorted by identity/);
-    assert.match(content, /not paid again from a second hash leg/);
+    assert.match(content, /credits every valid share in full/);
+    assert.match(content, /Each block pays its whole total \(pot, hash bonus and levy/);
     assert.match(content, /a public or added node/);
     assert.doesNotMatch(content, /Connect Bare/i);
     assert.match(content, /Continuum 11\.2\.0 is this wallet\./);
@@ -198,8 +198,8 @@ describe('shear.digital/docs', () => {
     assert.doesNotMatch(content, /a recorded tip resumes and does not pull/);
     assert.doesNotMatch(content, /Startup does not pull a bootstrap/);
     assert.doesNotMatch(content, /Extract the wallet zip/);
-    assert.match(content, /protocol-spendable after 9 confirmations. A low hash ratio does not hold pool credits/);
-    assert.match(content, /An epoch is 150 days\./);
+    assert.match(content, /Spendable equals exactly what a send can use/);
+    assert.match(content, /An epoch is 150 days on mainnet, measured in blocks \(960 a day\)\./);
     assert.doesNotMatch(content, /explorer reports amounts, dests/);
     assert.match(content, /no amounts or private names/);
     assert.doesNotMatch(content, /boot\.shear\.digital/);

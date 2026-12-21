@@ -472,3 +472,100 @@ describe('the public pages name the published 11.2.0 release', () => {
     for (const tag of ['0.72', 'v0.73', '11.1.0', '11.2', 'v19', 'shear-11.4.0']) assert.equal(await foot(tag), `Continuum ${VERSION} · ${MAINNET}`, tag);
   });
 });
+
+// The live chrome showed a "Mainnet" badge beside the theme toggle. It is the network badge: the
+// mount root asks for it with data-network-pill="1", the one shared chrome script renders it (a
+// page with a prerendered nav writes the same span), and no testnet name is left in its markup,
+// code or style.
+describe('the network badge', () => {
+  const HOMES = ['site/shared', 'pool/public/shared', 'explorer/shared', 'mempool/shared'];
+  const BADGE = '<span class="shear-network-badge">Mainnet</span>';
+  const BADGE_PAGES = [
+    'site/index.html', 'site/network.html', 'site/governance.html', 'site/mine.html',
+    'site/miner/index.html', 'site/node/index.html', 'site/wallet/index.html',
+    'pool/public/index.html', 'pool/public/miner.html', 'explorer/explorer.html', 'mempool/index.html',
+  ];
+
+  // Load the chrome script with a page still loading, then mount it on a root with these attributes.
+  const chrome = () => {
+    const listeners = [];
+    const document = {
+      readyState: 'loading',
+      cookie: '',
+      addEventListener: (ev, fn) => { if (ev === 'DOMContentLoaded') listeners.push(fn); },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => {
+        const el = {};
+        Object.defineProperty(el, 'innerHTML', { set(v) { el.firstChild = { html: v }; } });
+        return el;
+      },
+      documentElement: { setAttribute() {}, getAttribute: () => null, classList: { add() {}, remove() {}, contains: () => false } },
+    };
+    const window = { document, location: { hostname: 'shear.digital', protocol: 'https:' } };
+    vm.runInNewContext(read('site/shared/shear-chrome.js'), { window, document, location: window.location, console });
+    const mountOn = (attrs) => {
+      let appended = null;
+      const root = {
+        id: 'shear-chrome-root',
+        getAttribute: (n) => (n in attrs ? attrs[n] : null),
+        querySelector: () => null,
+        classList: { contains: () => false },
+        set innerHTML(v) {},
+        appendChild: (h) => { appended = h; },
+      };
+      document.getElementById = (id) => (id === 'shear-chrome-root' ? root : null);
+      try { listeners.forEach((fn) => fn()); } catch (e) { /* the fake page has no theme toggle to wire */ }
+      return appended && appended.html;
+    };
+    return { api: window.ShearChrome, mountOn };
+  };
+
+  it('is one chrome, the same in all four homes, with no testnet name in its code or style', () => {
+    for (const ext of ['js', 'css']) {
+      const first = read(`site/shared/shear-chrome.${ext}`);
+      for (const dir of HOMES) {
+        const text = read(`${dir}/shear-chrome.${ext}`);
+        assert.equal(text, first, `${dir}/shear-chrome.${ext} is the site copy`);
+        assert.doesNotMatch(text, /testnet/i, `${dir}/shear-chrome.${ext}`);
+      }
+    }
+    assert.match(read('site/shared/shear-chrome.css'), /(^|\n)\.shear-network-badge \{/);
+  });
+
+  it('renders the Mainnet badge when the mount root asks for it, and none otherwise', () => {
+    const { api, mountOn } = chrome();
+    assert.ok(api.buildMarkup({ active: 'MAIN', networkPill: true }).includes(BADGE));
+    assert.ok(!api.buildMarkup({ active: 'MAIN' }).includes('shear-network-badge'));
+    const asked = mountOn({ 'data-active': 'MAIN', 'data-network-pill': '1' });
+    assert.ok(asked && asked.includes(BADGE), 'data-network-pill="1" shows the badge');
+    const plain = chrome().mountOn({ 'data-active': 'MAIN' });
+    assert.ok(plain && !plain.includes('shear-network-badge'), 'no attribute, no badge');
+  });
+
+  it('is asked for on the pages that showed it live, and a prerendered nav writes the same badge', () => {
+    for (const rel of BADGE_PAGES) {
+      const page = read(rel);
+      const root = page.match(/<div id="shear-chrome-root"[^>]*>/)?.[0] ?? '';
+      assert.match(root, / data-network-pill="1"/, `${rel} asks for the network badge`);
+      if (page.includes('<header class="top-banner" id="shear-topbar">')) assert.ok(page.includes(BADGE), `${rel} prerendered nav shows it`);
+      assert.doesNotMatch(page, /data-testnet-pill|shear-chrome-pill/, rel);
+    }
+  });
+});
+
+// Every public web home serves the same robots.txt as the live hosts: AI scrapers and trainers
+// are refused, normal search crawlers may index.
+describe('robots.txt on the public web homes', () => {
+  it('is one file in the site, pool, explorer and mempool homes, refusing AI crawlers only', () => {
+    const homes = ['site', 'pool/public', 'explorer', 'mempool'];
+    const first = read('site/robots.txt');
+    for (const home of homes) assert.equal(read(`${home}/robots.txt`), first, `${home}/robots.txt`);
+    const groups = first.trim().split(/\n\s*\n/);
+    assert.equal(groups.length, 2);
+    for (const bot of ['GPTBot', 'ClaudeBot', 'CCBot', 'Google-Extended', 'PerplexityBot']) assert.match(groups[0], new RegExp(`^User-agent: ${bot}$`, 'm'));
+    assert.match(groups[0], /^Disallow: \/$/m);
+    assert.equal(groups[1], 'User-agent: *\nDisallow:');
+  });
+});
