@@ -181,24 +181,19 @@ class QrWalletLinkTransport implements QrWalletBytesTransport {
 
   /// Dial a node's wallet port and open the link.
   static Future<QrWalletLinkTransport> dial(String host, int port, {required Uint8List book, Duration handshake = qrLinkHandshake}) async {
-    // (QrLink.dial's own check: a book is 48 bytes.)
-    if (book.length != 48) throw QrError('qr_link');
     final frames = StreamController<Uint8List>();
     final t = QrWalletLinkTransport._(frames);
-    final Socket socket;
-    try {
-      socket = await Socket.connect(host, port, timeout: handshake);
-    } on SocketException {
-      throw QrError('qr_link_connect');
-    }
-    final QrLink link;
-    try {
-      link = QrLink.over(_TappedSocket(socket, () => t._onBytes?.call()), book: book, handshake: handshake, onFrame: frames.add, onClose: (_) => frames.close());
-    } catch (_) {
-      socket.destroy();
-      rethrow;
-    }
-    t._link = await link.opened;
+    // The link's own dial opens the connection (the wallet's one place for it); the socket is
+    // only read through the tap.
+    t._link = await QrLink.dial(
+      host,
+      port,
+      book: book,
+      handshake: handshake,
+      onFrame: frames.add,
+      onClose: (_) => frames.close(),
+      through: (socket) => _TappedSocket(socket, () => t._onBytes?.call()),
+    );
     return t;
   }
 

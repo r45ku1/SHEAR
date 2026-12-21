@@ -568,7 +568,9 @@ class QrLink {
   }
 
   /// Dial [host]:[port] and open a link: the link once it is open, or a [QrError] with the reason
-  /// it ended before it opened.
+  /// it ended before it opened. This is the one place a node link's connection is opened; a
+  /// caller that must see the socket's bytes go by gives [through], which is handed the
+  /// connected socket and gives back the one the link reads and writes.
   static Future<QrLink> dial(
     String host,
     int port, {
@@ -579,6 +581,7 @@ class QrLink {
     void Function(Uint8List frame)? onFrame,
     void Function()? onAck,
     void Function(String reason)? onClose,
+    Socket Function(Socket socket)? through,
   }) async {
     if (book.length != _bookBytes) throw QrError('qr_link');
     final Socket socket;
@@ -589,7 +592,7 @@ class QrLink {
     }
     final QrLink link;
     try {
-      link = QrLink.over(socket, book: book, maxFrame: maxFrame, handshake: handshake, ackEvery: ackEvery, onFrame: onFrame, onAck: onAck, onClose: onClose);
+      link = QrLink.over(through == null ? socket : through(socket), book: book, maxFrame: maxFrame, handshake: handshake, ackEvery: ackEvery, onFrame: onFrame, onAck: onAck, onClose: onClose);
     } catch (_) {
       socket.destroy();
       rethrow;
