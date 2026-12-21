@@ -1,12 +1,10 @@
-/// PLACEHOLDER until a block of mainnet is pinned in [kReleaseCheckpoint].
-/// Tests install a fixture.
-const bool kCheckpointIsPlaceholder = true;
+/// False: a block of mainnet is pinned in [kReleaseCheckpoint]. Tests install a fixture.
+const bool kCheckpointIsPlaceholder = false;
 
-/// Mainnet has no blocks yet, so there is no block to pin (Owner ruling D3): the checkpoint is
-/// clear, no testnet pin is carried over, and a release build starts without one. When a block
-/// of mainnet is pinned this becomes false, and from then a release build with no pin shows the
-/// checkpoint-missing screen.
-const bool kCheckpointAwaitsChain = true;
+/// False: mainnet has blocks and one is pinned, so a release build with no pin shows the
+/// checkpoint-missing screen. (Before mainnet had blocks this was true and a build started
+/// without a pin, Owner ruling D3.)
+const bool kCheckpointAwaitsChain = false;
 
 /// The genesis header time of mainnet in milliseconds (2026-12-21T00:00:00Z, Owner ruling D1):
 /// the anchor time a pin of mainnet must name. [releaseCheckpointReady] is false while this is 0.
@@ -18,19 +16,24 @@ const int kConsensusAnchorHeight = 1;
 /// GENESIS_BITS_PACKED. 17 bits in Q16.16. The day-0 difficulty seed of the public networks.
 const int kConsensusAnchorBits = 17 * 65536;
 
-/// Shipped pin. Empty on purpose until a block of mainnet is pinned. [requireReleaseCheckpoint]
-/// rejects it. Do not put a host header here.
+/// Shipped pin: block 224 of shear-mainnet-q1, as every public node served it on 21 Dec 2026
+/// (security audit #1). A wallet does not follow a chain whose block 224 has another id.
+/// crypto/vectors/qr_mainnet_checkpoint.json holds headers 1 to 224, and
+/// test/qr_release_checkpoint_test.dart checks this pin against them. Do not put a host header here.
 const CheckpointPin kReleaseCheckpoint = CheckpointPin(
   network: 'shear-mainnet-q1',
-  height: 0,
-  hashHex: '',
-  timeMs: 0,
-  bits: 0,
-  anchorHeight: 0,
-  anchorTimeMs: 0,
-  anchorBits: 0,
-  priorTimesMs: <int>[],
-  genesisHashHex: '',
+  height: 224,
+  hashHex: 'b49892d72141c0521c916f6e041d43ab6b3f2dbe11ed7b93f9618116832edec178b5b6949065e0c473008a66dff2dd83',
+  timeMs: 1797856500001,
+  bits: 884463,
+  anchorHeight: kConsensusAnchorHeight,
+  anchorTimeMs: kV12GenesisMs,
+  anchorBits: kConsensusAnchorBits,
+  priorTimesMs: <int>[
+    1797856320001, 1797856380000, 1797856380001, 1797856380002, 1797856380003,
+    1797856440000, 1797856440001, 1797856440002, 1797856440003, 1797856500000,
+  ],
+  genesisHashHex: 'cd81cb4d46e7d662d032de67d477fcd47c639080c9a5c84c94256e977918983f1393ff8e4eb3fefe4ab00b1084a8d6ab',
 );
 
 /// The genesis time the old-chain ledger (shear_ledger.dart) holds the anchor of a pin to.
