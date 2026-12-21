@@ -93,14 +93,13 @@ function pinnedNetwork(config, reserve) {
   };
 }
 
-// The floor for a body without its proofs, and the pinned block, of a public network. A network
-// that pins a block of its chain (params.js pinnedCheckpoint; security audit #2) follows no
-// chain without it, and the work of the chain up to it is the floor: a chain that holds it has
-// that work. A network with no pinned block has the work of 1,001 blocks at the genesis bits.
+// The floor for a body without its proofs, and the pinned block, of a public network: the work
+// of 1,001 blocks at the genesis bits, and the block a network pins (params.js
+// pinnedCheckpoint; security audit #2), whose chain alone it follows. The pin's own work is no
+// floor: every chain long enough to give a body without its proofs holds the pin and so has that
+// work (Owner card D1, option A).
 function pinnedFloor(network, pin) {
-  const checkpoint = pinnedCheckpoint(network);
-  if (checkpoint === null) return { minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits), checkpoint: null };
-  return { minPrunedWork: checkpoint.work, checkpoint };
+  return { minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits), checkpoint: pinnedCheckpoint(network) };
 }
 
 // The chain a config names: { name, book, genesis: { id, bits, timeMs }, reserve, minPrunedWork },

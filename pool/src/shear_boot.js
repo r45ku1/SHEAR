@@ -173,8 +173,8 @@ export function openRegtest(date, verifyDir) {
 
 // Mainnet: the pinned genesis the Sentinel opens (params.js), and no other. Its ledger opens
 // empty, so there is no pay code to give, and a start that names a genesis is refused. It
-// follows no chain without mainnet's pinned block, and the work up to that block is its floor
-// for a body without its proofs, as the Sentinel's (security audit #2).
+// follows no chain without mainnet's pinned block, and its floor for a body without its proofs
+// is the network's, 1,001 blocks at the genesis bits, as the Sentinel's (security audit #2).
 function openMainnet(date, pay, verifyDir) {
   if (date !== null || pay !== null) refuseUnready();
   const pin = pinnedGenesis('mainnet');
@@ -193,7 +193,8 @@ function openMainnet(date, pay, verifyDir) {
     shareHash: shearHashPow,
     now: () => BigInt(Date.now()),
     store: new MemoryStore(),
-    minPrunedWork: checkpoint.work,
+    // The network's floor (1,001 blocks at the genesis bits) beside the pin, as the Sentinel's.
+    minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits),
     checkpoint,
   });
   return { node, clock: null };
