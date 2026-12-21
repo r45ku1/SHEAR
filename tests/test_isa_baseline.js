@@ -459,7 +459,7 @@ describe('x86_64 ISA baseline', () => {
     assert.match(rx, /-DCMAKE_C_FLAGS="\$BASE" -DCMAKE_CXX_FLAGS="\$BASE"/);
     const builders = [
       ...fs.readdirSync(path.join(root, '.github/workflows')).map((f) => `.github/workflows/${f}`),
-      'sheark-miner/Makefile', 'crypto/native/Makefile', 'wallet/native/build-shear-v3.sh',
+      'crypto/native/Makefile', 'wallet/native/build-shear-v3.sh',
       'scripts/packaging/build-inside.sh',
     ];
     for (const rel of builders) {
@@ -476,7 +476,7 @@ describe('x86_64 ISA baseline', () => {
   });
 
   it('every C compile and link of a shipped binary carries the baseline', () => {
-    for (const rel of ['sheark-miner/Makefile', 'crypto/native/Makefile']) {
+    for (const rel of ['crypto/native/Makefile']) {
       const mk = read(rel);
       assert.match(mk, /X86_BASELINE := -march=x86-64 -mtune=generic/, rel);
       // cmd or PowerShell with mingw32-make has no uname: the CPU still decides.
@@ -498,10 +498,6 @@ describe('x86_64 ISA baseline', () => {
     for (const f of ['full-suite.yml']) {
       assert.ok(wf(f).includes(native), f);
     }
-    assert.ok(wf('full-suite.yml').includes('python3 scripts/isa_scan.py sheark-miner/src/*.o sheark-miner/ShearK-Miner crypto/randomx/build/librandomx.a'));
-    const packs = wf('sheark-packs.yml');
-    assert.equal(packs.split('python3 scripts/isa_scan.py sheark-miner/src/*.o sheark-miner/ShearK-Miner crypto/randomx/build/librandomx.a').length - 1, 2);
-    assert.ok(packs.includes('python scripts/isa_scan.py sheark-miner/src/*.o sheark-miner/ShearK-Miner.exe crypto/randomx/build/librandomx.a'));
     assert.ok(wf('wallet-tests.yml').includes('python3 scripts/isa_scan.py wallet/native/libshear_v3.so crypto/randomx/build/librandomx.a crypto/native/admit/target/release/libshear_admit.so'));
     const rel = wf('wallet-release.yml');
     assert.ok(rel.includes('python3 ../scripts/isa_scan.py ../wallet/native/libshear_v3.so ../crypto/randomx/build/librandomx.a ../crypto/native/admit/target/release/libshear_admit.so'));
@@ -517,8 +513,6 @@ describe('x86_64 ISA baseline', () => {
       assert.ok(at > text.indexOf('python wallet/pack/zip_windows.py'), `${f} scans the shipped zip after packing`);
       assert.ok(at < text.indexOf('gh release upload'), `${f} scans before attaching`);
     }
-    const minerZip = 'python scripts/scan_shipped_zip.py "dist/ShearK-Miner-$SHEARK_VER-windows.zip" --built ShearK-Miner.exe=sheark-miner/ShearK-Miner.exe ShearK-Miner.exe';
-    assert.ok(packs.indexOf(minerZip) > packs.indexOf('node sheark-miner/tests/pack_windows.js'), 'the miner zip is scanned after packing');
     // The Windows wallet DLLs come from the GNU toolchain, so they keep symbols to scan.
     for (const f of ['wallet-release.yml', 'wallet-windows.yml']) {
       assert.match(wf(f), /rustup override set 1.98.1-x86_64-pc-windows-gnu/, f);
@@ -560,7 +554,7 @@ describe('x86_64 ISA baseline', () => {
     // libstdc++ and libgcc carry AVX2 whatever -march the build passes.
     const hostJobs = {
       'full-suite.yml': ['shard'],
-      'sheark-packs.yml': ['linux'], 'wallet-tests.yml': ['spendable'], 'wallet-release.yml': ['linux'],
+      'wallet-tests.yml': ['spendable'], 'wallet-release.yml': ['linux'],
       'wallet-linux.yml': ['linux'],
     };
     for (const [f, jobs] of Object.entries(hostJobs)) {

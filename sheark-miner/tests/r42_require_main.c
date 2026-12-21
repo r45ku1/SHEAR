@@ -1,8 +1,8 @@
 /* R42 require-full must fail closed. SHEAR_TEST_FAIL simulates one
  * non-allocation failure. No dataset build and no mining.
  *
- * require: exit 1 only when set_backend returns 2, as sheark_miner.c does.
- * default: exit 0 when the miner stayed on light (rc 0, no full dataset).
+ * require: exit 1 only when set_backend returns 2 (the require-full refusal).
+ * default: exit 0 when the hash stayed on light (rc 0, no full dataset).
  */
 #include "shear_hash.h"
 

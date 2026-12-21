@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { H } from './qr/suite.js';
@@ -30,7 +30,7 @@ import {
 // The clock of these tests' hand-built DAGs: later than every header they make.
 const now = () => 1n << 60n;
 const { QLedger } = ledgerRules;
-const { shearHash, shearKey, setHashBackend, hashBackendKind, hashBackendName, hashViaMiner, hashKeyBuilds } = shear;
+const { shearHash, shearKey, setHashBackend, hashBackendKind, hashBackendName, hashKeyBuilds } = shear;
 const here = dirname(fileURLToPath(import.meta.url));
 const WORK = join(process.env.QUILL_WORK_DIR ?? here, `.qr-pow-unit-${process.pid}`);
 test.after(() => rmSync(WORK, { recursive: true, force: true }));
@@ -176,38 +176,10 @@ test('a regtest node on real ShearHash: blocks, and the shares they seat and the
   assert.equal(node.height, 6);
 });
 
-test('a miner binary that hangs is stopped and gives no hash; a header hashed once is not hashed again', () => {
-  // C-847 item 6. Without the addon a hash comes from ShearK-Miner --verify. A binary that
-  // never ends must not hold the chain's checks: it is killed after a set time, and that is
-  // an error, never a digest, even when it printed one before it hung.
-  assert.ok(Number.isSafeInteger(shear.MINER_VERIFY_TIMEOUT_MS) && shear.MINER_VERIFY_TIMEOUT_MS >= 5_000 && shear.MINER_VERIFY_TIMEOUT_MS <= 60_000);
-  mkdirSync(WORK, { recursive: true, mode: 0o700 });
-  const stub = (name, script) => {
-    const path = join(WORK, name);
-    writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o700 });
-    return path;
-  };
-  const digest = 'ab'.repeat(32);
-  const withMiner = (bin, run) => {
-    const before = process.env.SHEARK_MINER;
-    process.env.SHEARK_MINER = bin;
-    try {
-      return run();
-    } finally {
-      if (before === undefined) delete process.env.SHEARK_MINER;
-      else process.env.SHEARK_MINER = before;
-    }
-  };
-  // The stand-in works when it ends by itself.
-  withMiner(stub('ok.sh', `echo "digest ${digest}"`), () => assert.equal(hashViaMiner(header(), 2_000).toString('hex'), digest));
-  for (const script of ['exec sleep 30', `echo "digest ${digest}"; exec sleep 30`]) {
-    const started = Date.now();
-    withMiner(stub('hang.sh', script), () => assert.throws(() => hashViaMiner(header(), 500), /ShearK-Miner/));
-    assert.ok(Date.now() - started < 10_000, `gave up after ${Date.now() - started} ms`);
-  }
-  withMiner(stub('ok.sh', `echo "digest ${digest}"`), () => {
-    for (const bad of [0, -1, 1.5, '500', 10_000_000]) assert.throws(() => hashViaMiner(header(), bad), /timeout/);
-  });
+test('a header hashed once is not hashed again', () => {
+  // There is no hash but the addon's: shear_hash.js runs no miner program.
+  assert.equal(shear.hashViaMiner, undefined);
+  assert.equal(shear.minerBin, undefined);
 
   // The same header gives the same hash without the work being done twice: a share is
   // checked when a template is made and again in its block, a header in a sync is checked

@@ -98,13 +98,6 @@ describe('brand pages', () => {
     assert.match(wallet, /'Network rho'/);
     assert.match(wallet, /\$\{ledger\.networkHashrate\} R\/s/);
     assert.match(wallet, /networkHashrate/);
-    const sheark = read('sheark-miner/src/sheark_miner.c');
-    assert.match(sheark, /"R\/s", "kR\/s", "mR\/s", "gR\/s", "tR\/s", "pR\/s", "eR\/s", "zR\/s"/);
-    assert.match(sheark, /0\.0 R\/s/);
-    assert.match(sheark, /rate=%.0f R\/s/);
-    assert.doesNotMatch(sheark, /H\/s/);
-    assert.match(sheark, /hashrate=%s/);
-    assert.match(sheark, /hashrate\\":%.0f/);
     const pool = read('pool/public/index.html');
     assert.match(pool, /id="hashrate"/);
     assert.match(pool, />Pool rho</);

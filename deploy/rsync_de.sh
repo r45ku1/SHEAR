@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Push Amelia source to Dedicated-de without overwriting Linux native binaries.
-# Never rsync Darwin Mach-O as ShearK-Miner / shearhash.node (that made hash_failed).
+# Never rsync a Darwin Mach-O shearhash.node (that made hash_failed).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${SHEAR_DE_HOST:-de}"
@@ -16,8 +16,6 @@ rsync -az \
   --exclude 'crypto/randomx/build-win/' \
   --exclude 'crypto/randomx/build-mingw/' \
   --exclude 'crypto/native/shearhash.node' \
-  --exclude 'sheark-miner/ShearK-Miner' \
-  --exclude 'sheark-miner/ShearK-Miner.exe' \
   --exclude 'wallet/build/' \
   --exclude 'wallet/android/build/' \
   --exclude 'wallet/dist/' \

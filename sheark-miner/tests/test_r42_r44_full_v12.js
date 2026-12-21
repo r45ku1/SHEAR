@@ -65,17 +65,11 @@ describe('R42/R44 full dataset mode and startup self-check', () => {
     }
   });
 
-  it('the miner asks for full mode, refuses when forced, and checks the vector', () => {
+  it('the hash code asks for full mode, refuses when forced, and checks the vector', () => {
     const hash = fs.readFileSync(path.join(miner, 'src/shear_hash.c'), 'utf8');
-    const main = fs.readFileSync(path.join(miner, 'src/sheark_miner.c'), 'utf8');
     const pages = fs.readFileSync(path.join(miner, 'src/dataset_pages.c'), 'utf8');
     const mode = fs.readFileSync(path.join(miner, 'src/dataset_mode.h'), 'utf8');
     const vm = fs.readFileSync(path.join(repo, 'crypto/randomx/src/virtual_memory.c'), 'utf8');
-    assert.match(main, /backend_arg = "jit-full"/);
-    assert.match(main, /--require-full/);
-    assert.match(main, /shear_hash_set_require_full\(1\)/);
-    assert.match(main, /if \(br == 2\)/);
-    assert.match(main, /Refusing to mine/);
     assert.match(hash, /shear_dataset_page_order/);
     assert.match(hash, /shear_decide_full_mode/);
     assert.match(hash, /SHEAR_LIGHT_FALLBACK_WARNING/);

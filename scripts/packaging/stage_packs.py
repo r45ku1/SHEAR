@@ -24,7 +24,6 @@ PREFIX = Path(os.environ.get("SHEAR_PREFIX", "/opt/shear-v12"))
 OUT = Path(os.environ.get("SHEAR_OUT", "/out"))
 DISTRO = os.environ["SHEAR_DISTRO"]
 DESKTOP = os.environ.get("SHEAR_PACK_DESKTOP", "1") == "1"
-PACK = SRC / "scripts" / "packaging"
 DOC = "share/doc/shear"
 
 sys.path.insert(0, str(SRC / "scripts" / "licenses"))
@@ -43,16 +42,6 @@ def quoted_const(path: Path, name: str) -> str:
         if stripped.startswith(prefix_export) or stripped.startswith(prefix_const):
             return stripped.split("'")[1]
     raise SystemExit(f"{name} missing in {path}")
-
-
-def miner_version() -> str:
-    text = read_text(SRC / "sheark-miner" / "src" / "shear_hash.h")
-    marker = '#define SHEAR_VERSION "'
-    start = text.find(marker)
-    if start < 0:
-        raise SystemExit("SHEAR_VERSION missing")
-    rest = text[start + len(marker):]
-    return rest.split('"', 1)[0]
 
 
 def wallet_pin() -> str:
@@ -76,33 +65,6 @@ def install_runtime_licenses(binaries: list[Path]) -> None:
     versions.chmod(0o644)
 
 
-def bundle_openssl(binary: Path, dest_bin: Path, dest_lib: Path) -> list[Path]:
-    dest_lib.mkdir(parents=True, exist_ok=True)
-    copy_file(binary, dest_bin, 0o755)
-    ldd = subprocess.check_output(["ldd", str(dest_bin)], text=True)
-    found: dict[str, str] = {}
-    for line in ldd.splitlines():
-        parts = line.strip().split()
-        if len(parts) < 3 or parts[1] != "=>":
-            continue
-        soname, path = parts[0], parts[2]
-        if soname.startswith("libssl") or soname.startswith("libcrypto"):
-            if path == "not":
-                raise SystemExit(f"{soname} is not installed")
-            found[soname] = path
-    if not any(name.startswith("libssl") for name in found):
-        raise SystemExit("ShearK-Miner does not link libssl")
-    if not any(name.startswith("libcrypto") for name in found):
-        raise SystemExit("ShearK-Miner does not link libcrypto")
-    for soname, path in sorted(found.items()):
-        dest = dest_lib / soname
-        shutil.copy2(path, dest)
-        dest.chmod(0o644)
-        subprocess.check_call(["patchelf", "--set-rpath", "$ORIGIN", str(dest)])
-    subprocess.check_call(["patchelf", "--set-rpath", "$ORIGIN/../lib", str(dest_bin)])
-    return [Path(os.path.realpath(path)) for _soname, path in sorted(found.items())]
-
-
 def find_libsodium() -> Path:
     out = subprocess.check_output(["ldconfig", "-p"], text=True, errors="replace")
     for line in out.splitlines():
@@ -116,29 +78,10 @@ def install_prefix() -> None:
     if PREFIX.exists():
         shutil.rmtree(PREFIX)
     (PREFIX / "bin").mkdir(parents=True)
-    (PREFIX / "lib").mkdir(parents=True)
-    (PREFIX / "share" / "systemd").mkdir(parents=True)
-    (PREFIX / "share" / "sheark").mkdir(parents=True)
-
-    copy_file(PACK / "sheark-run", PREFIX / "bin" / "sheark-run", 0o755)
     release_notices.copy_notices(str(PREFIX / DOC), str(SRC))
 
-    # The node's unit ships in the Shear Sentinel pack (sentinel/pack/shear-sentinel.service).
-    for unit in ("sheark-miner.service",):
-        copy_file(PACK / "systemd" / unit, PREFIX / "share" / "systemd" / unit, 0o644)
-    copy_file(
-        PACK / "sheark-miner.default.example",
-        PREFIX / "share" / "sheark-miner.default.example",
-        0o644,
-    )
-    copy_file(SRC / "sheark-miner" / "example.sh", PREFIX / "share" / "sheark" / "example.sh", 0o755)
-    copy_file(SRC / "sheark-miner" / "example.bat", PREFIX / "share" / "sheark" / "example.bat", 0o644)
-    openssl = bundle_openssl(
-        SRC / "sheark-miner" / "ShearK-Miner",
-        PREFIX / "bin" / "ShearK-Miner",
-        PREFIX / "lib",
-    )
-    licensed = list(openssl)
+    # The node and ShearK-Miner ship in the Shear Sentinel pack (sentinel/pack/build_linux.sh).
+    licensed: list[Path] = []
     cli = Path(os.environ.get("SHEAR_CLI_BIN", "/tmp/shear-cli"))
     if not cli.is_file():
         raise SystemExit(f"wallet CLI binary missing: {cli}")
@@ -222,7 +165,6 @@ def write_tarball(name: str, roots: list[str], readme: str) -> Path:
 
 
 def collect_members() -> None:
-    miner = miner_version()
     wallet = wallet_pin()
     common = (
         f"Distro pack: {DISTRO}\n"
@@ -230,21 +172,6 @@ def collect_members() -> None:
         "Built in the matching distro image. Do not copy a pack onto another distro.\n"
     )
     specs = [
-        (
-            f"ShearK-Miner-{miner}-{DISTRO}.tar.gz",
-            [
-                "bin/ShearK-Miner",
-                "bin/sheark-run",
-                "lib",
-                "share/systemd/sheark-miner.service",
-                "share/sheark-miner.default.example",
-                "share/sheark",
-            ],
-            common
-            + f"ShearK-Miner {miner}. OpenSSL libraries are in lib/ with an ORIGIN rpath.\n"
-            + "Copy share/sheark-miner.default.example to /etc/default/sheark-miner and set SHEARK_USER on the host.\n"
-            + "Do not enable the miner unit on the pool.\n",
-        ),
         (
             f"shear-wallet-{wallet}-{DISTRO}-cli.tar.gz",
             ["bin/shear"],

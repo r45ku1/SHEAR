@@ -127,7 +127,7 @@ function backendGuardFaults(root, allow) {
 const TOP = 'test process: sets its own backend once at top level, before it mines';
 const ALLOW = {
   'crypto/shear_hash.js': { calls: 1, why: 'defines the setter; the one caller of the addon backend(x)' },
-  'crypto/shear_hash.test.js': { calls: 7, why: 'tests the setter itself (7th: the R46 zero-digest case pins interpreter on its own main thread)' },
+  'crypto/shear_hash.test.js': { calls: 9, why: 'tests the setter itself (the R46 zero-digest case pins interpreter on its own main thread; the JIT case sets jit and back to interpreter)' },
   'crypto/native_hash_threads.test.js': { calls: 2, why: 'test process: sets its own backend, not a worker thread' },
   'crypto/hash_lane.js': { calls: 1, why: 'share-verify prime on the caller process: JIT light, interpreter if JIT cannot start, full dataset only on the opt-in' },
   'crypto/hash_offloop_child.js': { calls: 1, why: 'verify lane child process: sets light once for its own process' },

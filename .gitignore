@@ -1,8 +1,3 @@
-sheark-miner/ShearK-Miner
-sheark-miner/ShearK-Miner.exe
-sheark-miner/*.dll
-sheark-miner/ShearK-Miner-mainnet
-sheark-miner/dist/
 crypto/native/shearhash.node
 wallet/native/libshear_v3.so
 wallet/native/libshear_v3.dylib
@@ -21,7 +16,6 @@ reserve/history.jsonl
 __pycache__/
 *.pyc
 *.o
-sheark-miner/src/*.d
 .DS_Store
 node_modules
 .shear/
