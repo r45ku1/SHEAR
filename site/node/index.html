@@ -45,8 +45,8 @@
       }
     })();
   </script>
-  <title>Shear Node — shear-testnet-v12</title>
-  <meta name="description" content="Build and run a Shear validating node for shear-testnet-v12. Multi-OS deps including Fedora/RHEL, Debian, Arch, openSUSE, macOS, Windows/WSL." />
+  <title>Shear Node — shear-mainnet-q1</title>
+  <meta name="description" content="Build and run a Shear validating node for shear-mainnet-q1. Multi-OS deps including Fedora/RHEL, Debian, Arch, openSUSE, macOS, Windows/WSL." />
   <link rel="icon" href="../brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="../brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="../css/site.css" />
@@ -90,35 +90,39 @@
 </style>
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="NODE" data-brand-base="../brand/" data-testnet-pill="1"></div>
+  <div id="shear-chrome-root" data-active="NODE" data-brand-base="../brand/"></div>
   <script src="../shared/shear-chrome.js"></script>
 
   <div class="banner" role="status">
-    <strong>The v19 prebuilt is not published yet; build from source.</strong> Shear Sentinel v19
+    <strong>Shear Sentinel 11.2.0.</strong> On the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>
     <span class="sep">·</span>
-    magic shear-testnet-v12 · product 19.0 · sequential IBD
+    network shear-mainnet-q1 · sequential IBD
   </div>
 
   <main>
     <div class="wrap page-hero">
       <p class="section-label">Validating node</p>
       <h1>Run a Shear node</h1>
-      <p class="lede">The node is the book. It syncs height 1, 2, 3, … to the tip and answers Continuum with the notes sealed to one dest. Clone <code>shear-testnet</code> and build RandomX + <code>crypto/native</code>. No automatic bootstrap. Optional <code>--solo</code> stratum after <code>ibd=false</code>. Build Continuum from the <a href="/wallet/">wallet page</a>. Node pin is 19.0.</p>
+      <p class="lede">The node is the book. It syncs height 1, 2, 3, … to the tip and answers Continuum with the notes sealed to one dest. Download the Shear Sentinel 11.2.0 pack, or clone <code>russell/SHEAR</code> and build RandomX + <code>crypto/native</code>. Optional <code>--solo</code> mining with your wallet's mining tag. Get Continuum from the <a href="/wallet/">wallet page</a>.</p>
     </div>
 
     <section class="wrap section-sm">
       <div class="panel honest">
-        <h3>Prebuilt node</h3>
-        <p>The v19 prebuilt is not published yet; build from source. Shear Sentinel v19 (product 19.0) is the node pin. Git tag v16 stays on the same commit as tag 0.66. Follow-only nodes may lag. Mining, <code>--solo</code>, and a self-pool use this v19 pin. Loopback RPC is 127.0.0.1:18332. Continuum on this machine uses that port. Connect Bare uses it when it answers, which is how Android receives without a phone node. A new tip is advised on /events. The wallet then reads every note for its dest. No automatic bootstrap. Pass <code>--solo</code> only after <code>ibd=false</code> if you want local stratum at 127.0.0.1:1111, then point ShearK 3.1 at that port with Copy dest. The node verifies every transaction. A send uses a live ADMITv3 proof. The mining mint (DINS pot plus hash bonus). Continuum wallet is <strong>0.72</strong>.</p>
-        <p style="margin:0.8rem 0 0">Optional snapshot: <a href="https://boot.shear.digital">boot.shear.digital</a> (<code>latest.json</code> + <code>latest.bin</code>), empty datadir only, <code>--bootstrap</code>.</p>
+        <h3>Download Shear Sentinel 11.2.0</h3>
+        <p>Every pack is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code> on Linux x64, <code>shear-sentinel_11.2.0_amd64.deb</code> as a Debian package, the <code>PKGBUILD</code> on Arch Linux, <code>shear-sentinel-11.2.0-win-x64.zip</code> on Windows x64. The SHA-256 of each file is in <code>SHA256SUMS.txt</code> on the same page. A pack carries its own Node.js runtime and ShearK-Miner: start it with <code>./shear-sentinel</code> (Windows: <code>shear-sentinel.cmd</code>). Follow-only nodes may lag. The wallet service is loopback 127.0.0.1:44044. Continuum on this machine reads that port. A wallet with no node on its device (Android has none) reads a public or added node: Shear's public Sentinels, or a node you add. Pass <code>--solo</code> with <code>--claim-key</code>, your wallet's <code>shc1</code> mining tag, to mine on this node alone. The node verifies every transaction. A send uses a live ADMITv3 proof. The mining mint (DINS pot plus hash bonus). Continuum wallet is <strong>11.2.0</strong>.</p>
+        <p style="margin:0.8rem 0 0">The node syncs from genesis to the tip from the public seeds, and keeps each network in its own folder of its data folder.</p>
+        <div class="cta-row" style="margin-top:.85rem">
+          <a class="btn btn-primary" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Download Shear Sentinel 11.2.0 ↗</a>
+          <a class="btn btn-ghost" href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub mirror ↗</a>
+        </div>
       </div>
     </section>
 
     <section class="wrap section">
       <p class="section-label">0 · OS dependencies</p>
       <h2 style="margin:0 0 .35rem">Build from source</h2>
-      <p>Full validating node for <strong>shear-testnet-v12</strong>. The v19 prebuilt is not published yet; build from source. To build it yourself, clone <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a> <code>main</code> (node pin <strong>19.0</strong>; node lives at <code>node/</code> in that tree).</p>
-<p>Beginner path (from tip site): OS deps → clone → RandomX + <code>crypto/native</code> → validating node → optional <code>npm run solo</code> (thin stratum on 127.0.0.1:1111). Continuum GUI is optional for RPC. Never <code>npm run pool</code> unless you are operating the public pool.</p>
+      <p>Full validating node for <strong>shear-mainnet-q1</strong>. To build it yourself, clone <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a> <code>main</code> (the node, Shear Sentinel, lives at <code>sentinel/</code> in that tree).</p>
+<p>Beginner path (from tip site): OS deps → clone → RandomX, <code>crypto/native</code> and the proof verifier → validating node → optional <code>--solo</code>. Continuum GUI is optional. Never <code>npm run pool</code> unless you are operating the public pool.</p>
 <p>Commands below are lifted from tip <code>site/index.html</code> <code>#solo-mine</code> — do not invent alternate package lines.</p>
       <div class="os-tabs" id="solo-os-tabs">
         <div class="os-tablist" role="tablist" aria-label="OS dependencies">
@@ -190,10 +194,10 @@ make -C crypto/native</pre>
             <button type="button" data-copy="solo-nodeinc-fedora">Copy</button>
           </div>
           <p>Then continue with clone / RandomX / <code>crypto/native</code> below. Build <code>crypto/native</code> on this Fedora machine. A <code>shearhash.node</code> copied from Ubuntu will not load.</p>
-          <p>Deploy with the unit in the repo. It dials any and all seeds and listens for Continuum on <code>127.0.0.1:18332</code>. Do not <code>npm run pool</code>.</p>
+          <p>Run the node from the clone. It dials the public seeds and serves wallets on this machine at <code>127.0.0.1:44044</code>. Do not <code>npm run pool</code>.</p>
           <div class="copy-row">
-            <pre id="fedora-node-deploy">sudo mkdir -p /opt/shear-v4 /var/lib/shear/testnet-v12
-sudo chown "$USER":"$USER" /opt/shear-v4 /var/lib/shear/testnet-v12
+            <pre id="fedora-node-deploy">sudo mkdir -p /opt/shear-v4 /var/lib/shear
+sudo chown "$USER":"$USER" /opt/shear-v4 /var/lib/shear
 git clone https://git.shear.digital/russell/SHEAR.git /opt/shear-v4
 cd /opt/shear-v4
 npm ci
@@ -202,14 +206,14 @@ cmake --build crypto/randomx/build -j"$(nproc)"
 export NODE_INC="$(node -e "const fs=require('fs');const p=require('path');const base=process.config.variables.node_prefix||'/usr';const d=p.join(base,'include/node');if(fs.existsSync(p.join(d,'node_api.h'))){process.stdout.write(d);process.exit(0)}process.exit(1)")"
 test -f "$NODE_INC/node_api.h"
 make -C crypto/native
-SHEAR_NETWORK=shear-testnet-v12 node node/src/node.js --print-config
-sudo cp deploy/shear-node.service /etc/systemd/system/shear-node.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now shear-node
-journalctl -u shear-node -n 20 --no-pager</pre>
+make -C crypto/native/qr/hqc
+sh crypto/native/qr/binius-spend/fetch-binius64.sh
+cargo build --release --locked --manifest-path crypto/native/qr/binius-spend/Cargo.toml
+node sentinel/bin/shear-sentinel.js --print-config
+node sentinel/bin/shear-sentinel.js --datadir /var/lib/shear</pre>
             <button type="button" data-copy="fedora-node-deploy">Copy</button>
           </div>
-          <p>You are done when a status line shows <code>hashBackend=native</code>, <code>peers</code> at least 1, and <code>ibd=false</code> with the height holding still. While the height is still climbing, <code>ibd=true</code> is catch-up, not a failure. The number on pool.shear.digital is the pool’s own book. Your node follows the public peers. Those two heights are not the same reading. Do not wipe <code>/var/lib/shear/testnet-v12</code> because the pool page is taller. Add every seed you have; the node is not limited to one host.</p>
+          <p>You are done when the node prints its <code>node up:</code> line, then its height and its peers once a minute, with peers at least 1 and the height holding still at the tip. While the height is still climbing, that is catch-up, not a failure. The number on pool.shear.digital is the pool’s own book. Your node follows the public peers. Those two heights are not the same reading. Do not wipe <code>/var/lib/shear</code> because the pool page is taller. Add every seed you have with <code>--peer</code>; the node is not limited to one host.</p>
         </div>
         <div class="os-tabpanel" role="tabpanel" id="solo-pane-arch" aria-labelledby="solo-tab-arch" data-os="arch" hidden>
           <p>Arch Linux. <code>base-devel</code> plus nodejs, npm, cmake, openssl. Repo <code>rust</code> is enough; rustup is optional.</p>
@@ -293,10 +297,10 @@ test -f "$NODE_INC/node_api.h" || { echo "Still missing headers — reinstall No
 make -C crypto/native</pre>
             <button type="button" data-copy="solo-nodeinc-macos">Copy</button>
           </div>
-          <p>Then continue with clone / RandomX / <code>crypto/native</code> below. Build ShearK and run <code>./ShearK-Miner</code>. That is the macOS / Linux login block in step 3.</p>
+          <p>Then continue with clone / RandomX / <code>crypto/native</code> below.</p>
         </div>
         <div class="os-tabpanel" role="tabpanel" id="solo-pane-windows" aria-labelledby="solo-tab-windows" data-os="windows" hidden>
-          <p>Build the node in <strong>WSL2 Ubuntu</strong> (or on a Linux box). Build ShearK and run <code>ShearK-Miner.exe</code> on Windows against <code>127.0.0.1:1111</code> (WSL localhost / port forward) or the public pool. Never copy a Darwin <code>.node</code> onto Linux or into WSL.</p>
+          <p>Build the node in <strong>WSL2 Ubuntu</strong> (or on a Linux box). Run ShearK-Miner (<code>shear-k.cmd</code>) on Windows against the public pool. Never copy a Darwin <code>.node</code> onto Linux or into WSL.</p>
           <div class="copy-row">
             <pre id="solo-deps-windows">wsl --install -d Ubuntu
 wsl -d Ubuntu
@@ -325,18 +329,17 @@ test -f "$NODE_INC/node_api.h" || { echo "Still missing headers — reinstall No
 make -C crypto/native</pre>
             <button type="button" data-copy="solo-nodeinc-windows">Copy</button>
           </div>
-          <p>After <code>npm run solo</code> in WSL, on Windows:</p>
+          <p>On Windows, to mine on the public pool, from the ShearK-Miner pack:</p>
           <div class="copy-row">
-            <pre id="solo-deps-windows-miner">ShearK-Miner.exe --selftest
-ShearK-Miner.exe --pool 127.0.0.1:1111 --user YOUR_SSA1 --threads 8</pre>
+            <pre id="solo-deps-windows-miner">shear-k.cmd --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker rig1</pre>
             <button type="button" data-copy="solo-deps-windows-miner">Copy</button>
           </div>
-          <p>Public pool instead: <code>ShearK-Miner.exe --pool stratum+ssl://pool.shear.digital:443 --user YOUR_SSA1 --threads 8</code>. A typed <code>YOUR_SSA1.suffix</code> is optional. Then continue with clone / RandomX / <code>crypto/native</code> below (in WSL).</p>
+          <p><code>--claim-key</code> is the <code>shc1</code> claim tag your wallet's Flux tab shows. Port 3334 is TLS, so keep <code>--tls</code>. <code>--worker</code> names this machine; it is never an address. Then continue with clone / RandomX / <code>crypto/native</code> below (in WSL).</p>
         </div>
       </div>
       <div class="build-steps">
-        <h3>1. Clone, RandomX, crypto/native</h3>
-      <p>Same as README “Build your own node”. Run the Headers check in your OS tab first. If make still fails on <code>node_api.h</code>, use that tab’s NODE_INC recovery (do not <code>find /usr</code> into an empty <code>NODE_INC=.</code>).</p>
+        <h3>1. Clone, RandomX, crypto/native, verifier</h3>
+      <p>Run the Headers check in your OS tab first. If make still fails on <code>node_api.h</code>, use that tab’s NODE_INC recovery (do not <code>find /usr</code> into an empty <code>NODE_INC=.</code>). The node needs the ShearHash and HQC modules and the proof verifier, all built on this machine.</p>
       <div class="copy-row">
         <pre id="solo-node">git clone https://git.shear.digital/russell/SHEAR.git
 cd SHEAR
@@ -344,36 +347,32 @@ npm ci
 cmake -S crypto/randomx -B crypto/randomx/build -DARCH=native
 cmake --build crypto/randomx/build -j"$(nproc)"
 make -C crypto/native
-SHEAR_NETWORK=shear-testnet-v12 node node/src/node.js --print-config</pre>
+make -C crypto/native/qr/hqc
+sh crypto/native/qr/binius-spend/fetch-binius64.sh
+cargo build --release --locked --manifest-path crypto/native/qr/binius-spend/Cargo.toml
+node sentinel/bin/shear-sentinel.js --print-config</pre>
         <button type="button" data-copy="solo-node">Copy</button>
       </div>
-      <p><code>--print-config</code> must show <code>"version":"19.0"</code>, <code>"magic":"shear-testnet-v12"</code>, <code>"admit":"ADMITv3"</code>, <code>"mainnet":false</code>.</p>
+      <p><code>--print-config</code> must show <code>"network": "mainnet"</code> and <code>"book": "shear-mainnet-q1"</code>. <code>--help</code> lists every option.</p>
       
         <h3>2. Validating node (not the full pool)</h3>
-      <p>Node pin <strong>19.0</strong>. Bare <code>node node/src/node.js</code> is validator-only (P2P + loopback RPC). It does <strong>not</strong> pull a bootstrap. An empty book starts at genesis and requests height 1, 2, 3, … until the tip; a recorded tip resumes. Put <code>SHEAR_SEEDS</code> in the <strong>same shell</strong>. Outbound TCP to those seeds is required. Optional snapshot: download <code>latest.json</code> + <code>latest.bin</code> from <a href="https://boot.shear.digital">boot.shear.digital</a> and pass <code>--bootstrap</code> on an empty datadir. Do <strong>not</strong> <code>npm run pool</code>.</p>
+      <p>Shear Sentinel <strong>11.2.0</strong>. With no option, <code>node sentinel/bin/shear-sentinel.js</code> joins <code>shear-mainnet-q1</code>. It listens for other nodes on port 30303, serves wallets on this machine at <code>127.0.0.1:44044</code>, keeps the chain in your own data folder (<code>--datadir</code> names another) and dials the public seeds. An empty book starts at genesis and syncs to the tip; a recorded tip resumes. Outbound TCP to the seeds is required. Do <strong>not</strong> <code>npm run pool</code>.</p>
       <div class="copy-row">
-        <pre id="solo-run">export SHEAR_DATA="$HOME/.shear/testnet-v12"
-export SHEAR_NETWORK=shear-testnet-v12
-export SHEAR_P2P_PORT=30303
-export SHEAR_P2P_BIND=0.0.0.0
-export SHEAR_RPC_PORT=18332
-export SHEAR_RPC_BIND=127.0.0.1
-export SHEAR_SEEDS=p2p.shear.digital:30303,r2r.shear.digital:30303,b2b.shear.digital:30303
-node node/src/node.js</pre>
+        <pre id="solo-run">node sentinel/bin/shear-sentinel.js
+# the same, with the mainnet ports written out:
+# node sentinel/bin/shear-sentinel.js --listen 0.0.0.0:30303 --wallet-listen 127.0.0.1:44044</pre>
         <button type="button" data-copy="solo-run">Copy</button>
       </div>
       
-        <h3>3. Thin solo stratum</h3>
-      <p>Same shell, only after status shows <code>ibd=false</code> at the public tip. <code>npm run solo</code> is <code>node node/src/node.js --solo</code>: validator + stratum on <code>127.0.0.1:1111</code>. While the node is still catching up, miner login is refused (<code>syncing</code>) and no job that can seal is issued. A bare <code>ssa1</code> is the login. A typed <code>ssa1.suffix</code> is optional and pays the same address.</p>
+        <h3>3. Solo mining</h3>
+      <p>Stop the node with Ctrl+C and start it again with <code>--solo</code> and <code>--claim-key</code>: the <code>shc1</code> mining tag your wallet shows (87 characters). The node then mines alone; what it mines is claimed by that wallet and by nobody else. <code>solo-shares.jsonl</code> in the data folder holds the secret of every share your node mined. Your wallet needs it to claim them. Keep it, and keep it private.</p>
       <div class="copy-row">
-        <pre id="solo-stratum">export SHEAR_STRATUM=1111
-export SHEAR_STRATUM_BIND=127.0.0.1
-npm run solo</pre>
-        <button type="button" data-copy="solo-stratum">Copy</button>
+        <pre id="solo-claim">node sentinel/bin/shear-sentinel.js --solo --claim-key shc1...</pre>
+        <button type="button" data-copy="solo-claim">Copy</button>
       </div>
       
         <h3>Next</h3>
-        <p>For CLI Copy dest / ShearK solo login, see tip docs or the <a href="/miner/">miner hub</a>. Pool operators use a different stack — do not <code>npm run pool</code> for a personal node.</p>
+        <p>For ShearK and the pool, see the <a href="/miner/">miner hub</a>. Pool operators use a different stack — do not <code>npm run pool</code> for a personal node.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="/miner/">Miner hub →</a>
           <a class="btn btn-soft" href="/wallet/">Continuum →</a>
@@ -386,7 +385,7 @@ npm run solo</pre>
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div data-shear-foot data-wallet-fallback="0.72" data-network-fallback="shear-testnet-v12">Shear · … · Continuum … · …</div>
+      <div data-shear-foot data-wallet-fallback="11.2.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
       <nav>
         <a href="/">Main</a>
         <a href="/miner/">Miner</a>

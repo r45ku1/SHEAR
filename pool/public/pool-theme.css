@@ -118,8 +118,7 @@ code, pre {
 /* Sticky chrome moved to ../shared/shear-chrome.css (single source of truth). */
 
 /* —— Panels: flat surfaces via theme tokens —— */
-.panel-card,
-#testnet-banner {
+.panel-card {
   border: 1px solid var(--hairline) !important;
   border-radius: var(--radius) !important;
   background: var(--surface) !important;
@@ -284,29 +283,6 @@ html[data-theme="light"] .last-block-mid {
   background: rgba(15, 23, 42, 0.18) !important;
 }
 
-/* TESTNET banner — yellow emphasis readable on both themes */
-#testnet-banner {
-  display: block;
-  text-align: center;
-  margin: 4px 0 8px;
-  padding: 18px 12px;
-  font-size: 2.4rem;
-  font-weight: 900;
-  letter-spacing: 0.42em;
-  text-indent: 0.42em;
-  text-transform: uppercase;
-  line-height: 1;
-  color: var(--warn) !important;
-  text-shadow: 0 0 12px rgba(240, 180, 41, 0.55);
-  border: 1px solid var(--hairline-strong) !important;
-  background: var(--warn-dim) !important;
-  border-radius: var(--radius) !important;
-}
-html[data-theme="light"] #testnet-banner {
-  text-shadow: none;
-  border-color: rgba(180, 83, 9, 0.28) !important;
-}
-
 #freeze-banner {
   text-align: center;
   margin: 4px 0 8px;
@@ -351,17 +327,7 @@ html[data-theme="light"] #fee-note {
 
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]) .panel-card,
-  html:not([data-theme="light"]) a.nav-btn,
-  html:not([data-theme="light"]) #testnet-banner {
+  html:not([data-theme="light"]) a.nav-btn {
     background-image: none !important;
-  }
-}
-
-@media (max-width: 640px) {
-  #testnet-banner {
-    font-size: 1.5rem;
-    letter-spacing: 0.28em;
-    text-indent: 0.28em;
-    padding: 14px 8px;
   }
 }

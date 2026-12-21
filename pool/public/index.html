@@ -285,44 +285,12 @@
     @media (prefers-color-scheme: dark) {
       html:not([data-theme="light"]) .she-private-lockup { color: #c9d3de; }
     }
-    #testnet-banner {
-      display:block; text-align:center; margin:4px 0 8px; padding:18px 12px;
-      font-size:2.2rem; font-weight:900; letter-spacing:.22em; text-indent:.22em;
-      text-transform:uppercase; line-height:1; white-space:nowrap;
-      border:1px solid transparent;
-      background: var(--card); border: 1px solid rgba(94,234,212,.18);
-      background-origin:border-box; background-clip:padding-box, border-box;
-    }
-    #testnet-banner .tn-word,
-    #testnet-banner .tn-sep {
-      color:#8a6410;
-      text-shadow: 0 0 6px rgba(184,134,11,.45);
-    }
-    #testnet-banner .tn-beta {
-      color:#0e8a34;
-      text-shadow: 0 0 8px rgba(26,154,74,.55), 0 0 16px rgba(26,154,74,.28);
-    }
-    html[data-theme="dark"] #testnet-banner {
-      background: linear-gradient(165deg, #1a3a5c 0%, #132a4a 58%) padding-box,
-        linear-gradient(135deg, #4fd8e8, #4a9fe0, #5dcc7a) border-box;
-      background-origin:border-box; background-clip:padding-box, border-box;
-    }
-    html[data-theme="dark"] #testnet-banner .tn-word,
-    html[data-theme="dark"] #testnet-banner .tn-sep {
-      color:#ffe14a;
-      text-shadow: 0 0 10px rgba(255,225,74,.95), 0 0 22px rgba(255,225,74,.5);
-    }
-    html[data-theme="dark"] #testnet-banner .tn-beta {
-      color:#39ff14;
-      text-shadow: 0 0 10px rgba(57,255,20,.95), 0 0 22px rgba(46,227,106,.7);
-    }
     #freeze-banner {
       text-align:center; margin:4px 0 8px; padding:10px 12px;
       font-size:.95rem; font-weight:750; color:#7a3b00;
       background:#fff6e0; border:1px solid #e0a84a;
     }
     #freeze-banner[hidden] { display:none !important; }
-    #testnet-banner[hidden] { display:none !important; }
     html[data-theme="dark"] #freeze-banner {
       color:#ffe14a; background:#2a1a08; border-color:#e08a4c;
     }
@@ -335,20 +303,6 @@
       text-shadow: 0 0 8px rgba(255,225,74,.95), 0 0 18px rgba(255,225,74,.55), 0 0 28px rgba(255,200,0,.35);
     }
     @media (prefers-color-scheme: dark) {
-      html:not([data-theme="light"]) #testnet-banner {
-        background: linear-gradient(165deg, #1a3a5c 0%, #132a4a 58%) padding-box,
-          linear-gradient(135deg, #4fd8e8, #4a9fe0, #5dcc7a) border-box;
-        background-origin:border-box; background-clip:padding-box, border-box;
-      }
-      html:not([data-theme="light"]) #testnet-banner .tn-word,
-      html:not([data-theme="light"]) #testnet-banner .tn-sep {
-        color:#ffe14a;
-        text-shadow: 0 0 10px rgba(255,225,74,.95), 0 0 22px rgba(255,225,74,.5);
-      }
-      html:not([data-theme="light"]) #testnet-banner .tn-beta {
-        color:#39ff14;
-        text-shadow: 0 0 10px rgba(57,255,20,.95), 0 0 22px rgba(46,227,106,.7);
-      }
       html:not([data-theme="light"]) #fee-note {
         color: #ffe14a;
         text-shadow: 0 0 8px rgba(255,225,74,.95), 0 0 18px rgba(255,225,74,.55), 0 0 28px rgba(255,200,0,.35);
@@ -360,7 +314,6 @@
     }
     @media (max-width: 640px) {
       #stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      #testnet-banner { font-size:1.15rem; letter-spacing:.12em; text-indent:.12em; padding:14px 8px; }
       .she-private { min-height: 2rem; padding: 2px 0 4px; }
       .she-private-lockup { font-size: clamp(1.35rem, 6.4vw, 1.75rem); }
     }
@@ -376,29 +329,28 @@
       <section class="panel-card">
         <h1>Shear</h1>
         <p class="she-private"><span class="she-private-lockup">Shear</span></p>
-        <p>Shear is a cryptocurrency. The locks are Shear's Quantum-Immune Ledger Locks. <strong id="testnet-word" hidden>Testnet.</strong> The pool does not hold miner rewards. A miner claims. A share may opt in to a fee of 0, 0.5, 1, 1.5, or 2 percent. Login is a worker name only. Send one line, <code id="pool-fee-dest">{"worker":"rig1"}</code> <button type="button" id="copy-fee-dest">Copy login</button></p>
+        <p>Shear is a cryptocurrency. The locks are Shear's Quantum-Immune Ledger Locks. The pool does not hold miner rewards. A miner claims. A share may opt in to a fee of 0, 0.5, 1, 1.5, or 2 percent. Login is a worker name only. Send one line, <code id="pool-fee-dest">{"worker":"rig1"}</code> <button type="button" id="copy-fee-dest">Copy login</button></p>
         <p>The worker name is 1 to 32 letters, digits, underscores, or hyphens. An address is refused.</p>
         <p class="pulse" id="live-pulse">live</p>
       </section>
       <section class="panel-card" id="start-mining">
         <h2>Start mining</h2>
-        <p>The pool listens on this machine. Log in with a worker name. The locks are Shear's Quantum-Immune Ledger Locks.</p>
-        <p class="label" id="stratum-cleartext">Stratum is <strong>cleartext TCP</strong>. Set <code>SHEAR_STRATUM_AUTH=1</code> when TLS is not in front.</p>
-        <p>Type a worker name. Copy the login line. Send that one line to the pool.</p>
+        <p>Mine on this pool with ShearK-Miner and your wallet's claim tag (shc1, in Flux). The locks are Shear's Quantum-Immune Ledger Locks.</p>
+        <p class="label" id="pool-tls">Port 3334 is <strong>TLS</strong>: keep <code>--tls</code>, the pool's certificate checked.</p>
+        <p>Type a worker name. Copy the command. Put your claim tag in place of shc1... and run it.</p>
         <form id="mine-form" action="#" method="get" autocomplete="off">
         <p>
           <label class="label" for="worker">Worker name</label><br/>
           <input id="worker" name="worker" type="text" placeholder="rig1" autocomplete="off" spellcheck="false"/>
         </p>
         <div class="cmd-row">
-          <pre id="mine-cmd">{"worker":"rig1"}</pre>
+          <pre id="mine-cmd">./shear-k --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker rig1</pre>
           <button type="submit" id="copy-cmd">Copy command</button>
         </div>
-        <p class="label" id="cmd-hint">Login is the worker name only.</p>
+        <p class="label" id="cmd-hint">The worker name is never an address.</p>
         </form>
       </section>
     </div>
-    <div id="testnet-banner" role="status" hidden>Public Testnet: Shear v13 (Shear's Quantum-Immune Ledger Locks)</div>
     <p id="freeze-banner" role="status" hidden></p>
     <p id="fee-note">A share may opt in to a fee of 0, 0.5, 1, 1.5, or 2 percent. The pool does not hold the miner's reward.</p>
     <div class="grid" id="stat-grid">
@@ -463,8 +415,8 @@
   <script>
     function minerBin() {
       const ua = navigator.userAgent || '';
-      if (/Windows/i.test(ua)) return 'ShearK-Miner.exe';
-      return 'ShearK-Miner';
+      if (/Windows/i.test(ua)) return 'shear-k.cmd';
+      return './shear-k';
     }
     function destOk(worker) {
       return /^[A-Za-z0-9_-]{1,32}$/.test(worker);
@@ -485,14 +437,14 @@
     function renderCmd() {
       const worker = (document.getElementById('worker').value || '').trim();
       const user = worker.replace(/[^A-Za-z0-9_-]/g, '') || 'WORKER';
-      document.getElementById('mine-cmd').textContent = '{"worker":"' + user + '"}';
+      document.getElementById('mine-cmd').textContent = minerBin() + ' --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker ' + user;
       const ok = destOk(worker);
       const workerEl = document.getElementById('worker');
       if (worker) workerEl.setAttribute('aria-invalid', ok ? 'false' : 'true');
       else workerEl.removeAttribute('aria-invalid');
       document.getElementById('copy-cmd').disabled = !ok;
       document.getElementById('cmd-hint').textContent = ok
-        ? 'Ready. Send this one line to the pool.'
+        ? 'Ready. Put your claim tag in place of shc1... and run it.'
         : 'Worker name: 1 to 32 letters, digits, _ or -.';
       saveMineForm(worker);
     }
@@ -776,29 +728,6 @@
       boxPaintedAt[name] = now;
       return true;
     }
-    // Mainnet is the default: the testnet labels are served hidden and shown only when the
-    // pool's stats name shear-testnet-q1. The pill matches the one the shared chrome draws.
-    function applyNetwork(name) {
-      const testnet = name === 'shear-testnet-q1';
-      ['testnet-banner', 'testnet-word'].forEach(function (id) {
-        const el = document.getElementById(id);
-        if (el) el.hidden = !testnet;
-      });
-      const lockup = document.querySelector('.she-private-lockup');
-      if (lockup) lockup.textContent = testnet ? 'Shear testnet' : 'Shear';
-      const pulse = document.getElementById('live-pulse');
-      if (pulse && /^live( · testnet)?$/.test(pulse.textContent)) pulse.textContent = testnet ? 'live · testnet' : 'live';
-      const tools = document.querySelector('#shear-chrome-root .banner-tools');
-      const pill = document.querySelector('#shear-chrome-root .shear-chrome-pill');
-      if (testnet && tools && !pill) {
-        const span = document.createElement('span');
-        span.className = 'shear-chrome-pill';
-        span.textContent = 'Testnet';
-        tools.insertBefore(span, tools.firstChild);
-      } else if (!testnet && pill) {
-        pill.remove();
-      }
-    }
     function paint(s) {
       const now = Date.now();
       paintFreezeBanner(document.getElementById('freeze-banner'), s);
@@ -807,7 +736,6 @@
       const net = document.getElementById('network');
       const netName = s.magic || s.network || 'shear-mainnet-q1';
       if (net) net.textContent = netName;
-      applyNetwork(netName);
       if (boxDue('crew', now)) {
         document.getElementById('miners-n').textContent = String(s.miners || 0);
         // N5: pool totals only; no row per miner is public.
