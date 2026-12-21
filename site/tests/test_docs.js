@@ -576,19 +576,31 @@ const pdfUnescape = (s) => s.replace(/\\([()\\])/g, '$1');
 });
 
 describe('deploy headers', () => {
-  it('SSL vhosts send HSTS; stratum reload requires BIND+AUTH', () => {
+  it('SSL vhosts send HSTS; the pool takes miners on this machine only, behind the stream edge', () => {
     const root = path.join(here, '../..');
     const boot = fs.readFileSync(path.join(root, 'deploy/nginx-boot.shear.digital.conf'), 'utf8');
     assert.match(boot, /Strict-Transport-Security/);
     assert.equal(fs.existsSync(path.join(root, 'deploy/nginx-admin.shear.digital.conf')), false);
-    const reload = fs.readFileSync(path.join(root, 'deploy/reload-stratum-units.sh'), 'utf8');
-    assert.match(reload, /SHEAR_STRATUM_BIND=127\.0\.0\.1/);
-    assert.match(reload, /SHEAR_STRATUM_AUTH=1/);
-    const list = fs.readFileSync(path.join(root, 'deploy/STRATUM_CHECKLIST.md'), 'utf8');
-    assert.match(list, /SHEAR_STRATUM_BIND=127\.0\.0\.1/);
-    assert.match(list, /SHEAR_STRATUM_AUTH=1/);
-    assert.match(list, /dest-ban without ownership/);
-    assert.match(list, /reload-stratum-units\.sh/);
+    // The old stratum units and their reload script went with the C miner (v11.2.1). The pool
+    // (deploy/shear-pool.service, pool/src/main.js) now holds the stratum, on loopback only.
+    for (const gone of ['deploy/reload-stratum-units.sh', 'deploy/STRATUM_CHECKLIST.md']) {
+      assert.equal(fs.existsSync(path.join(root, gone)), false, gone);
+    }
+    const unit = fs.readFileSync(path.join(root, 'deploy/shear-pool.service'), 'utf8');
+    assert.match(unit, /^ExecStart=\/usr\/bin\/node pool\/src\/main\.js$/m);
+    assert.match(unit, /^Environment=SHEAR_STRATUM=3333$/m);
+    const main = fs.readFileSync(path.join(root, 'pool/src/main.js'), 'utf8');
+    const at = main.indexOf('return startShearPool({');
+    assert.ok(at >= 0, 'main.js starts the pool with startShearPool');
+    const call = main.slice(at);
+    assert.ok(call.indexOf('});') > 0, 'the startShearPool call closes');
+    assert.doesNotMatch(call.slice(0, call.indexOf('});')), /^\s*host\b/m, 'main.js names no stratum host: the pool keeps its loopback default');
+    const shearBoot = fs.readFileSync(path.join(root, 'pool/src/shear_boot.js'), 'utf8');
+    assert.match(shearBoot, /export async function startShearPool\(\{ book, host = '127\.0\.0\.1',/);
+    const login = fs.readFileSync(path.join(root, 'pool/src/shear_login.js'), 'utf8');
+    assert.match(login, /export function startStratum\(\{[^}]*host = '127\.0\.0\.1',/);
+    const edge = fs.readFileSync(path.join(root, 'deploy/nginx-stratum-edge.conf'), 'utf8');
+    assert.match(edge, /proxy_pass 127\.0\.0\.1:3333;/);
   });
 });
 
