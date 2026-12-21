@@ -357,7 +357,7 @@
     "LICENSES/GPL-3.0-or-later.txt",
     "LICENSES/GCC-exception-3.1.txt"
    ],
-   "shipped": "statically linked into shearhash.node, shearadmit.node, ShearK-Miner, Shear-Miner, libshear_admit.so, libshear_v3.so, shear_v3.dll and the Linux wallet runner and plugins (-static-libgcc -static-libstdc++, and static winpthread on Windows). libgcc_s_seh-1.dll, libstdc++-6.dll, libstdc++.so.6 and libgcc_s.so.1 are not shipped. The prebuilt Node.js binary still loads the system libstdc++",
+   "shipped": "statically linked into shearhash.node, shearadmit.node, ShearK-Miner, libshear_admit.so, libshear_v3.so, shear_v3.dll and the Linux wallet runner and plugins (-static-libgcc -static-libstdc++, and static winpthread on Windows). libgcc_s_seh-1.dll, libstdc++-6.dll, libstdc++.so.6 and libgcc_s.so.1 are not shipped. The prebuilt Node.js binary still loads the system libstdc++",
    "obligation": "none beyond Shear's own terms: the GCC Runtime Library Exception 3.1 lets the statically linked target code be distributed under any licence; the GPL and exception texts are kept as a courtesy",
    "status": "DECIDED (decision 4, Linux included 2026-10-14 17:37 BST): static link; packers fail if a Linux archive ships libstdc++.so* or libgcc_s.so*, or if a Shear-built ELF needs them, and if a Windows binary imports libgcc_s_seh-1.dll, libstdc++-6.dll or libwinpthread-1.dll"
   },
@@ -373,7 +373,7 @@
    "texts": [
     "LICENSES/third-party/mingw-w64-winpthreads/COPYING"
    ],
-   "shipped": "statically linked (whole-archive) into the Windows shearhash.node, shearadmit.node, ShearK-Miner.exe and Shear-Miner.exe; libwinpthread-1.dll is no longer shipped",
+   "shipped": "statically linked (whole-archive) into the Windows shearhash.node, shearadmit.node and ShearK-Miner.exe; libwinpthread-1.dll is no longer shipped",
    "obligation": "keep the copyright and licence text in binary copies (still required when statically linked); no endorsement using the holders' names",
    "status": "OK: static (decision 4); notice in THIRD_PARTY_NOTICES.txt, which every Windows pack ships"
   },

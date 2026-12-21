@@ -1,4 +1,3 @@
 # Test files the launch gate (scripts/launch_gate.sh) leaves out, one row each: the path, a space,
 # and the reason. tests/test_launch_gate_script.js checks that every row names a tracked file and
 # gives a reason, and that every file `npm test` names is in a stage of the gate or in a row here.
-miner/tests/test_miner.js the old chain's C miner (miner/), which the new chain does not run; ShearK-Miner's tests run in the pool stage

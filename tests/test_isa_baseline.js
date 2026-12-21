@@ -476,7 +476,7 @@ describe('x86_64 ISA baseline', () => {
   });
 
   it('every C compile and link of a shipped binary carries the baseline', () => {
-    for (const rel of ['miner/Makefile', 'sheark-miner/Makefile', 'crypto/native/Makefile']) {
+    for (const rel of ['sheark-miner/Makefile', 'crypto/native/Makefile']) {
       const mk = read(rel);
       assert.match(mk, /X86_BASELINE := -march=x86-64 -mtune=generic/, rel);
       // cmd or PowerShell with mingw32-make has no uname: the CPU still decides.
@@ -498,7 +498,7 @@ describe('x86_64 ISA baseline', () => {
     for (const f of ['full-suite.yml']) {
       assert.ok(wf(f).includes(native), f);
     }
-    assert.ok(wf('full-suite.yml').includes('python3 scripts/isa_scan.py miner/src/*.o miner/Shear-Miner sheark-miner/src/*.o sheark-miner/ShearK-Miner crypto/randomx/build/librandomx.a'));
+    assert.ok(wf('full-suite.yml').includes('python3 scripts/isa_scan.py sheark-miner/src/*.o sheark-miner/ShearK-Miner crypto/randomx/build/librandomx.a'));
     const packs = wf('sheark-packs.yml');
     assert.equal(packs.split('python3 scripts/isa_scan.py sheark-miner/src/*.o sheark-miner/ShearK-Miner crypto/randomx/build/librandomx.a').length - 1, 2);
     assert.ok(packs.includes('python scripts/isa_scan.py sheark-miner/src/*.o sheark-miner/ShearK-Miner.exe crypto/randomx/build/librandomx.a'));

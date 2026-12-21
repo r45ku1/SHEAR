@@ -207,7 +207,6 @@ test('the gate and its files name no folder of a machine and no host address', (
 test('the exclude rows name tracked files and give reasons', () => {
   const tracked = new Set(trackedFiles());
   const rows = excludeRows();
-  assert.ok(rows.length > 0);
   for (const r of rows) {
     assert.ok(tracked.has(r.file) && existsSync(join(root, r.file)), `${EXCLUDE} names ${r.file}, which is not a tracked file`);
     assert.ok(r.reason.length >= 20, `${EXCLUDE}: the row for ${r.file} gives a reason`);

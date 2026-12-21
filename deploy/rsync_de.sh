@@ -18,8 +18,6 @@ rsync -az \
   --exclude 'crypto/native/shearhash.node' \
   --exclude 'sheark-miner/ShearK-Miner' \
   --exclude 'sheark-miner/ShearK-Miner.exe' \
-  --exclude 'miner/Shear-Miner' \
-  --exclude 'miner/Shear-Miner.exe' \
   --exclude 'wallet/build/' \
   --exclude 'wallet/android/build/' \
   --exclude 'wallet/dist/' \

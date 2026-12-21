@@ -69,7 +69,6 @@
  "crypto/vault_seal.test.js": 1,
  "crypto/vault_spread.test.js": 44,
  "crypto/vortex.test.js": 1,
- "miner/tests/test_miner.js": 1,
  "node/tests/test_070_acceptance_v12.js": 5814,
  "node/tests/test_070_known_id_v12.js": 195,
  "node/tests/test_admit_anchor_v12.js": 1,

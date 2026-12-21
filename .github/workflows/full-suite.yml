@@ -55,7 +55,7 @@ jobs:
           cat shard.txt
           test -s shard.txt
           has() { grep -qE "$1" shard.txt && echo true || echo false; }
-          echo "miner=$(has '^(miner|sheark-miner)/tests/|^crypto/shear_hash.test.js$')" >> "$GITHUB_OUTPUT"
+          echo "miner=$(has '^sheark-miner/tests/|^crypto/shear_hash.test.js$')" >> "$GITHUB_OUTPUT"
           echo "flutter=$(has 'dart_withdraw_verify|test_dart_withdraw_queue_v12|pool/tests/test_wallet_send')" >> "$GITHUB_OUTPUT"
           echo "android=$(has 'crypto/android_arm64_libs')" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
@@ -71,18 +71,16 @@ jobs:
           make -C crypto/native -j"$(nproc)"
           # No AVX2+ in baseline code (the runner gcc defaults to x86-64-v3).
           python3 scripts/isa_scan.py crypto/randomx/build/librandomx.a crypto/native/shearhash.node crypto/native/shearadmit.node
-      # miner/tests, sheark-miner/tests and crypto/shear_hash.test.js (its C
+      # sheark-miner/tests and crypto/shear_hash.test.js (its C
       # vs node vectors) run the built binaries. Without
       # them every case fails on ENOENT.
-      - name: Build Shear-Miner and ShearK-Miner
+      - name: Build ShearK-Miner
         if: steps.needs.outputs.miner == 'true'
         run: |
           sudo apt-get install -y libssl-dev pkg-config
-          make -C miner
           make -C sheark-miner CC=gcc CXX=g++
-          test -x miner/Shear-Miner
           test -x sheark-miner/ShearK-Miner
-          python3 scripts/isa_scan.py miner/src/*.o miner/Shear-Miner sheark-miner/src/*.o sheark-miner/ShearK-Miner crypto/randomx/build/librandomx.a
+          python3 scripts/isa_scan.py sheark-miner/src/*.o sheark-miner/ShearK-Miner crypto/randomx/build/librandomx.a
       # The Dart wallet tests spawn `flutter test` (pinned as in shear-fs1.yml).
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         if: steps.needs.outputs.flutter == 'true'
