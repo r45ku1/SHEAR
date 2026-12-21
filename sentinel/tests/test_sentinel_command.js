@@ -89,6 +89,8 @@ test('a stop asked for while a start is refused leaves the refusal: exit 2 and n
   assert.equal(await ran, 2);
   await turns();
   assert.deepEqual(proc.exits, []);
+  // The process has its own way with a signal again.
+  assert.deepEqual(STOPS.map((s) => proc.listenerCount(s)), [0, 0, 0]);
 });
 
 test('a node that is up stops on a signal once, as before', async () => {

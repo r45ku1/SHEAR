@@ -32,13 +32,29 @@ export async function runCommand(argv, {
     return say(`shear-sentinel ${pkg.version}`) ?? 0;
   }
   if (config.printConfig) return say(configText(config)) ?? 0;
-  let running;
+  // The stop handlers go on before the start: a stop asked for while the node opens its chain
+  // is kept, and done once the node is up (a stop during the start no longer kills the process
+  // with its chain folder open). One stop, however many are asked. A refused start takes them
+  // off again.
+  let running = null;
+  let asked = false;
+  const stop = () => {
+    if (asked) return;
+    asked = true;
+    if (running !== null) running.stop().then(() => proc.exit(0), () => proc.exit(1));
+  };
+  for (const s of ['SIGINT', 'SIGTERM', 'disconnect']) proc.on(s, stop);
   try {
     running = await start(config, { log: stamp });
   } catch (e) {
+    for (const s of ['SIGINT', 'SIGTERM', 'disconnect']) proc.off(s, stop);
     if (!(e instanceof SentinelStartError)) throw e;
     sayError(`shear-sentinel: ${e.message}\n`);
     return EXIT_REFUSED;
+  }
+  if (asked) {
+    running.stop().then(() => proc.exit(0), () => proc.exit(1));
+    return null;
   }
   // A test's parent learns the port from the first message; a shell start has no channel.
   proc.send?.({ type: 'up', port: running.port, walletPort: running.walletPort, minerPort: running.minerPort, height: running.node.height });
@@ -48,9 +64,5 @@ export async function runCommand(argv, {
     if (m?.type !== 'status') return;
     proc.send(statusReply(running));
   });
-  const stop = () => running.stop().then(() => proc.exit(0), () => proc.exit(1));
-  proc.once('SIGINT', stop);
-  proc.once('SIGTERM', stop);
-  proc.once('disconnect', stop);
   return null;
 }
