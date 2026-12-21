@@ -22,7 +22,7 @@ import { QNode } from '../../crypto/qr/node.js';
 import { QPeers } from '../../crypto/qr/peer.js';
 import { MemoryStore } from '../../crypto/qr/store.js';
 import { decodePayCode } from '../../crypto/qr/pay_code.js';
-import { QR_NETWORKS, QR_REGTEST_NAME, withGenesis, genesisTimeMs, pinnedGenesis } from '../../crypto/qr/params.js';
+import { QR_NETWORKS, QR_REGTEST_NAME, withGenesis, genesisTimeMs, pinnedGenesis, pinnedCheckpoint } from '../../crypto/qr/params.js';
 import { genesisHeader, headerId, genesisBook, PROOF_PRUNE_DEPTH } from '../../crypto/qr/block.js';
 import { blockWork } from '../../crypto/qr/share_dag.js';
 import { RESERVE_TESTNET, RESERVE_MAINNET } from '../../crypto/qr/reserve.js';
@@ -172,11 +172,14 @@ export function openRegtest(date, verifyDir) {
 }
 
 // Mainnet: the pinned genesis the Sentinel opens (params.js), and no other. Its ledger opens
-// empty, so there is no pay code to give, and a start that names a genesis is refused.
+// empty, so there is no pay code to give, and a start that names a genesis is refused. It
+// follows no chain without mainnet's pinned block, and the work up to that block is its floor
+// for a body without its proofs, as the Sentinel's (security audit #2).
 function openMainnet(date, pay, verifyDir) {
   if (date !== null || pay !== null) refuseUnready();
   const pin = pinnedGenesis('mainnet');
-  if (pin === null) refuseUnready();
+  const checkpoint = pinnedCheckpoint('mainnet');
+  if (pin === null || checkpoint === null) refuseUnready();
   setHashBackend('jit');
   const verifier = openVerifier(verifyDir);
   const node = new QNode({
@@ -190,7 +193,8 @@ function openMainnet(date, pay, verifyDir) {
     shareHash: shearHashPow,
     now: () => BigInt(Date.now()),
     store: new MemoryStore(),
-    minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits),
+    minPrunedWork: checkpoint.work,
+    checkpoint,
   });
   return { node, clock: null };
 }

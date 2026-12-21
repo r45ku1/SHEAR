@@ -145,6 +145,31 @@ export function pinnedGenesis(network) {
   return { name, id, bits: genesisBits, timeMs: pin.timeMs, note: pin.note === null ? null : Buffer.from(pin.note, 'hex'), book: bookId(name, id) };
 }
 
+// A block of a public network's chain, pinned (security audit #2): its height, its id and the
+// work of the chain up to it (the sum of blockWork over its headers). A node of the network
+// follows no chain with another block at that height (node.js checkpoint), and takes a body
+// without its proofs only on a chain that holds it, with that work as the floor. Mainnet pins
+// block 224, as all four public nodes served it on 21 Dec 2026, the block the wallet pins
+// (wallet/lib/shear_checkpoint.dart); crypto/vectors/qr_mainnet_checkpoint.json holds headers 1
+// to 224. The testnet pins none.
+const CHECKPOINT_PIN = Object.freeze({
+  testnet: null,
+  mainnet: Object.freeze({
+    height: 224,
+    id: 'b49892d72141c0521c916f6e041d43ab6b3f2dbe11ed7b93f9618116832edec178b5b6949065e0c473008a66dff2dd83',
+    work: 1374003n,
+  }),
+});
+
+// The pinned block of a public network ('testnet' or 'mainnet'), or null while it has none:
+// { height, id, work }. The bytes are the caller's own.
+export function pinnedCheckpoint(network) {
+  if (typeof network !== 'string' || !Object.hasOwn(CHECKPOINT_PIN, network)) throw new Error('qr_network');
+  const pin = CHECKPOINT_PIN[network];
+  if (pin === null) return null;
+  return { height: pin.height, id: Buffer.from(pin.id, 'hex'), work: pin.work };
+}
+
 // The developer network (regtest) of the quantum-resistant rules. It has no genesis header of
 // its own: its book names the empty leaf as its genesis hash, its chain starts at 6 bits (64
 // hashes a block), and a developer picks the genesis time when a chain is started.

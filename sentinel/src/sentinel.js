@@ -17,7 +17,7 @@ import { QPeers, PEER } from '../../crypto/qr/peer.js';
 import { DiskStore } from '../../crypto/qr/store.js';
 import { biniusVerifiers } from '../../crypto/qr/binius.js';
 import { shearHashPow } from '../../crypto/qr/pow.js';
-import { QR_NETWORKS, QR_REGTEST, QR_REGTEST_BOOK, withGenesis, genesisTimeMs, pinnedGenesis } from '../../crypto/qr/params.js';
+import { QR_NETWORKS, QR_REGTEST, QR_REGTEST_BOOK, withGenesis, genesisTimeMs, pinnedGenesis, pinnedCheckpoint } from '../../crypto/qr/params.js';
 import { genesisHeader, headerId, genesisBook, PROOF_PRUNE_DEPTH } from '../../crypto/qr/block.js';
 import { blockWork } from '../../crypto/qr/share_dag.js';
 import { RESERVE_REGTEST, RESERVE_TESTNET, RESERVE_MAINNET } from '../../crypto/qr/reserve.js';
@@ -89,8 +89,18 @@ function pinnedNetwork(config, reserve) {
     genesis: { id: pin.id, bits: pin.bits, timeMs: pin.timeMs },
     ...(pin.note === null ? {} : { genesisNote: pin.note }),
     reserve,
-    minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits),
+    ...pinnedFloor(config.network, pin),
   };
+}
+
+// The floor for a body without its proofs, and the pinned block, of a public network. A network
+// that pins a block of its chain (params.js pinnedCheckpoint; security audit #2) follows no
+// chain without it, and the work of the chain up to it is the floor: a chain that holds it has
+// that work. A network with no pinned block has the work of 1,001 blocks at the genesis bits.
+function pinnedFloor(network, pin) {
+  const checkpoint = pinnedCheckpoint(network);
+  if (checkpoint === null) return { minPrunedWork: BigInt(PROOF_PRUNE_DEPTH + 1) * blockWork(pin.bits), checkpoint: null };
+  return { minPrunedWork: checkpoint.work, checkpoint };
 }
 
 // The chain a config names: { name, book, genesis: { id, bits, timeMs }, reserve, minPrunedWork },
@@ -180,6 +190,7 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
       now: () => BigInt(now()),
       store: new DiskStore({ dir: join(config.chainDir, 'chain') }),
       minPrunedWork: network.minPrunedWork,
+      checkpoint: network.checkpoint ?? null,
     });
   } catch (e) {
     if (e?.message === 'qr_store_locked') refuse(`another program has the chain folder open: ${config.chainDir}`);

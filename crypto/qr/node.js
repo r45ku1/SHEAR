@@ -209,15 +209,24 @@ export class QNode {
   // minPrunedWork: the least work a chain's headers must show before this node takes a body
   // of it without its proofs (syncChain). A node of a network must be given one above zero: a
   // figure from the chain it means to follow. Only the developer network may go without.
+  // checkpoint: a block of the chain this node means to follow, pinned (params.js
+  // pinnedCheckpoint): { height, id, work }, or null. The node follows no chain with another
+  // block at that height: it syncs no such headers (header_checkpoint), takes no such block on
+  // its tip (block_checkpoint) and does not reorganise to a branch that leaves it
+  // (reorg_checkpoint). Security audit #2.
   // genesisPay: the start-payment code of a network that opens with an allocation, or
   // genesisNote: the commitment of that opening note, as a pinned genesis holds it (params.js
   // pinnedGenesis). One or the other, never both; with either, genesis.id must be the header
   // the note makes. With neither the ledger opens empty.
   constructor({
     book, genesis, reserve, verifiers = {}, proofBytes, proofWire = (p) => p, proofFromWire = (p) => p, shareHash, now = () => BigInt(Date.now()), mempoolBytes,
-    verifyMemo = VERIFY_MEMO, store = new MemoryStore(), sideBytes = SIDE_MAX_BYTES, minPrunedWork = 0n, name = null, genesisPay = null, genesisNote: pinnedNote = null, ...other
+    verifyMemo = VERIFY_MEMO, store = new MemoryStore(), sideBytes = SIDE_MAX_BYTES, minPrunedWork = 0n, checkpoint = null, name = null, genesisPay = null, genesisNote: pinnedNote = null, ...other
   } = {}) {
     if (typeof minPrunedWork !== 'bigint' || minPrunedWork < 0n) throw new Error('qr_node');
+    if (checkpoint !== null) {
+      const keys = checkpoint && typeof checkpoint === 'object' ? Object.keys(checkpoint).sort().join(',') : '';
+      if (keys !== 'height,id,work' || !Number.isSafeInteger(checkpoint.height) || checkpoint.height < 1 || !Buffer.isBuffer(checkpoint.id) || checkpoint.id.length !== 48 || typeof checkpoint.work !== 'bigint' || checkpoint.work < 1n) throw new Error('qr_node');
+    }
     if (!Number.isSafeInteger(sideBytes) || sideBytes < 1) throw new Error('qr_node');
     if (Object.keys(other).length > 0 || typeof now !== 'function' || typeof proofWire !== 'function' || typeof proofFromWire !== 'function') throw new Error('qr_node');
     if (store === null || typeof store !== 'object' || typeof store.putBlock !== 'function') throw new Error('qr_node');
@@ -288,6 +297,7 @@ export class QNode {
     this.genesis = { ...this.dag.tip, work: 0n, dagRoot: this.dag.root };
     if (minPrunedWork === 0n && !this.ledger.book.equals(QR_REGTEST_BOOK)) throw new Error('qr_node_pruned_work');
     this.minPrunedWork = minPrunedWork;
+    this.checkpoint = checkpoint === null ? null : Object.freeze({ height: checkpoint.height, id: Buffer.from(checkpoint.id), work: checkpoint.work });
     // The most work this node has seen done in one chain of headers, each checked: its own
     // chain, a held branch, or headers given for a sync. Kept in memory only.
     this.bestWork = 0n;
@@ -554,6 +564,7 @@ export class QNode {
     if (listed) return fail(listed);
     if (h.timeMs > this.now() + HEADER_AHEAD_MS) return fail('block_time_ahead');
     if (!h.prev.equals(this.tip.id)) return this.#offTip(block, h, coinbase);
+    if (this.#leavesPin(this.height + 1, headerId(block.header))) return fail('block_checkpoint');
     // The tip's seats, whole: what this block does not commit of them goes back to the pool.
     const seated = this.seatList();
     const applied = this.#apply(block);
@@ -599,6 +610,11 @@ export class QNode {
     return { id: head.id, height, bits: h.bits, timeMs: h.timeMs };
   }
 
+  // Would a block of this id at this height leave the pinned block (checkpoint)?
+  #leavesPin(height, id) {
+    return this.checkpoint !== null && height === this.checkpoint.height && !id.equals(this.checkpoint.id);
+  }
+
   // Check headers in order and keep them as a run: each joins the one before, is not from this
   // node's future, has the difficulty the rule gives, and shows its work. onto: a run to go on
   // with (it is the run returned), or the height of the block of this node's chain the first
@@ -636,6 +652,7 @@ export class QNode {
       }
       if (!meetsWork(hash, blockWork(bits))) return failAt('block_work', height);
       parent = { id: headerId(header), height, bits, timeMs: h.timeMs };
+      if (this.#leavesPin(height, parent.id)) return failAt('header_checkpoint', height);
       run.cum.push(run.work + blockWork(bits));
       run.headers.push(header);
       run.chain.push(parent);
@@ -820,6 +837,8 @@ export class QNode {
     for (; this.side.has(at); at = this.side.get(at).prev) branch.unshift(at);
     const fork = this.index.get(at);
     const top = this.height;
+    // A branch that leaves the pinned block is not followed, however much work it has.
+    if (this.checkpoint !== null && fork < this.checkpoint.height && top >= this.checkpoint.height) return fail('reorg_checkpoint');
     const was = { state: encodeState(this.dumpState()), work: this.work };
     const back = () => {
       this.#loadState(decodeState(was.state));
@@ -1018,7 +1037,8 @@ export class QNode {
   // work. Only then are bodies asked for. A body may come without its proofs when its block is
   // 1,000 or more below the last of these checked headers, the headers show the work this
   // node was told to ask for (minPrunedWork), and the node has seen no chain of headers with
-  // more work than these; it then goes through every check but the proofs (its header commits
+  // more work than these (a node with a checkpoint takes no chain without the pinned block, so
+  // a body more than 1,000 deep is of a chain that holds it, security audit #2); it then goes through every check but the proofs (its header commits
   // to the proof root it kept). Any other body is whole and is checked in full. All or nothing:
   // if one block does not hold, the node is put back where it was.
   // { ok: true, height, pruned, whole } (with `left`, the blocks of its own chain it gave up,
