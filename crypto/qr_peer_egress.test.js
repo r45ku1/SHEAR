@@ -6,7 +6,8 @@
 // rate, however little it sends. The peers that came share one rate (serveInBytesPerSec) in
 // equal parts, so more connections from one box do not take more of a seed's uplink; a peer
 // the node dialled has a rate of its own (serveOutBytesPerSec); an own peer (the pool on this
-// machine) is not paced. The time here is a clock the test moves (peerTime).
+// machine) is not paced. A new connection starts with no tokens (serveStartBytes), so that
+// dialling again buys nothing. The time here is a clock the test moves (peerTime).
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PEER, PEER_MSG as T, peerFrame, peerSay } from './qr/peer.js';
@@ -14,7 +15,7 @@ import { newClock, closePeers, peerNode as node, peerTime, timeTo, pause, settle
 
 after(closePeers);
 const PIECE = 512;
-const RATE = 4096;
+const RATE = 1024;
 const blockWire = (x, h) => peerFrame(peerSay.block(h, x.node.serve(h)));
 
 async function chain(opts) {
@@ -49,7 +50,7 @@ test('a peer may ask for no more bytes of blocks than one honest ask', async () 
 
 test('a peer that came is sent no more than its egress rate: one frame, then the rest only as time passes', async () => {
   const time = peerTime();
-  const a = await chain({ time, limits: { chunkBytes: PIECE, serveInBytesPerSec: RATE, serveOutBytesPerSec: RATE, serveBurstBytes: RATE } });
+  const a = await chain({ time, limits: { chunkBytes: PIECE, serveInBytesPerSec: RATE, serveOutBytesPerSec: RATE, serveBurstBytes: RATE, serveStartBytes: 0 } });
   const r = await rogue(a);
   const base = r.frames.length;
   r.send(ask);
@@ -74,7 +75,7 @@ test('a peer that came is sent no more than its egress rate: one frame, then the
 
 test('the peers that came share one egress rate: two connections are sent no more than one would be', async () => {
   const time = peerTime();
-  const a = await chain({ time, limits: { chunkBytes: PIECE, serveInBytesPerSec: RATE, serveOutBytesPerSec: 64 * RATE, serveBurstBytes: RATE } });
+  const a = await chain({ time, limits: { chunkBytes: PIECE, serveInBytesPerSec: RATE, serveOutBytesPerSec: 64 * RATE, serveBurstBytes: RATE, serveStartBytes: 0 } });
   const r1 = await rogue(a);
   const r2 = await rogue(a);
   const b1 = r1.frames.length;
@@ -92,7 +93,7 @@ test('the peers that came share one egress rate: two connections are sent no mor
 
 test('an own peer (the pool on this machine) is not paced', async () => {
   const time = peerTime();
-  const a = await chain({ time, ownPeers: ['127.0.0.1'], limits: { chunkBytes: PIECE, serveInBytesPerSec: RATE, serveOutBytesPerSec: RATE, serveBurstBytes: RATE } });
+  const a = await chain({ time, ownPeers: ['127.0.0.1'], limits: { chunkBytes: PIECE, serveInBytesPerSec: RATE, serveOutBytesPerSec: RATE, serveBurstBytes: RATE, serveStartBytes: 0 } });
   const r = await rogue(a);
   const base = r.frames.length;
   r.send(ask);
@@ -100,8 +101,10 @@ test('an own peer (the pool on this machine) is not paced', async () => {
   assert.equal(r.closed, null);
 });
 
-test('the shipped limits: one honest ask fits the burst, and the peers that came share 16 MiB a second', () => {
+test('the shipped limits: one honest ask fits the burst, the peers that came share 16 MiB a second, and a connection starts with none', () => {
   assert.equal(PEER.serveBurstBytes, PEER.askBytes);
   assert.equal(PEER.serveInBytesPerSec, 16 * 1024 * 1024);
   assert.equal(PEER.serveOutBytesPerSec, 16 * 1024 * 1024);
+  // A new connection starts with none: dialling again buys nothing.
+  assert.equal(PEER.serveStartBytes, 0);
 });
