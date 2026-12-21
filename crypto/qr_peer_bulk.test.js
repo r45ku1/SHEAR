@@ -564,7 +564,7 @@ test('three peers that ask for the long block and do not read hold what waits on
   assert.equal(a.peers.serveCache.bytes, long.length);
   assert.equal(inHand(a), queuedOf(a));
   assert.ok(inHand(a) >= 3 * 16 * 1024 && inHand(a) <= 3 * (16 * 1024 + linkSealedBytes(pieces[0])), `${inHand(a)} held, pieces of ${pieces[0]}`);
-  assert.deepEqual(await answerTo(other, blocksAsk(1, 3, 2 ** 32), 3), [1, 2, 3].map((h) => blockWire(a, h)));
+  assert.deepEqual(await answerTo(other, blocksAsk(1, 3, PEER.askBytes), 3), [1, 2, 3].map((h) => blockWire(a, h)));
   assert.ok(peak > long.length && peak <= a.peers.limits.serveBytes, `${peak} of ${a.peers.limits.serveBytes}`);
   // The three read again: each has every answer it asked for, whole, and no `gone`.
   for (const { r } of stalled) r.socket.resume();
@@ -602,7 +602,7 @@ test('a long answer is made once for all who read it, and made again for a peer 
   assert.deepEqual([longMade(), a.peers.serveCache.bytes], [1, long.length]);
   // Another peer reads other blocks. Each is kept in its turn, and the long one is not.
   const other = await rogue(a);
-  assert.deepEqual(await answerTo(other, blocksAsk(1, 4, 2 ** 32), 4), [1, 2, 3, 4].map((h) => blockWire(a, h)));
+  assert.deepEqual(await answerTo(other, blocksAsk(1, 4, PEER.askBytes), 4), [1, 2, 3, 4].map((h) => blockWire(a, h)));
   assert.ok(a.peers.serveCache.bytes < long.length && a.peers.serveCache.bytes > 0);
   // The first reads again: the block is made once more for the piece it was at, and every
   // answer it asked for comes whole.
@@ -625,7 +625,7 @@ test('a long answer is made once for all who read it, and made again for a peer 
     const mid = await rogue(a);
     const from = mid.frames.length;
     const asked = await stood(a, mid);
-    assert.deepEqual(await answerTo(other, blocksAsk(1, 4, 2 ** 32), 4), [1, 2, 3, 4].map((h) => blockWire(a, h)));
+    assert.deepEqual(await answerTo(other, blocksAsk(1, 4, PEER.askBytes), 4), [1, 2, 3, 4].map((h) => blockWire(a, h)));
     assert.ok(a.peers.serveCache.bytes < long.length);
     change();
     mid.socket.resume();
@@ -682,9 +682,9 @@ test('a peer that asks and does not read is hung up on, and may come again at on
   await settled(() => !a.peers.list().some((p) => p.key === r.key), 'dropped', 20_000);
   assert.deepEqual([inHand(a), a.faults()], [0, []]);
   const again = await back(a, r);
-  assert.deepEqual(await answerTo(again, blocksAsk(1, 1, 2 ** 32), 1), [blockWire(a, 1)]);
+  assert.deepEqual(await answerTo(again, blocksAsk(1, 1, PEER.askBytes), 1), [blockWire(a, 1)]);
   const wires = [1, 2].map((h) => blockWire(a, h));
-  assert.deepEqual(await answerTo(other, blocksAsk(1, 2, 2 ** 32), 2), wires);
+  assert.deepEqual(await answerTo(other, blocksAsk(1, 2, PEER.askBytes), 2), wires);
   assert.deepEqual([other.closed, inHand(a), top > 2], [null, 0, true]);
 });
 
