@@ -89,4 +89,22 @@ describe('CI workflows', () => {
     assert.match(proof, /SHEAR_DUMP_SEND="\$dump"/);
     assert.ok(fs.existsSync(path.join(root, 'wallet/test/r107_dump_send_release.dart')));
   });
+
+  it('the wallet suite builds the natives its run files need and names each, so no test of them skips', () => {
+    // The suite refuses a file with a skipped test ("every test must run"). The qr_* files skip
+    // without the wallet library (SHEAR_QR_WALLET_LIB), and others need the prover
+    // (SHEAR_QR_PROVER) and Node.js (SHEAR_LINK_NODE).
+    const yml = fs.readFileSync(path.join(dir, 'wallet-suite.yml'), 'utf8');
+    const excluded = new Set(fs.readFileSync(path.join(root, 'wallet/test/suite_exclude.txt'), 'utf8').split('\n')
+      .map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(' ')[0]));
+    const needed = new Set();
+    for (const f of fs.readdirSync(path.join(root, 'wallet/test')).filter((n) => n.endsWith('_test.dart'))) {
+      if (excluded.has(`test/${f}`)) continue;
+      const text = fs.readFileSync(path.join(root, 'wallet/test', f), 'utf8');
+      for (const m of text.matchAll(/Platform\.environment\['(SHEAR_QR_WALLET_LIB|SHEAR_QR_PROVER|SHEAR_LINK_NODE)'\]/g)) needed.add(m[1]);
+    }
+    assert.deepEqual([...needed].sort(), ['SHEAR_LINK_NODE', 'SHEAR_QR_PROVER', 'SHEAR_QR_WALLET_LIB']);
+    assert.match(yml, /bash crypto\/native\/qr\/build-desktop-natives\.sh/);
+    for (const name of needed) assert.match(yml, new RegExp(`echo "${name}=[^"]+" >> "\\$GITHUB_ENV"`), name);
+  });
 });
