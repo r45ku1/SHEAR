@@ -1,6 +1,6 @@
 // A wallet of this build is a mainnet wallet (Owner rulings D1 to D4): it joins mainnet on the
 // node's pinned genesis, which has no opening note, on wallet port 44044, with no testnet
-// ribbon or wording, and it starts with no checkpoint while mainnet has no blocks to pin.
+// ribbon or wording, and it ships a pinned block of mainnet as its checkpoint.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -104,18 +104,19 @@ void main() {
     expect(qrVoteCopy('shear-testnet-q1'), contains('On this testnet an epoch is 4 days'));
   });
 
-  test('a mainnet build starts with no checkpoint while mainnet has no blocks to pin', () {
-    expect(kCheckpointAwaitsChain, isTrue);
-    expect(kReleaseCheckpoint.hashHex, '');
-    expect(kReleaseCheckpoint.genesisHashHex, '');
-    expect(kReleaseCheckpoint.height, 0);
+  test('a mainnet build ships a pinned block of mainnet, and a release build with no pin stops', () {
+    // test/qr_release_checkpoint_test.dart checks the pin against the chain's own headers.
+    expect(kCheckpointAwaitsChain, isFalse);
     expect(kReleaseCheckpoint.network, 'shear-mainnet-q1');
-    expect(releaseCheckpointReady(), isFalse);
-    // A release build starts: there is no chain yet to pin a block of.
+    expect(kReleaseCheckpoint.height, greaterThanOrEqualTo(200));
+    expect(kReleaseCheckpoint.genesisHashHex, qrHexOf(qrPinnedGenesis['mainnet']!.id));
+    expect(releaseCheckpointReady(), isTrue);
+    // A release build starts with the shipped pin.
     expect(releaseCheckpointBlocksStart(product: true), isFalse);
     expect(releaseCheckpointBlocksStart(product: false), isFalse);
-    // Once the chain has blocks and a build is told so, a missing pin stops a release build again.
-    expect(releaseCheckpointBlocksStart(product: true, awaitsChain: false), isTrue);
-    expect(releaseCheckpointBlocksStart(product: false, awaitsChain: false), isFalse);
+    // Mainnet has blocks: a release build with no pin stops at the checkpoint-missing screen.
+    const none = CheckpointPin(network: 'shear-mainnet-q1', height: 0, hashHex: '', timeMs: 0, bits: 0, anchorHeight: 0, anchorTimeMs: 0, anchorBits: 0, priorTimesMs: <int>[]);
+    expect(releaseCheckpointBlocksStart(product: true, pin: none), isTrue);
+    expect(releaseCheckpointBlocksStart(product: false, pin: none), isFalse);
   });
 }
