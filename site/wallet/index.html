@@ -46,7 +46,7 @@
     })();
   </script>
   <title>Continuum Wallet — Shear</title>
-  <meta name="description" content="Continuum 0.72 — the Shear wallet. Copy ID. Copy dest." />
+  <meta name="description" content="Continuum 11.2.0 — the Shear wallet. Copy ID. Claim tag for mining." />
   <link rel="icon" href="../brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="../brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="../css/site.css" />
@@ -151,24 +151,24 @@
   <link rel="stylesheet" href="/fonts/greatvibes/great-vibes.css"/>
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="WALLET" data-brand-base="../brand/" data-testnet-pill="1"></div>
+  <div id="shear-chrome-root" data-active="WALLET" data-brand-base="../brand/"></div>
   <script src="../shared/shear-chrome.js"></script>
 
   <div class="banner" role="status">
-    <strong>Testnet Continuum 0.72.</strong> Mainnet is <code>shear-mainnet-q1</code>, the default network of the wallet
+    <strong>Continuum 11.2.0.</strong> Mainnet, <code>shear-mainnet-q1</code>, is the default network of the wallet
   </div>
 
   <section class="wallet-hero">
     <div class="wrap">
-      <p class="wallet-kicker">Continuum · tip pin 0.72</p>
+      <p class="wallet-kicker">Continuum · 11.2.0</p>
       <h1 class="wallet-manifesto">THIS IS IT, THIS IS THE CONTINUUM OF CRYPTOCURRENCIES</h1>
-      <p class="wallet-sub">Shear testnet</p>
+      <p class="wallet-sub">Shear mainnet</p>
       <p class="wallet-lede">
-        Copy ID when someone pays you. Copy dest when you mine.
-        Six tabs. One password. Connect Bare or a local node: both ask the node for every note sealed to your dest, including seals from while the wallet was closed. Spendable is opened coins with 9 confirmations.
+        Copy ID when someone pays you. Give your miner the claim tag from Flux.
+        Six tabs. One password. Continuum reads a local Sentinel on this machine (127.0.0.1:44044) or a public or added node that is not on this device. Reading your balance and history sends a node nothing about your addresses or keys. Spendable is opened coins with 9 confirmations.
       </p>
       <div class="wallet-cta">
-        <a class="btn btn-primary" href="#downloads">Build Continuum 0.72</a>
+        <a class="btn btn-primary" href="#downloads">Download Continuum 11.2.0</a>
         <a class="btn btn-soft" href="/get-started.html">Get started →</a>
         <a class="btn btn-ghost" href="/wallet/">Wallet page</a>
       </div>
@@ -183,20 +183,24 @@
           <p>A send uses a live ADMITv3 proof. Offer <code>she1</code>. Incoming coin lands on revolving <code>ssa1</code>. Rest-frame stays in Closure.</p>
         </article>
         <article class="feat">
-          <h3>Copy ID · Copy dest</h3>
-          <p>Copy ID for payments. Copy dest for mining login. Continuum is the product story — ShearK is only the hasher.</p>
+          <h3>Copy ID · Claim tag</h3>
+          <p>Copy ID for payments. The claim tag (<code>shc1</code>, in Flux) is what your miner mines to. Continuum is the product story — ShearK-Miner is only the hasher.</p>
         </article>
         <article class="feat">
           <h3>Node-sync Continuum</h3>
-          <p>Talks to a local node at <code>127.0.0.1:18332</code>, or Connect Bare when no node is on this device (Android). The node walks the book and returns only your notes. Eight-point confirmation vortex: each point starts blue and turns yellow as that confirmation lands. Spendable after Continuity (9 confirms). A pool balance does not raise that sum. Build the node from the node page (Shear Sentinel v19).</p>
+          <p>Reads a Shear Sentinel's wallet service: a local Sentinel on this machine at <code>127.0.0.1:44044</code>, or, when no node is on this device (always on Android), a public or added node: Shear's public Sentinels, or a node you add in Closure. Eight-point confirmation vortex: each point starts blue and turns yellow as that confirmation lands. Spendable after Continuity (9 confirms). A pool balance does not raise that sum. Get the node from the node page (Shear Sentinel 11.2.0).</p>
         </article>
       </div>
     </section>
 
     <section class="wrap section" id="downloads">
-      <p class="section-label">Build</p>
-      <h2 style="margin:0 0 .35rem">Continuum <span style="color:var(--accent)">0.72</span></h2>
-      <p style="color:var(--text-dim);margin:0 0 1rem">The 0.72 prebuilt is not published yet; build from source. Continuum 0.72 is the wallet pin. Build it from <code>wallet/</code> in this tree. Git tag v16 stays on the same commit as tag 0.66. The macOS disk image is a later cut. Do not invent or upload it from Windows. On Android, export shewall.bin before replacing an older install, then sideload the APK you built. Set a password, export the backup from Closure, and use Connect Bare or a local node. shear restore imports that sealed file, not a raw seed.</p>
+      <p class="section-label">Download</p>
+      <h2 style="margin:0 0 .35rem">Continuum <span style="color:var(--accent)">11.2.0</span></h2>
+      <p style="color:var(--text-dim);margin:0 0 1rem">Continuum 11.2.0 is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>). Pick the file for your device: <code>shear-wallet-11.2-windows.zip</code> on Windows, <code>shear-wallet-11.2-linux.zip</code> on Linux, <code>shear-wallet-11.2-archlinux.zip</code> on Arch Linux, <code>shear-wallet-11.2-android.apk</code> on Android. The SHA-256 of each file is in <code>SHA256SUMS.txt</code> on the same page. To build it yourself, build it from <code>wallet/</code> in this tree. On Android, export shewall.bin before replacing an older install, then sideload the APK. Set a password, export the backup from Closure, and use a local Sentinel or a public or added node. shear restore imports that sealed file, not a raw seed.</p>
+      <div class="cta-row" style="margin-top:0">
+        <a class="btn btn-primary" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Download Continuum 11.2.0 ↗</a>
+        <a class="btn btn-ghost" href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub mirror ↗</a>
+      </div>
     </section>
 
     <section class="wrap section">
@@ -212,7 +216,7 @@
         </div>
         <div class="panel">
           <h3>ShearK = miner</h3>
-          <p>CPU hasher only. Build it from source. Login is Continuum <strong>Copy dest</strong> as <code>ssa1.worker</code>.</p>
+          <p>CPU hasher only, on the miner page. It mines to the wallet's <strong>claim tag</strong> (<code>shc1</code>), with a worker name that is never an address.</p>
           <div class="cta-row" style="margin-top:1rem">
             <a class="btn btn-soft" href="/miner/">Miner hub →</a>
           </div>
@@ -223,7 +227,7 @@
     <section class="wrap section-sm">
       <div class="panel">
         <h3>Source · tip pin</h3>
-        <p style="margin:0 0 .75rem">Repo <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a> · wallet path under the tip tree · pin <a href="/wallet/">0.72</a>. Network magic <code data-shear-network>shear-testnet-v12</code>. The node pack is Shear Sentinel v19. ShearK-Miner is 3.1. For a full node beside Continuum, see <a href="/node/">NODE</a>.</p>
+        <p style="margin:0 0 .75rem">Repo <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a> · wallet path under the tip tree · Continuum <a href="/wallet/">11.2.0</a>. Network magic <code data-shear-network>shear-mainnet-q1</code>. The node pack is Shear Sentinel 11.2.0. The miner is ShearK-Miner. For a full node beside Continuum, see <a href="/node/">NODE</a>.</p>
         <div class="cta-row">
           <a class="btn btn-ghost" href="/docs/#/wallet">Docs · Wallet →</a>
           <a class="btn btn-ghost" href="/docs/#/continuum">Docs · Continuum →</a>
@@ -234,7 +238,7 @@
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div data-shear-foot data-wallet-fallback="0.72" data-network-fallback="shear-testnet-v12">Shear · … · Continuum … · …</div>
+      <div data-shear-foot data-wallet-fallback="11.2.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
       <nav>
         <a href="/">Main</a>
         <a href="/get-started.html">Get started</a>

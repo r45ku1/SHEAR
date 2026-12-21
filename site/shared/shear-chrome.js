@@ -56,7 +56,6 @@
     var darkWm = brandBase + '05d-wordmark-nevia-dark-transparent.png';
     var lightWm = brandBase + '05c-wordmark-nevia-light-transparent.png';
     var mainHref = LINKS[0].href;
-    var showPill = opts.testnetPill === true;
 
     var navHtml = LINKS.map(function (link) {
       var on = link.id === active;
@@ -74,10 +73,6 @@
         '</a>'
       );
     }).join('\n      ');
-
-    var pillHtml = showPill
-      ? '<span class="shear-chrome-pill">Testnet</span>\n      '
-      : '';
 
     return (
       '<header class="top-banner" id="shear-topbar">' +
@@ -107,7 +102,6 @@
       '\n  </nav>' +
       '\n  <div class="banner-tools">' +
       '\n      ' +
-      pillHtml +
       '<button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark" title="Dark">' +
       '\n        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/></svg>' +
       '\n        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>' +
@@ -278,10 +272,6 @@
     if (!opts.brandBase && target.getAttribute) {
       opts.brandBase = target.getAttribute('data-brand-base') || 'brand/';
     }
-    if (opts.testnetPill == null && target.getAttribute) {
-      var pillAttr = target.getAttribute('data-testnet-pill');
-      if (pillAttr === '1' || pillAttr === 'true') opts.testnetPill = true;
-    }
     var html = buildMarkup(opts);
     var wrap = document.createElement('div');
     wrap.innerHTML = html.trim();
@@ -309,8 +299,7 @@
     if (root.querySelector('.top-banner')) return;
     mount({
       active: root.getAttribute('data-active') || '',
-      brandBase: root.getAttribute('data-brand-base') || 'brand/',
-      testnetPill: root.getAttribute('data-testnet-pill') === '1'
+      brandBase: root.getAttribute('data-brand-base') || 'brand/'
     });
   }
 

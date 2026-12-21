@@ -118,7 +118,7 @@ describe('brand pages', () => {
     assert.match(read('pool/public/explorer.html'), />Pool rho</);
   });
 
-  it('the tracked ShearK 2.8 zip is gone and pages build from source', () => {
+  it('the tracked ShearK 2.8 zip is gone and pages offer the latest release, with building from source', () => {
     assert.equal(fs.existsSync(path.join(root, 'site/miner/ShearK-Miner-2.8-windows.zip')), false);
     const pages = [
       read('site/miner/index.html'),
@@ -128,7 +128,8 @@ describe('brand pages', () => {
       read('site/mine.html'),
     ];
     for (const text of pages) {
-      assert.match(text, /build from source/);
+      assert.match(text, /releases\/latest/);
+      assert.match(text, /build(?:s| it)? from source|To build it yourself/);
       assert.doesNotMatch(text, /ShearK-Miner-2\.8-[a-z]+\.zip/);
       assert.doesNotMatch(text, /releases\/download\/2\.8\//);
       assert.doesNotMatch(text, /releases\/tag\/2\.8/);

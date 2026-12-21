@@ -43,10 +43,6 @@ html[data-theme="light"] .top-banner a.nav-btn.is-on {
   background: var(--shear-chrome-accent-dim) !important;
 }
 
-html[data-theme="light"] .shear-chrome-pill::before {
-  box-shadow: 0 0 6px rgba(20, 184, 166, 0.35);
-}
-
 @media (max-width: 1024px) {
   html[data-theme="light"] .top-banner > .nav,
   html[data-theme="light"] .top-banner .nav {
@@ -188,31 +184,6 @@ a.nav-btn.active.is-on,
   gap: 6px;
   margin-left: auto;
   justify-self: end;
-}
-
-/* Optional Testnet pill (same on every surface when present) */
-.shear-chrome-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.18rem 0.55rem;
-  border-radius: 999px;
-  font-family: var(--shear-chrome-font);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  border: 1px solid var(--shear-chrome-hairline-strong);
-  color: var(--shear-chrome-accent);
-  background: var(--shear-chrome-accent-dim);
-}
-.shear-chrome-pill::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--shear-chrome-accent);
-  box-shadow: 0 0 6px rgba(94, 234, 212, 0.28);
 }
 
 button.theme-toggle,

@@ -29,8 +29,9 @@ describe('BluNotes page (blunote.shear.digital)', () => {
       assert.doesNotMatch(html, /<h1>DINS<\/h1>/);
       assert.doesNotMatch(html, /aria-label="[^"]*DINS/);
       assert.doesNotMatch(html, /shear-testnet-v11/);
-      assert.match(html, /shear-testnet-v12/);
-      assert.match(html, /Continuum 0\.72/);
+      assert.match(html, /shear-mainnet-q1/);
+      assert.doesNotMatch(html, /shear-testnet-v12/);
+      assert.match(html, /Continuum 11\.2\.0/);
       assert.doesNotMatch(html, /Continuum 0\.71/);
       assert.doesNotMatch(html, /dag\.shear\.digital/);
       // N5: the blue set is counted from totals; no miner is named.
@@ -52,23 +53,25 @@ describe('BluNotes page (blunote.shear.digital)', () => {
     // N5: the blue set is counted from totals; no miner is named.
     assert.match(page, /blue set, counted from the open round's totals/);
     assert.match(page, /not paid a second time/);
-    assert.match(page, /Continuum 0\.72/);
+    assert.match(page, /Continuum 11\.2\.0/);
     assert.doesNotMatch(page, /Continuum 0\.71/);
     assert.match(page, /href="https:\/\/shear\.digital\/wallet\/">WALLET/);
     assert.match(page, /href="https:\/\/shear\.digital\/node\/">NODE/);
     assert.match(page, /href="https:\/\/shear\.digital\/miner\/">MINER/);
     assert.doesNotMatch(page, /github\.com/);
     assert.doesNotMatch(page, /Continuum 0\.55(?!\.2)/);
-    assert.match(page, /ShearK 3\.1/);
+    assert.match(page, /ShearK-Miner/);
+    assert.doesNotMatch(page, /ShearK 3\.1/);
     assert.doesNotMatch(page, /ShearK 2\.8/);
-    assert.match(page, /shear-testnet-v12/);
+    assert.match(page, /shear-mainnet-q1/);
+    assert.doesNotMatch(page, /shear-testnet-v12/);
     assert.doesNotMatch(page, /shear-testnet-v11/);
-    assert.match(page, /Shear Sentinel v19/);
+    assert.match(page, /Shear Sentinel 11\.2\.0/);
     assert.doesNotMatch(page, /Sentinel v18/);
     assert.doesNotMatch(page, /Wallet download:/);
     assert.doesNotMatch(page, /Node download:/);
-    assert.match(page, /The 0\.72 prebuilt is not published yet; build from source/);
-    assert.match(page, /The 3\.1 prebuilt is not published yet; build from source/);
+    assert.match(page, /Every pack is on the latest release: https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest\./);
+    assert.doesNotMatch(page, /not published yet/);
     assert.doesNotMatch(page, /shear-testnet-v6/);
     assert.match(page, /BluNotes \(BLU\) is a link in the client navbar/);
     assert.match(page, /href="https:\/\/blunote\.shear\.digital\/">BLU</);

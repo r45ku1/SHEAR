@@ -1,13 +1,13 @@
 /* Shear site identity ? foot line + live network magic binder
-   Sources: Date (year), GitHub latest Continuum release (wallet), pool /api/stats magic (network).
+   Sources: Date (year), the latest release of russell/SHEAR on Forgejo (wallet), pool /api/stats magic (network).
    Paints [data-shear-foot] and every [data-shear-network] / [data-shear-network-slug].
    Falls back to shared/pins.json then data-* attrs on [data-shear-foot].
    Future network cuts (v6+): update pool /api/stats only ? pages pick up magic without HTML edits. */
 (function (global) {
   'use strict';
 
-  var FALLBACK_WALLET = '0.72';
-  var FALLBACK_NET = 'shear-testnet-v12';
+  var FALLBACK_WALLET = '11.2.0';
+  var FALLBACK_NET = 'shear-mainnet-q1';
   var lastNetwork = FALLBACK_NET;
   var lastWallet = FALLBACK_WALLET;
   var lastYear = '';
@@ -115,7 +115,7 @@
     });
   }
 
-  /* A GitHub "latest" tag must not paint an older Continuum than the hard pin. */
+  /* A "latest" tag must not paint an older Continuum than the fallback. */
   function versionAtLeast(tag, floor) {
     var a = versionParts(tag);
     var b = versionParts(floor);
@@ -196,8 +196,9 @@
       var ghWallet = parts[2] || '';
       var floor = wallet;
       var pinWallet = stripV(pins.wallet_latest_version || '');
-      if (ghWallet && /^0\.\d/.test(ghWallet) && versionAtLeast(ghWallet, floor)) wallet = ghWallet;
-      else if (pinWallet && /^0\.\d/.test(pinWallet) && versionAtLeast(pinWallet, floor)) {
+      /* Only a full x.y.z release version paints over the fallback. */
+      if (/^\d+\.\d+\.\d+$/.test(ghWallet) && versionAtLeast(ghWallet, floor)) wallet = ghWallet;
+      else if (/^\d+\.\d+\.\d+$/.test(pinWallet) && versionAtLeast(pinWallet, floor)) {
         wallet = pinWallet;
       }
       if (netLive) network = netLive;

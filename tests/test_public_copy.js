@@ -163,7 +163,6 @@ const ROUND1_PAGES = [
   'site/wallet/index.html',
   'site/network.html',
   'site/node/index.html',
-  'site/boot/index.html',
   'site/js/site.js',
   'site/b2b/index.html',
   'site/p2p/index.html',
@@ -186,24 +185,15 @@ function assertRound1Copy() {
     assert.doesNotMatch(text, off, rel);
     assert.match(text, /ADMITv3/, rel);
   }
-  assert.match(read('README.md'), /"version":"19\.0"/);
-  assert.match(read('README.md'), /"admit":"ADMITv3"/);
+  assert.match(read('README.md'), /`shear-mainnet-q1`/);
+  assert.doesNotMatch(read('README.md'), /"version":"19\.0"|shear-testnet-v12/);
   assert.match(read('node/src/rpc.js'), /admit: 'ADMITv3'/);
   assert.match(read('wallet/lib/shear_closure.dart'), G38_LIVE);
   assert.match(read('wallet/lib/shear_cli.dart'), /GUI\+CLI\\nA send uses a live ADMITv3 proof/);
   const explorer = read('explorer/explorer.html');
-  assert.match(explorer, /Wallet pin Continuum 0\.72/);
-  assert.match(explorer, /Node pin Shear Sentinel v19/);
-  assert.match(explorer, /product 19\.0/);
-  assert.match(explorer, /Miner pin ShearK 3\.1/);
-  assert.match(explorer, /Book shear-testnet-v12/);
+  assert.match(explorer, /Wallet Continuum 11\.2\.0\. Node Shear Sentinel 11\.2\.0\. Miner: ShearK-Miner 11\.2\.0\./);
+  assert.match(explorer, /Book shear-mainnet-q1/);
   assert.doesNotMatch(explorer, /Continuum 0\.71|Sentinel v18|ShearK 2\.8|shear-testnet-v11/);
-  const boot = read('site/boot/index.html');
-  assert.match(boot, /shear-testnet-v12/);
-  assert.doesNotMatch(boot, /shear-testnet-v11/);
-  assert.doesNotMatch(boot, /testnet-v11/);
-  assert.match(boot, /\$HOME\/\.shear\/testnet-v12/);
-  assert.match(boot, /verifies every later block, including each send's live ADMITv3 proof and DINS pot plus hash-bonus accounting, through the live tip/);
   assert.match(read('site/docs/content.js'), /live ADMITv3 proof\. Membership is the whole admit set, with no rings, buckets or decoy groups/);
   const auditor = read('team/creative/privacy-auditor.html');
   assert.match(auditor, /Pedersen commitments hide amounts/);
@@ -236,8 +226,8 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
     const expectAbsent = (rel, re) => {
       if (re.test(read(rel))) round4.push(`${rel} still has ${re}`);
     };
-    expectAbsent('site/wallet/index.html', /section-label">Downloads/);
-    expectPresent('site/wallet/index.html', /section-label">Build/);
+    expectAbsent('site/wallet/index.html', /section-label">(?:Downloads|Build)</);
+    expectPresent('site/wallet/index.html', /section-label">Download</);
     expectAbsent('site/network.html', /Downloads and the page map/);
     expectPresent('site/network.html', /Pages and builds are at/);
     expectAbsent('site/docs/content.js', /Pages and downloads/);
@@ -251,9 +241,12 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
     expectAbsent('site/docs/content.js', /the released file/);
     expectPresent('site/docs/content.js', /INTERNET granted on the APK you built, not a split APK/);
     expectAbsent('vortices/index.html', /Build Continuum 0\.72 from https:\/\/shear\.digital\/wallet\//);
-    expectPresent('vortices/index.html', /Build Continuum 0\.72 from <code>wallet\/<\/code> in <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR" rel="noopener">russell\/SHEAR<\/a>/);
+    expectAbsent('vortices/index.html', /Continuum 0\.72|not published yet/);
+    expectPresent('vortices/index.html', /Get Continuum 11\.2\.0 from the <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest" rel="noopener">latest release<\/a> of <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR" rel="noopener">russell\/SHEAR<\/a>, or build it from <code>wallet\/<\/code>/);
     expectAbsent('site/docs/content.js', /\.dmg<\/code> stays a MacBook cut/);
-    expectPresent('site/docs/content.js', /Keep libssl-3-x64\.dll and libcrypto-3-x64\.dll beside the built exe/);
+    // The mainnet miner pack holds its own runtime: no OpenSSL DLLs beside an exe.
+    expectAbsent('site/docs/content.js', /libssl-3-x64\.dll|libcrypto-3-x64\.dll/);
+    expectPresent('site/docs/content.js', /it needs no Node\.js on the machine/);
     assert.deepEqual(round4, []);
   });
 
