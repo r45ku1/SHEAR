@@ -112,6 +112,18 @@ test('a pinned node does not reorganise to a heavier branch that leaves the pinn
   assert.ok(free.node.tip.id.equals(b.node.tip.id));
 });
 
+test('a pinned node below the pinned height does not reorganise to a branch with another block there', () => {
+  const { a, blocksA, blocksB } = twoChains();
+  // Pinned at a's block 4; the node holds a's blocks 1 to 3, below the pin.
+  const n = devNode({ clock: ahead(), checkpoint: pinOf(a, 4) });
+  for (const blk of blocksA.slice(1, 4)) assert.equal(n.node.acceptBlock(blk).ok, true);
+  const said = blocksB.slice(3).map((blk) => n.node.acceptBlock(blk));
+  assert.ok(said.some((r) => r.reason === 'reorg_checkpoint'), JSON.stringify(said.map((r) => r.reason ?? 'ok')));
+  assert.ok(n.node.tip.id.equals(headerId(blocksA[3].header)));
+  // A branch that holds the pinned block is followed as before: a's block 4 on the node's tip.
+  assert.equal(n.node.acceptBlock(blocksA[4]).ok, true);
+});
+
 test('a checkpoint is a height of one or more, a 48-byte id and the work up to it', () => {
   const id = Buffer.alloc(48, 7);
   for (const checkpoint of [{ height: 0, id, work: 1n }, { height: 3, id: Buffer.alloc(32), work: 1n }, { height: 3, id, work: 0n }, { height: 3, id, work: 1 }, { height: 3, id }, { height: 3, id, work: 1n, more: 1 }]) {
