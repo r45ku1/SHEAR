@@ -15,6 +15,6 @@ RUN dnf -y --setopt=install_weak_deps=False install \
 
 COPY . /src
 WORKDIR /src
-RUN chmod 755 /src/scripts/packaging/build-inside.sh /src/scripts/packaging/smoke.sh /src/scripts/packaging/shear-node /src/scripts/packaging/sheark-run \
+RUN chmod 755 /src/scripts/packaging/build-inside.sh /src/scripts/packaging/smoke.sh \
     && bash /src/scripts/packaging/build-inside.sh
 ENTRYPOINT ["/src/scripts/packaging/smoke.sh"]

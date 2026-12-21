@@ -26,7 +26,6 @@ const DIRS = [
   ['crypto', /\.test\.js$/],
   ['node/tests', /^test_.*\.js$/],
   ['pool/tests', /^test_.*\.js$/],
-  ['miner/tests', /^test_.*\.js$/],
   ['sheark-miner/tests', /^test_.*\.js$/],
   ['tests', /^test_.*\.js$/],
 ];
@@ -34,7 +33,7 @@ const EXTRA = ['tests/forbid_privacy_regressions.js', 'tests/privacy.walk.js'];
 // PRHASH is the native ShearHash thread-safety PR that lands after PR 130.
 // SCOPE is a scope ruling, not a PR: the file returns when that scope opens.
 const PENDING_PRS = new Set(['PR2', 'PR3', 'PRHASH', 'SCOPE']);
-const TRACK_DIRS = ['crypto', 'node/tests', 'pool/tests', 'miner/tests', 'sheark-miner/tests', 'tests'];
+const TRACK_DIRS = ['crypto', 'node/tests', 'pool/tests', 'sheark-miner/tests', 'tests'];
 
 export function allTestFiles() {
   const out = [];

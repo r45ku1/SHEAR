@@ -2,7 +2,7 @@
  * Source scan for stand-in proof of work on the CI test roots.
  *
  * Roots match tests/ci_shard.js and `npm test`: crypto/*.test.js,
- * node/tests, pool/tests, miner/tests, sheark-miner/tests, tests/, plus
+ * node/tests, pool/tests, sheark-miner/tests, tests/, plus
  * every JS file under those trees (helpers next to the tests) and
  * wallet/test (fixtures included). A relative import of another test
  * helper (a path under tests/, test/, or fixtures/) is scanned too.
@@ -25,7 +25,6 @@ const SKIP = new Set(['node_modules', '.git', 'build', 'coverage', 'target', '.d
 const TREE_ROOTS = [
   'node/tests',
   'pool/tests',
-  'miner/tests',
   'sheark-miner/tests',
   'tests',
   'wallet/test',

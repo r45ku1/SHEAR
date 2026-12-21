@@ -84,14 +84,4 @@ describe('R42 require-full fails closed', () => {
       fs.rmSync(built.dir, { recursive: true, force: true });
     }
   });
-
-  it('the banner and print-config follow the live mode and page kind', () => {
-    const main = fs.readFileSync(path.join(miner, 'src/sheark_miner.c'), 'utf8');
-    const banner = main.slice(main.lastIndexOf('printf("ShearK-Miner %s (ShearHash-v3'));
-    assert.match(banner, /ShearHash-v3 %s/);
-    assert.match(banner, /shear_hash_full_mode\(\) \? "full" : "light"/);
-    const cfg = main.slice(main.indexOf('static void print_config'));
-    assert.match(cfg, /shear_pages_are_huge/);
-    assert.doesNotMatch(cfg.slice(0, cfg.indexOf('static int mine_once')), /shear_hash_huge_pages\(\)/);
-  });
 });

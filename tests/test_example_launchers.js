@@ -10,8 +10,6 @@ import path from 'node:path';
 import { hostAddressLines, root } from './host_addresses.js';
 
 const LAUNCHERS = [
-  'miner/example.bat',
-  'miner/example.sh',
   'pool/example.bat',
   'pool/example.sh',
   'sentinel/pack/example.bat',
@@ -21,7 +19,7 @@ const LAUNCHERS = [
   'sheark-miner/pack/quill/example.bat',
   'sheark-miner/pack/quill/example.sh',
 ];
-const DIRS = ['miner', 'pool', 'sentinel', 'sheark-miner', 'scripts', 'wallet/pack', 'deploy'];
+const DIRS = ['pool', 'sentinel', 'sheark-miner', 'scripts', 'wallet/pack', 'deploy'];
 const NAME = /^example(-[a-z]+)?\.(sh|bat|cmd|ps1)$/;
 
 function found(dir, out) {

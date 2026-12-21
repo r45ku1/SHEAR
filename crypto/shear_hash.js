@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,29 +44,9 @@ try {
   native = null;
 }
 
-export function minerBin() {
-  const names = process.platform === 'win32' ? 'ShearK-Miner.exe' : 'ShearK-Miner';
-  const cands = [
-    process.env.SHEARK_MINER,
-    process.env.SHEAR_MINER,
-    path.join(here, '..', 'sheark-miner', names),
-  ];
-  for (const p of cands) {
-    if (p && fs.existsSync(p) && fs.statSync(p).isFile()) return p;
-  }
-  for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
-    if (!dir) continue;
-    const p = path.join(dir, names);
-    try {
-      if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
-    } catch { /* skip */ }
-  }
-  return '';
-}
-
+/** 'native' when the ShearHash addon is loaded; '' when it is not. There is no other backend. */
 export function hashBackendKind() {
   if (native?.hash) return 'native';
-  if (minerBin()) return 'miner';
   return '';
 }
 
@@ -76,11 +55,8 @@ export function assertHashBackend() {
   const kind = hashBackendKind();
   if (kind) return kind;
   throw new Error(
-    'ShearHash-v3 native addon missing and ShearK-Miner not built. '
-    + 'On Linux: cmake -S crypto/randomx -B crypto/randomx/build -DARCH=native '
-    + '&& cmake --build crypto/randomx/build -j$(nproc) '
-    + '&& make -C crypto/native shearhash.node. '
-    + 'Or set SHEARK_MINER to a ShearK-Miner 3.1 binary.',
+    'ShearHash-v3 native addon missing. '
+    + 'Build it: bash scripts/randomx_build.sh && make -C crypto/native shearhash.node',
   );
 }
 
@@ -101,46 +77,14 @@ export function shearHashV1(header) {
   return out;
 }
 
-/** How long ShearK-Miner --verify may take for one hash. A light interpreter
- * hash with a new key is well under a second; a binary that has not ended
- * by then is wedged. */
-export const MINER_VERIFY_TIMEOUT_MS = 30_000;
-const MINER_TIMEOUT_MAX_MS = 3_600_000;
-
-/** One ShearK-Miner --verify: no shell, a time limit, an output limit. A
- * process that did not end by itself (killed at the limit, or by any
- * signal) gave no answer, whatever it printed first. */
-function runMinerVerify(bin, hex, timeoutMs) {
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MINER_TIMEOUT_MAX_MS) throw new Error('ShearK-Miner timeout must be 1 ms to 1 h');
-  const got = spawnSync(bin, ['--backend', 'interpreter', '--verify', hex], {
-    encoding: 'utf8', shell: false, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1 << 20, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  if (got.error || got.signal !== null) throw new Error(`ShearK-Miner --verify did not end by itself: ${got.error ? got.error.code || got.error.message : got.signal}`);
-  return got;
-}
-
-/** The fallback when the addon is missing: ShearK-Miner --verify. Exported
- * for the failure test; a failed hash must throw, never return bytes. A
- * binary that hangs is killed after `timeoutMs` and that is a failed hash. */
-export function hashViaMiner(header, timeoutMs = MINER_VERIFY_TIMEOUT_MS) {
-  const bin = minerBin();
-  if (!bin) throw new Error('ShearHash-v3 native addon missing and ShearK-Miner not built');
-  const hex = Buffer.from(header).toString('hex');
-  const got = runMinerVerify(bin, hex, timeoutMs);
-  if (got.status !== 0) throw new Error(got.stderr || got.stdout || 'verify failed');
-  const m = /digest ([0-9a-f]{64})/.exec(got.stdout);
-  if (!m) throw new Error('verify parse');
-  return Buffer.from(m[1], 'hex');
-}
-
 /** ShearHash-v3: RandomX light interpreter. Not a JS VM. */
 export function shearHash(header) {
   const h = Buffer.isBuffer(header) ? header : Buffer.from(header);
   if (h.length !== HEADER_LEN) {
     throw new Error(`header must be ${HEADER_LEN} bytes`);
   }
-  if (native?.hash) return Buffer.from(native.hash(h));
-  return hashViaMiner(h);
+  if (!native?.hash) throw new Error('ShearHash-v3 native addon missing');
+  return Buffer.from(native.hash(h));
 }
 
 /** ShearHash-v3 of up to 256 headers at once, on the addon's own threads: a promise of the
@@ -180,14 +124,8 @@ export function hashBatchNowBytes() {
 export function shearKey(header) {
   const h = Buffer.isBuffer(header) ? header : Buffer.from(header);
   if (h.length !== HEADER_LEN) throw new Error(`header must be ${HEADER_LEN} bytes`);
-  if (native?.key) return Buffer.from(native.key(h));
-  const bin = minerBin();
-  if (!bin) throw new Error('shearKey: native missing');
-  const hex = h.toString('hex');
-  const got = runMinerVerify(bin, hex, MINER_VERIFY_TIMEOUT_MS);
-  const m = /k ([0-9a-f]{64})/.exec(got.stdout || '');
-  if (!m) throw new Error('k parse');
-  return Buffer.from(m[1], 'hex');
+  if (!native?.key) throw new Error('shearKey: native missing');
+  return Buffer.from(native.key(h));
 }
 
 export function setHashBackend(name) {

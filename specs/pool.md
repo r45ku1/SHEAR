@@ -63,7 +63,7 @@ Shear pool book:
 
 ## Ports
 
-- Stratum: `127.0.0.1:1111` behind a TLS terminator (`SHEAR_STRATUM_BIND=127.0.0.1`, `SHEAR_STRATUM_AUTH=1`). Dev dest-only is `SHEAR_STRATUM_AUTH=0`. Do not recommend bare `0.0.0.0:1111` in production. Confirm via `/api/stats` (`stratumBind`, `loginAuth`). `alerts.stratumDrift` is true when bind is non-loopback and AUTH is off. Do not enable dest-ban without ownership once AUTH is on. This tree does not ship TLS certificates. Reload: `deploy/reload-stratum-units.sh`.
+- Miner port: the pool listens on `127.0.0.1` only (`SHEAR_STRATUM`, 3333 in `deploy/shear-pool.service`) and speaks no TLS itself. A TLS front ends TLS for the public: `deploy/nginx-stratum-edge.conf` on the public pool, `pool/deploy/nginx-stratum-tls.conf` for another operator. This tree does not ship TLS certificates.
 - Dashboard: nginx `pool.shear.digital` (TLS) reverse-proxied to the pool HTTP
 
 ## UI

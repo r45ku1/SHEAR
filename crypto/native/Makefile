@@ -59,8 +59,8 @@ ADMITLIB := $(ADMIT_TARGET)/$(if $(CARGO_BUILD_TARGET),$(CARGO_BUILD_TARGET)/)re
 
 all: shearhash.node shearadmit.node
 
-# The archive the miner links too. cmake is asked on every build: it leaves
-# the archive untouched when no source changed (sheark-miner/Makefile).
+# The RandomX archive. cmake is asked on every build: it leaves the archive
+# untouched when no source changed (tests/test_build_rules.js).
 ifeq ($(OS),Windows_NT)
 CMAKE_GEN ?= -G "MinGW Makefiles"
 endif
@@ -71,7 +71,7 @@ FORCE:
 
 # C sources. Do not compile with g++ — stdatomic.h is not C++ on this box.
 # RandomX is C++, and Windows N-API symbols come from node.exe via the import lib.
-# Every file the sources include: the miner's headers, the dataset_pages.c
+# Every file the sources include: the headers in sheark-miner/src, the dataset_pages.c
 # that shear_hash.c includes, and the two RandomX headers.
 SHEARHASH_DEPS := $(wildcard $(MINER)/src/*.h) $(MINER)/src/dataset_pages.c $(RX)/src/randomx.h $(RX)/src/configuration.h
 shearhash.node: shearhash.c $(MINER)/src/shear_hash.c $(MINER)/src/sha512.c $(MINER)/src/sha256.c $(SHEARHASH_DEPS) $(RXLIB) $(NODE_IMPORT)

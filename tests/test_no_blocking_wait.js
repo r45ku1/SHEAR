@@ -30,7 +30,7 @@ function walk(dir, out) {
 
 function testFiles() {
   const files = [];
-  for (const dir of ['node/tests', 'pool/tests', 'miner/tests', 'sheark-miner/tests', 'tests']) {
+  for (const dir of ['node/tests', 'pool/tests', 'sheark-miner/tests', 'tests']) {
     const abs = path.join(root, dir);
     if (fs.existsSync(abs)) walk(abs, files);
   }

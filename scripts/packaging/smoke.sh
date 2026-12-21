@@ -1,5 +1,5 @@
 #!/bin/bash
-# In-image smoke: the Shear Sentinel pack's clean-machine check, ShearK self-test, wallet CLI.
+# In-image smoke: the Shear Sentinel pack's clean-machine check and the wallet CLI.
 set -euo pipefail
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 
@@ -16,15 +16,6 @@ set -- /out/sentinel/shear-sentinel-*-linux-x64.tar.gz
 mkdir -p /root/sentinel-smoke
 python3 /src/sentinel/pack/pack_check.py "$1" --work /root/sentinel-smoke || fail "Shear Sentinel pack check"
 (cd /out/sentinel && sha256sum -c "$(basename "$1").sha256") || fail "Shear Sentinel tarball checksum"
-
-echo "SMOKE miner self-test"
-SELF=$(ShearK-Miner --selftest 2>&1) || fail "ShearK-Miner --selftest exited $?"
-printf '%s\n' "$SELF"
-printf '%s\n' "$SELF" | grep -q 'e9e9dee13e2240383e0bdfb65ae962f52d9962a2e3bebd7623d418464ceb8cd4' \
-  || fail "ShearHash-v3 digest missing"
-if printf '%s\n' "$SELF" | grep -q '5d00a24233609829e59d6e83d9fcd2f262c4014e772a23024fd3db4e66ee2066'; then
-  fail "v1 digest must not pass"
-fi
 
 echo "SMOKE wallet CLI"
 WALLET=$(shear version 2>&1) || fail "shear version exited $?"

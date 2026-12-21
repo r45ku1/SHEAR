@@ -16,8 +16,6 @@ scripts/packaging/out
 **/*.o
 **/*.node
 **/*.a
-sheark-miner/ShearK-Miner
-sheark-miner/ShearK-Miner.exe
 **/*.log
 **/*pool-spend.seed
 **/.env

@@ -2,7 +2,7 @@
 // (TLS slot or cache allocation failure) or SHEAR_KEY_NOT_LIVE with `out`
 // zeroed, and a zero digest meets any target. The node addon
 // (crypto/native/shearhash.c) and the wallet's libshear_v3
-// (wallet/native/shear_v3_export.c) are the two callers outside the miner.
+// (wallet/native/shear_v3_export.c) are its two callers.
 //
 // The failure is forced through a test-only seam: built with
 // -DSHEAR_TEST_HOOKS (never in a release build), shear_hash takes its -1
@@ -17,7 +17,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { hashViaMiner } from './shear_hash.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..');
@@ -50,87 +49,9 @@ function sh(cmd, args) {
   return r;
 }
 
-// ShearK-Miner as sheark-miner/Makefile builds it (Linux), plus the seam.
-function buildHooksMiner(dir) {
-  const objs = [];
-  for (const src of ['sheark_miner.c', 'shear_hash.c', 'sha256.c', 'sha512.c', 'stratum_tls.c', 'cb_check.c', 'phone_guard.c']) {
-    const obj = path.join(dir, `${src}.o`);
-    sh('gcc', ['-O2', '-std=c11', '-pthread', '-DSHEAR_TEST_HOOKS', '-march=x86-64', '-mtune=generic',
-      `-I${minerSrc}`, `-I${path.join(rxDir, 'src')}`, '-c', path.join(minerSrc, src), '-o', obj]);
-    objs.push(obj);
-  }
-  const out = path.join(dir, 'ShearK-Miner-hooks');
-  sh('g++', ['-march=x86-64', '-mtune=generic', '-pthread', '-o', out, ...objs, rxLib,
-    '-lssl', '-lcrypto', '-lm', '-static-libgcc', '-static-libstdc++']);
-  return out;
-}
-
-function withEnv(vars, fn) {
-  const prev = {};
-  for (const k of Object.keys(vars)) {
-    prev[k] = process.env[k];
-    process.env[k] = vars[k];
-  }
-  try {
-    return fn();
-  } finally {
-    for (const k of Object.keys(vars)) {
-      if (prev[k] === undefined) delete process.env[k];
-      else process.env[k] = prev[k];
-    }
-  }
-}
-
 describe('a failed ShearHash-v3 is an error, never a zero digest', { timeout: 30 * 60 * 1000 }, () => {
-  // The node's and the pool's second hash backend (crypto/shear_hash.js
-  // hashViaMiner, used when the addon is missing) runs ShearK-Miner --verify.
-  it('ShearK-Miner --verify exits non-zero with no digest on a failed hash, and hashViaMiner throws', () => {
-    assert.ok(fs.existsSync(rxLib), `missing ${rxLib}: make -C sheark-miner randomx`);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shear-hashfail-miner-'));
-    try {
-      const bin = buildHooksMiner(dir);
-      const hex = selftestHeader().toString('hex');
-      const ok = spawnSync(bin, ['--backend', 'interpreter', '--verify', hex], { encoding: 'utf8', timeout: 600_000 });
-      assert.equal(ok.status, 0, ok.stderr);
-      assert.match(ok.stdout, new RegExp(`^digest ${SELFTEST}$`, 'm'), ok.stdout);
-      const bad = spawnSync(bin, ['--backend', 'interpreter', '--verify', hex],
-        { encoding: 'utf8', timeout: 600_000, env: { ...process.env, SHEAR_TEST_FAIL_HASH: '1' } });
-      assert.equal(/digest [0-9a-f]{64}/.test(bad.stdout), false, `--verify printed a digest for a failed hash: ${bad.stdout}`);
-      assert.notEqual(bad.status, 0, `--verify exited 0 on a failed hash: ${bad.stdout}`);
-      withEnv({ SHEARK_MINER: bin }, () => {
-        assert.equal(hashViaMiner(selftestHeader()).toString('hex'), SELFTEST);
-      });
-      withEnv({ SHEARK_MINER: bin, SHEAR_TEST_FAIL_HASH: '1' }, () => {
-        let got = null;
-        let err = null;
-        try {
-          got = hashViaMiner(selftestHeader());
-        } catch (e) {
-          err = e;
-        }
-        assert.ok(err, `hashViaMiner returned a digest for a failed hash: ${got && got.toString('hex')}`);
-      });
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('ShearK-Miner --bench stops with an error on a failed hash and never counts it', () => {
-    assert.ok(fs.existsSync(rxLib), `missing ${rxLib}: make -C sheark-miner randomx`);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shear-hashfail-bench-'));
-    try {
-      const bin = buildHooksMiner(dir);
-      const bad = spawnSync(bin, ['--backend', 'interpreter', '--bench', '1'],
-        { encoding: 'utf8', timeout: 600_000, env: { ...process.env, SHEAR_TEST_FAIL_HASH: '1' } });
-      assert.equal(/bench hashes=/.test(bad.stdout), false, `--bench counted failed hashes: ${bad.stdout}`);
-      assert.notEqual(bad.status, 0, `--bench exited 0 with every hash failed: ${bad.stdout}`);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it('the node addon throws when shear_hash fails', () => {
-    assert.ok(fs.existsSync(rxLib), `missing ${rxLib}: make -C sheark-miner randomx`);
+    assert.ok(fs.existsSync(rxLib), `missing ${rxLib}: bash scripts/randomx_build.sh`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shear-hashfail-addon-'));
     try {
       const out = path.join(dir, 'shearhash_hooks.node');
@@ -165,7 +86,7 @@ describe('a failed ShearHash-v3 is an error, never a zero digest', { timeout: 30
   });
 
   it('the wallet library reports a failed hash to its caller, never a zero digest as a result', () => {
-    assert.ok(fs.existsSync(rxLib), `missing ${rxLib}: make -C sheark-miner randomx`);
+    assert.ok(fs.existsSync(rxLib), `missing ${rxLib}: bash scripts/randomx_build.sh`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shear-hashfail-v3-'));
     try {
       const wallet = path.join(repo, 'wallet', 'native');

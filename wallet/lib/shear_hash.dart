@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 
 import 'shear_v3_ffi.dart';
 
-/// Port of miner/src/shear_hash.c (ShearHash-v1, 8 rounds).
+/// ShearHash-v1 (8 rounds of SHA-256), as the old C miner had it.
 const shearPersonal = 'ShearHash-v1';
 const shearAlgo = 'ShearHash';
 const shearHeaderLen = 128;

@@ -6,8 +6,8 @@
 //
 // 1. The FIPS 180-4 example vectors, plus every padding boundary, against
 //    node:crypto (OpenSSL).
-// 2. shear_key, the RandomX key, from the C node addon and from ShearK-Miner
-//    --verify, equals an independent JS derivation with node:crypto SHA-512.
+// 2. shear_key, the RandomX key, from the C node addon equals an independent
+//    JS derivation with node:crypto SHA-512.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +20,6 @@ import { HEADER_LEN, V3_SELFTEST_K, hashHex, shearKey, setHashBackend } from '..
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, '..', 'src');
-const miner = path.join(here, '..', process.platform === 'win32' ? 'ShearK-Miner.exe' : 'ShearK-Miner');
 
 // FIPS 180-4 (NIST CSRC example values) SHA-512 vectors.
 const FIPS = [
@@ -81,24 +80,17 @@ describe('R40: SHA-512 is FIPS 180-4', () => {
     }
   });
 
-  it('shear_key from the C addon and ShearK-Miner equals a node:crypto derivation', () => {
+  it('shear_key from the C addon equals a node:crypto derivation', () => {
     setHashBackend('interpreter');
     const selftest = Buffer.alloc(HEADER_LEN);
     selftest[0] = 1;
     assert.equal(jsShearKey(selftest), V3_SELFTEST_K);
     assert.equal(hashHex(shearKey(selftest)), V3_SELFTEST_K);
-    assert.equal(fs.existsSync(miner), true, `missing ShearK-Miner at ${miner}: build it with make -C sheark-miner`);
     const headers = [selftest];
     for (let i = 0; i < 32; i += 1) headers.push(randomBytes(HEADER_LEN));
     for (const [i, h] of headers.entries()) {
       const js = jsShearKey(h);
       assert.equal(hashHex(shearKey(h)), js, `addon ${i}`);
-      // The miner's own key, as it prints it for --verify.
-      if (i < 4) {
-        const got = spawnSync(miner, ['--backend', 'interpreter', '--verify', h.toString('hex')], { encoding: 'utf8', timeout: 600_000 });
-        assert.equal(got.status, 0, got.stderr);
-        assert.equal(/k ([0-9a-f]{64})/.exec(got.stdout)?.[1], js, `miner ${i}`);
-      }
     }
   });
 });
