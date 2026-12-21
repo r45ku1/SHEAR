@@ -3,7 +3,8 @@
 // example-miner.bat (Windows). What is proved: unedited, example.sh starts nothing and says what
 // to edit, the pool's host included (no pool is named for the miner); edited, it starts shear-k
 // on mainnet, the default, with a command line the miner accepts, on the pool's TLS port, so a
-// pickup key works at the first start; example.bat holds the same values and options as text
+// pickup key works at the first start, and with --tls, so an example whose port was edited
+// connects with TLS all the same (never in the clear) and still takes a pickup key; example.bat holds the same values and options as text
 // (it cannot run here) and is stored with CRLF; the README says the same.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -69,7 +70,7 @@ test('example.sh, edited, starts the miner on mainnet, on the pool\'s TLS port, 
   const claimKey = encodeClaimTag(randomBytes(48));
   const plain = run({ CLAIM_KEY: claimKey, WORKER, POOL });
   assert.equal(plain.status, 0, plain.err);
-  assert.deepEqual(plain.args, ['--pool', POOL, '--claim-key', claimKey, '--worker', WORKER]);
+  assert.deepEqual(plain.args, ['--pool', POOL, '--tls', '--claim-key', claimKey, '--worker', WORKER]);
   const c = minerConfig(plain.args);
   assert.deepEqual({ ...c.pool }, { host: 'pool.example.org', port: 443, tls: true });
   assert.equal(c.network, 'mainnet');
@@ -81,11 +82,23 @@ test('example.sh, edited, starts the miner on mainnet, on the pool\'s TLS port, 
 
   const picked = run({ CLAIM_KEY: claimKey, WORKER, POOL, PICKUP_KEY: PICKUP });
   assert.equal(picked.status, 0, picked.err);
-  assert.deepEqual(picked.args, ['--pool', POOL, '--claim-key', claimKey, '--worker', WORKER, '--pickup-key', PICKUP]);
+  assert.deepEqual(picked.args, ['--pool', POOL, '--tls', '--claim-key', claimKey, '--worker', WORKER, '--pickup-key', PICKUP]);
   const p = minerConfig(picked.args);
   assert.equal(p.pickupKey, PICKUP, 'a pickup key is accepted at the first start: the connection is TLS');
   assert.equal(p.pool.tls, true);
   assert.equal(p.pickupApi, 'https://pool.example.org');
+});
+
+test('example.sh with its port edited still connects with TLS, and still takes a pickup key', () => {
+  const claimKey = encodeClaimTag(randomBytes(48));
+  const other = 'pool.example.org:4444';
+  for (const set of [{ CLAIM_KEY: claimKey, WORKER, POOL: other }, { CLAIM_KEY: claimKey, WORKER, POOL: other, PICKUP_KEY: PICKUP }]) {
+    const r = run(set);
+    assert.equal(r.status, 0, r.err);
+    const c = minerConfig(r.args);
+    assert.deepEqual({ ...c.pool }, { host: 'pool.example.org', port: 4444, tls: true }, 'never in the clear');
+    assert.equal(c.pickupKey, set.PICKUP_KEY ?? null);
+  }
 });
 
 // The words of a shear-k line after the program, with the launcher's variables as names.
@@ -114,8 +127,8 @@ test('example.bat holds the same values and options as example.sh, refuses the p
   // The same lines: with and without a pickup key, and no --network (mainnet is the default).
   const calls = bat.split('\n').filter((l) => l.startsWith('call '));
   assert.deepEqual(calls, [
-    'call "%~dp0shear-k.cmd" --pool %POOL% --claim-key %CLAIM_KEY% --worker %WORKER%',
-    'call "%~dp0shear-k.cmd" --pool %POOL% --claim-key %CLAIM_KEY% --worker %WORKER% --pickup-key %PICKUP_KEY%',
+    'call "%~dp0shear-k.cmd" --pool %POOL% --tls --claim-key %CLAIM_KEY% --worker %WORKER%',
+    'call "%~dp0shear-k.cmd" --pool %POOL% --tls --claim-key %CLAIM_KEY% --worker %WORKER% --pickup-key %PICKUP_KEY%',
   ]);
   const execs = sh.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('exec '));
   assert.deepEqual(execs.map(shFlags).sort(), calls.map(batFlags).sort());
@@ -132,4 +145,5 @@ test('example.bat holds the same values and options as example.sh, refuses the p
   const readme = read('README.txt');
   assert.match(readme, /POOL/);
   assert.match(readme, /port 443, with TLS/);
+  assert.match(readme, /--tls/, 'the README says the example asks for TLS on any port');
 });
