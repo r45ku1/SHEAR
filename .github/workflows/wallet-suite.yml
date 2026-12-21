@@ -51,6 +51,14 @@ jobs:
           bash crypto/native/build-linux-admit-so.sh
           bash wallet/native/build-shear-v3.sh
           python3 scripts/isa_scan.py crypto/randomx/build/librandomx.a crypto/native/shearhash.node crypto/native/shearadmit.node wallet/native/libshear_v3.so crypto/native/admit/target/release/libshear_admit.so
+      - name: The wallet library, the prover and Node.js for the qr_* tests
+        # The qr_* files skip without the wallet library, and the suite refuses a skipped test.
+        # The same build as the Linux wallet bundle (wallet-linux.yml).
+        run: |
+          bash crypto/native/qr/build-desktop-natives.sh
+          echo "SHEAR_QR_WALLET_LIB=$PWD/crypto/native/qr/wallet/target/release/libshear_qr_wallet.so" >> "$GITHUB_ENV"
+          echo "SHEAR_QR_PROVER=$PWD/crypto/native/qr/binius-spend/target/release/shear-qr-binius-spend" >> "$GITHUB_ENV"
+          echo "SHEAR_LINK_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - name: The fs1_tree tool
         working-directory: crypto/native/vendor/monero-oxide-77788c3
         run: |
