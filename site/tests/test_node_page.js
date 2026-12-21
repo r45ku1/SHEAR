@@ -1,0 +1,55 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const node = fs.readFileSync(path.join(here, '../node/index.html'), 'utf8');
+
+describe('shear.digital/node page', () => {
+  it('documents sequential blank-to-tip sync, the 11.2.0 packs on the latest release, and build-from-source', () => {
+    assert.match(node, /data-theme="dark"/);
+    assert.match(node, /sequential|height 1, 2, 3/);
+    assert.match(node, /node up:/);
+    assert.match(node, /--solo/);
+    assert.doesNotMatch(node, /export SHEAR_BOOTSTRAP=1/);
+    assert.match(node, /The node syncs from genesis to the tip from the public seeds/);
+    assert.doesNotMatch(node, /--bootstrap|snapshot|bootstrap/i);
+    assert.match(node, /<h3>Download Shear Sentinel 11\.2\.0<\/h3>/);
+    assert.match(node, /href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest"/);
+    assert.doesNotMatch(node, /not published yet|Shear Sentinel v19|product 19\.0|[Nn]ode pin/);
+    assert.doesNotMatch(node, /Sentinel v18/);
+    assert.doesNotMatch(node, /product 18\.0/);
+    assert.doesNotMatch(node, /node 18\.0/);
+    assert.doesNotMatch(node, /shear-node-v18/);
+    assert.doesNotMatch(node, /release <strong>v18<\/strong>/);
+    assert.doesNotMatch(node, /release <strong>v16<\/strong>/);
+    assert.doesNotMatch(node, /release <strong>v17<\/strong>/);
+    assert.doesNotMatch(node, /node 10\.0|version":"10\.0"|pin <strong>10\.0/);
+    assert.doesNotMatch(node, /Node v6|node 6\.0|shear-node-v6/);
+    assert.doesNotMatch(node, /shear-node-v7-/);
+    assert.doesNotMatch(node, /shear-node-0\.58-/);
+    assert.doesNotMatch(node, /shear-node-v18-macos/);
+    assert.doesNotMatch(node, /shear-node-v18-archlinux/);
+    assert.doesNotMatch(node, /shear-node-v18-opensuse/);
+    assert.doesNotMatch(node, /shear-node-v18-macos\.dmg/);
+    assert.doesNotMatch(node, /is not attached/);
+    assert.doesNotMatch(node, /shear-node-9\.0-/);
+    assert.doesNotMatch(node, /No prebuilt node binary on releases/);
+    assert.match(node, /cmake -S crypto\/randomx/);
+    assert.match(node, /make -C crypto\/native/);
+    assert.match(node, /make -C crypto\/native\/qr\/hqc/);
+    assert.match(node, /cargo build --release --locked --manifest-path crypto\/native\/qr\/binius-spend\/Cargo\.toml/);
+    assert.match(node, /node sentinel\/bin\/shear-sentinel\.js --print-config/);
+    assert.match(node, /"network": "mainnet"<\/code> and <code>"book": "shear-mainnet-q1"/);
+    assert.doesNotMatch(node, /node\/src\/node\.js|SHEAR_NETWORK|npm run solo|shear-testnet-v12|18332/);
+    assert.doesNotMatch(node, /shear-testnet-v11/);
+    assert.doesNotMatch(node, /testnet-v11/);
+    assert.match(node, /node sentinel\/bin\/shear-sentinel\.js --datadir \/var\/lib\/shear/);
+    assert.match(node, /node sentinel\/bin\/shear-sentinel\.js --solo --claim-key shc1/);
+    assert.doesNotMatch(node, /Continuum downloads are on/);
+    assert.doesNotMatch(node, /Published node pin/);
+    assert.doesNotMatch(node, /Miner unzip/);
+  });
+});

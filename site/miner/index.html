@@ -45,8 +45,8 @@
       }
     })();
   </script>
-  <title>ShearK Miner 3.1 — Shear</title>
-  <meta name="description" content="ShearK-Miner 3.1 for Windows, Linux, Arch, Fedora, openSUSE, and macOS. ShearHash-v3 · shear-testnet-v12 · stratum+ssl://pool.shear.digital:443. Build it from sheark-miner/ in this tree. example.bat and example.sh are the source launchers." />
+  <title>ShearK-Miner — Shear</title>
+  <meta name="description" content="ShearK-Miner for Windows and Linux. ShearHash-v3 · shear-mainnet-q1 · public pool pool.shear.digital:3334 with TLS. Give it your wallet's claim key (shc1). Build it from sheark-miner/ in this tree." />
   <link rel="icon" href="../brand/favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="../brand/favicon-32.png" sizes="32x32" />
   <link rel="stylesheet" href="../css/site.css" />
@@ -65,44 +65,48 @@
   </style>
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="MINER" data-brand-base="../brand/" data-testnet-pill="1"></div>
+  <div id="shear-chrome-root" data-active="MINER" data-brand-base="../brand/"></div>
   <script src="../shared/shear-chrome.js"></script>
 
   <div class="banner" role="status">
-    <strong>Testnet only.</strong> ShearK 3.1 · ShearHash-v3 · shear-testnet-v12
+    <strong>Mainnet.</strong> ShearK-Miner · ShearHash-v3 · shear-mainnet-q1
   </div>
 
   <main>
     <div class="wrap page-hero">
       <p class="section-label">CPU hasher</p>
-      <h1>ShearK Miner <span style="color:var(--accent)">3.1</span></h1>
-      <p class="lede">Official ShearHash-v3 miner. Public pool is <code>stratum+ssl://pool.shear.digital:443</code>. After the node reports ibd=false, localhost solo stays <code>stratum+tcp://127.0.0.1:1111</code>. Login is Copy dest, a bare ssa1. A typed suffix is optional. Continuum wallet is separate — build that from the <a href="/wallet/">wallet page</a> (0.72). The book is Shear Sentinel v19 on the node page. Run --selftest once, then hash. Sealed pays show in Shearview when the wallet is open. How-to: https://shear.digital/docs/#/mine.</p>
+      <h1>ShearK <span style="color:var(--accent)">Miner</span></h1>
+      <p class="lede">Official ShearHash-v3 miner. Public pool is <code>pool.shear.digital:3334</code>, with TLS. Give it your wallet's claim key (<code>shc1</code>): what you mine is claimed by that wallet, and by nobody else. Solo mining is the node's own: see the node page. Continuum wallet is separate — get Continuum 11.2.0 from the <a href="/wallet/">wallet page</a>. The book is Shear Sentinel 11.2.0 on the node page. How-to: https://shear.digital/docs/#/mine.</p>
       <div class="pin-row">
-        <span class="pin-chip">Pin 3.1</span>
+        <span class="pin-chip">ShearK-Miner 11.2.0</span>
         <span class="pin-chip">ShearHash-v3</span>
-        <span class="pin-chip" data-shear-network>shear-testnet-v12</span>
-        <span class="pin-chip">stratum+ssl :443</span>
+        <span class="pin-chip" data-shear-network>shear-mainnet-q1</span>
+        <span class="pin-chip">pool :3334 TLS</span>
       </div>
     </div>
 
     <section class="wrap section">
-      <p class="section-label">Build</p>
-      <h2 style="margin:0 0 .35rem">ShearK-Miner 3.1</h2>
-      <p style="color:var(--text-dim);margin:0 0 0.5rem">The 3.1 prebuilt is not published yet; build from source. ShearK-Miner 3.1 is the pin. Build it from <code>sheark-miner/</code> in this tree. Source repo <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a>. Git tag v16 stays on the same commit as tag 0.66. Always run <code>--selftest</code> once on a new machine. Keep libssl-3-x64.dll and libcrypto-3-x64.dll beside the built exe.</p>
+      <p class="section-label">Download</p>
+      <h2 style="margin:0 0 .35rem">ShearK-Miner 11.2.0</h2>
+      <p style="color:var(--text-dim);margin:0 0 0.5rem">ShearK-Miner 11.2.0 is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>ShearK-Miner-11.2.0-linux-x64.tar.gz</code> on Linux x64, <code>ShearK-Miner-11.2.0-win-x64.zip</code> on Windows x64. The SHA-256 of each file is in <code>SHA256SUMS.txt</code> on the same page. The Shear Sentinel packs carry the miner too. The ShearK-Miner pack holds its own Node.js runtime and the ShearHash and HQC modules: it needs no Node.js on the machine. To build it yourself, build it from <code>sheark-miner/</code> in <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a>.</p>
+      <div class="cta-row" style="margin-top:.85rem">
+        <a class="btn btn-primary" href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">Download ShearK-Miner 11.2.0 ↗</a>
+        <a class="btn btn-ghost" href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub mirror ↗</a>
+      </div>
     </section>
 
     <section class="wrap section">
       <div class="panel">
         <h3>How to mine</h3>
         <ol>
-          <li>Build Continuum 0.72 from source and use <strong>Copy dest</strong>. The paid login starts with <code>ssa1</code>.</li>
-          <li>Build ShearK-Miner 3.1 from <code>sheark-miner/</code> in this tree.</li>
-          <li>Open <code>example.bat</code> on Windows, or <code>example.sh</code> on Linux, Arch, Fedora, openSUSE, and macOS. Replace <code>YOUR_SSA1</code> with Copy dest. Set <code>--threads</code> to this machine's logical CPUs. A typed <code>.worker</code> is optional and pays the same address. Two machines need two worker names.</li>
-          <li>Windows: save, then double-click <code>example.bat</code>. Everywhere else: <code>chmod +x ShearK-Miner example.sh</code> and run <code>./example.sh</code>.</li>
-          <li>On a new machine, run <code>--selftest</code> once. The digest must be <code>98818c31d739ef821db0242f76bd244b96f1fb5049d27ea9a192e95c67b39a8b</code>.</li>
-          <li>A good pool start prints <code>tls verify ok</code> and a job height. <code>accepted</code> climbs. Each accepted floor share is paid to that dest on the next sealed block.</li>
+          <li>Open your wallet's <strong>Flux</strong> tab. It shows your claim tag (<code>shc1</code>, 87 characters) and your worker tag. What you mine is claimed by that wallet, and by nobody else.</li>
+          <li>Download ShearK-Miner 11.2.0 (above), or build it from <code>sheark-miner/</code> in this tree. Its program is <code>./shear-k</code> on Linux and <code>shear-k.cmd</code> on Windows.</li>
+          <li>Start it on the public pool: <code>./shear-k --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker rig1</code>. Port 3334 is TLS, so keep <code>--tls</code>: the miner then connects with TLS, the pool's certificate checked. Windows: <code>shear-k.cmd</code> with the same options.</li>
+          <li><code>--worker</code> is a name for this machine, never an address: the pool is given your worker name and nothing else of you. Your wallet finds your miner at the pool by its worker tag: use the tag Flux shows, or paste the name your miner uses into Flux.</li>
+          <li>Optional: <code>--pickup-key shp1...</code>, your wallet's pickup key, from Flux. Each share's secret is then also left at the pool, sealed so that only your wallet opens it, and your wallet fetches it. Without it, your wallet reads the shares file on this machine.</li>
+          <li><code>--max-fee</code> is the most the pool may take of each share you find: 0, 0.5, 1, 1.5 or 2 percent (default 2, the most any pool may take). The miner says what the pool takes as it starts; a pool that asks more is not mined on. The miner keeps the secret of every share it finds in a file in your data folder before it sends the share: your wallet needs it to claim. Keep it, and keep it private.</li>
         </ol>
-        <p>Public pool is <code>stratum+ssl://pool.shear.digital:443</code>. TLS uses the current Let's Encrypt and ISRG roots, or the OS store. Do not pass <code>--tls-pin</code>. There is no <code>--tls-insecure</code>. Localhost solo stays cleartext at <code>stratum+tcp://127.0.0.1:1111</code> after the node reports <code>ibd=false</code>. Those solo lines are commented in the sample launchers. <code>she1</code> without <code>--dest</code> is unpaid. Never use <code>shear1</code>. The live book is <code>shear-testnet-v12</code>. The header you hash comes from the job.</p>
+        <p>Public pool is <code>pool.shear.digital:3334</code>, with TLS: keep <code>--tls</code>. The miner takes port 443 as TLS by itself, and any other port only with <code>--tls</code>. Never give the miner a <code>she1</code> pay code or a <code>shear1</code> string: it takes the claim key alone. The live book is <code>shear-mainnet-q1</code>. The header you hash comes from the job.</p>
       </div>
     </section>
 
@@ -111,10 +115,10 @@
         <div class="panel preferred">
           <span class="badge">Pool path</span>
           <h3>Start mining on pool</h3>
-          <p>Get an <code>ssa1</code> Copy dest from Continuum or the pool UI, then:</p>
-          <div class="code-line">./ShearK-Miner --selftest</div>
-          <div class="code-line" style="margin-top:.5rem">./ShearK-Miner --pool stratum+ssl://pool.shear.digital:443 --user YOUR_SSA1 --threads 8</div>
-          <p style="margin:.75rem 0 0;color:var(--text-dim);font-size:.9rem">Windows: use <code>ShearK-Miner.exe</code> with the same flags. 3.1 keeps a bare <code>ssa1</code>. A typed <code>YOUR_SSA1.suffix</code> is optional and pays the same address. Public pool is TLS. Localhost solo and the migrate port stay cleartext TCP.</p>
+          <p>Take your claim tag (<code>shc1</code>) and worker tag from the wallet's Flux tab, then:</p>
+          <div class="code-line">./shear-k --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker rig1</div>
+          <div class="code-line" style="margin-top:.5rem">./shear-k --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker rig1 --pickup-key shp1...</div>
+          <p style="margin:.75rem 0 0;color:var(--text-dim);font-size:.9rem">Windows: use <code>shear-k.cmd</code> with the same options. The second line adds your wallet's pickup key (<code>shp1</code>), so your wallet fetches each share's sealed secret from the pool by itself. The worker name is never an address. Public pool is TLS.</p>
           <div class="cta-row" style="margin-top:1rem">
             <a class="btn btn-primary" href="https://pool.shear.digital" rel="noopener">Open pool →</a>
             <a class="btn btn-ghost" href="https://pool.shear.digital" rel="noopener">Live pool ↗</a>
@@ -122,8 +126,8 @@
         </div>
         <div class="panel">
           <h3>Solo path</h3>
-          <p>Run a validating node + thin stratum, then point ShearK at localhost.</p>
-          <div class="code-line">./ShearK-Miner --pool 127.0.0.1:1111 --user YOUR_SSA1 --threads 8</div>
+          <p>Run a Shear Sentinel node that mines alone, with the <code>shc1</code> mining tag your wallet shows.</p>
+          <div class="code-line">node sentinel/bin/shear-sentinel.js --solo --claim-key shc1…</div>
           <div class="cta-row" style="margin-top:1rem">
             <a class="btn btn-soft" href="/node/">Node hub →</a>
             <a class="btn btn-ghost" href="/docs/#/sheark">Docs · ShearK →</a>
@@ -135,10 +139,10 @@
     <section class="wrap section">
       <div class="panel">
         <h3>Source / code</h3>
-        <p>Miner source stays in <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a> under <code>sheark-miner/</code>. Default backend <code>jit-full</code> (2 GiB dataset). Abort on restamp; verify claimed digest. One login. No miner-fee dual-login.</p>
+        <p>Miner source stays in <a href="https://git.shear.digital/russell/SHEAR" rel="noopener">russell/SHEAR</a> under <code>sheark-miner/</code>. <code>./shear-k --help</code> lists every option. The miner sends nothing but the pool link (and, with a pickup key, the sealed secrets): no reports, no update checks.</p>
         <div class="cta-row" style="margin-top:.85rem">
           <a class="btn btn-ghost" href="/miner/">Miner page</a>
-          <a class="btn btn-ghost" href="/wallet/">Continuum 0.72</a>
+          <a class="btn btn-ghost" href="/wallet/">Continuum 11.2.0</a>
         </div>
       </div>
     </section>
@@ -146,7 +150,7 @@
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div data-shear-foot data-wallet-fallback="0.72" data-network-fallback="shear-testnet-v12">Shear · … · Continuum … · …</div>
+      <div data-shear-foot data-wallet-fallback="11.2.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
       <nav>
         <a href="/">Main</a>
         <a href="https://pool.shear.digital" rel="noopener">Pool</a>

@@ -28,7 +28,7 @@ window.SHEAR_DOCS = {
     { title: 'Mining', children: [
       { id: 'mine', title: 'How to mine' },
       { id: 'solo', title: 'Solo mine' },
-      { id: 'sheark', title: 'ShearK 3.1' },
+      { id: 'sheark', title: 'ShearK-Miner' },
       { id: 'shares', title: 'Shares and PROP' },
       { id: 'hash-bonus', title: 'Hash bonus' }
     ]},
@@ -49,8 +49,7 @@ window.SHEAR_DOCS = {
     { title: 'Network', children: [
       { id: 'node', title: 'Run a node' },
       { id: 'p2p', title: 'P2P' },
-      { id: 'rpc', title: 'RPC' },
-      { id: 'bootstrap', title: 'Bootstrap' },
+      { id: 'rpc', title: 'Wallet service' },
       { id: 'prune', title: 'Prune-1000' },
       { id: 'ports', title: 'Ports' },
       { id: 'consensus', title: 'Consensus' },
@@ -75,35 +74,34 @@ window.SHEAR_DOCS = {
     crumb: 'start / overview',
     html:
       '<p>Shear is a CPU-mined ledger. Coin is created when a block is found, not before. There is no premine and the developers do not sell SHE. You hash, or someone who already holds coin pays you.</p>' +
-      '<p>A send uses a live ADMITv3 proof. Continuity-settled. PoW elects the tip. Offer a silent ID (<code>she1</code>) when someone pays you. Incoming coin lands on a revolving dest (<code>ssa1</code>). Rest-frame <code>shear1</code> stays in Closure. On the public pool, a found block seals hash bonus (no 1% fee) and your pot share after the 1% fee to your miner <code>ssa1</code> in that block. Continuum reads it on the next sealed block. The live network today is <code>shear-testnet-v12</code>. While this book has fewer than 10,000 notes the membership set is thin.</p>' +
+      '<p>A send uses a live ADMITv3 proof. Continuity-settled. PoW elects the tip. Offer a silent ID (<code>she1</code>) when someone pays you. Incoming coin lands on a revolving dest (<code>ssa1</code>). Rest-frame <code>shear1</code> stays in Closure. On the public pool, what you mine is claimed by the wallet whose claim tag (<code>shc1</code>) your miner was given, and by nobody else. The live network is <code>shear-mainnet-q1</code>, the network every Shear program joins by default. While this book has fewer than 10,000 notes the membership set is thin.</p>' +
       '<table><tr><th>Coin</th><td>SHE. Smallest unit rho. 1 SHE = 10^11 rho. The explorer hash-bonus figure shows the full 11-decimal SHE amount and the raw rho count. Other public SHE cards use eight fractional digits.</td></tr>' +
       '<tr><th>Algo</th><td>ShearHash-v3 (RandomX light, CPU)</td></tr>' +
-      '<tr><th>Block pot</th><td>1.00 SHE in epoch 0, then −0.01 SHE/epoch to a 0.20 SHE floor (4d testnet / 400d mainnet)</td></tr>' +
+      '<tr><th>Block pot</th><td>1.00 SHE in epoch 0, then −0.01 SHE each epoch to a 0.20 SHE floor (mainnet epoch: 150 days, 144,000 blocks, counted from genesis)</td></tr>' +
       '<tr><th>Target interval</th><td>90 seconds (ASERT)</td></tr>' +
       '<tr><th>Spendable</th><td>opened coins at the protocol floor of 9 confirmations (policy may freeze credits). A pool or node balance figure is not itself a coin.</td></tr>' +
-      '<tr><th>Book</th><td>a Shear node walks every sealed height and returns only the notes for the dest you asked about</td></tr>' +
+      '<tr><th>Book</th><td>a Shear node holds every sealed height; a wallet that reads it sends it nothing about its addresses or keys</td></tr>' +
       '<tr><th>Levy cap</th><td>0.001 SHE</td></tr>' +
-      '<tr><th>Stratum</th><td>public <code>stratum+ssl://pool.shear.digital:443</code></td></tr>' +
-      '<tr><th>Wallet pin</th><td>0.72</td></tr>' +
-      '<tr><th>Miner pin</th><td>ShearK 3.1</td></tr></table>' +
+      '<tr><th>Pool</th><td>public <code>pool.shear.digital:3334</code> (TLS)</td></tr>' +
+      '<tr><th>Wallet</th><td>Continuum 11.2.0</td></tr>' +
+      '<tr><th>Miner</th><td>ShearK-Miner 11.2.0</td></tr></table>' +
       '<p>How-to lives in this tree. Docs live under <a href="https://shear.digital/docs/">https://shear.digital/docs/</a> (typed docs.shear.digital may fail TLS). The architecture note is a PDF at <a href="https://shear.digital/whitepaper/">https://shear.digital/whitepaper/</a> — that URL is not in the navbar on purpose.</p>' +
-      '<p>Open Continuum, then either Connect bare or a local node. Both ask a node for every note sealed to your dest, from the first block through the tip. Seals made while the wallet was closed are still on the book and show up when you open it. Empty blocks do not create Shearview rows. A payment to another dest stays out. Spendable waits until the value proof has opened and the seal has 9 confirmations. Younger seals stay pending.</p>'
+      '<p>Open Continuum. It reads a local Sentinel on this machine (<code>127.0.0.1:44044</code>) or a public or added node, and follows the chain from the first block through the tip. Seals made while the wallet was closed are still on the book and show up when you open it. Reading your balance and history sends a node nothing about your addresses or keys. Empty blocks do not create Shearview rows. A payment to another dest stays out. Spendable waits until the value proof has opened and the seal has 9 confirmations. Younger seals stay pending.</p>'
   };
 
   P.surfaces = {
     title: 'Pages and builds',
     crumb: 'start / pages',
     html:
-      '<p>Each public host is one job. Pins: Continuum <strong>0.72</strong> and Shear Sentinel v19 (product 19.0). Build the node from source. The node is the book. The wallet reads that book. The pool is where you hash.</p>' +
-      '<table><tr><th>Wallet</th><td><a href="https://shear.digital/wallet/">shear.digital/wallet</a> — Continuum 0.72 for Windows, Linux, Arch, Fedora, and Android. Android has no full node, so it uses Connect bare. The 0.72 prebuilt is not published yet; build from source. <a href="https://shear.digital/wallet/">pin 0.72</a>.</td></tr>' +
-      '<tr><th>Node</th><td><a href="https://shear.digital/node/">shear.digital/node</a> — Shear Sentinel v19 (product 19.0). Build from source. It syncs height 1, 2, 3, … and serves notes for one dest at a time on <code>127.0.0.1:18332</code>. A new block is advised on <code>/events</code>.</td></tr>' +
-      '<tr><th>Get started</th><td><a href="https://shear.digital/get-started.html">get-started</a> — password, Connect bare or local node, <code>shewall.bin</code>, then mine.</td></tr>' +
-      '<tr><th>Pool</th><td><a href="https://pool.shear.digital/">pool.shear.digital</a> — public <code>stratum+ssl://pool.shear.digital:443</code>. Login is Copy dest. Coins are sealed on the book; the wallet reads them from a node. The pool HUD is not spendable.</td></tr>' +
+      '<p>Each public host is one job. Version <strong>11.2.0</strong>: Continuum, Shear Sentinel and ShearK-Miner. Every pack is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>), with the SHA-256 of each file in <code>SHA256SUMS.txt</code>; each also builds from source. The node is the book. The wallet reads that book. The pool is where you hash.</p>' +
+      '<table><tr><th>Wallet</th><td><a href="https://shear.digital/wallet/">shear.digital/wallet</a> — Continuum 11.2.0 for Windows, Linux, Arch Linux and Android: <code>shear-wallet-11.2-windows.zip</code>, <code>shear-wallet-11.2-linux.zip</code>, <code>shear-wallet-11.2-archlinux.zip</code> or <code>shear-wallet-11.2-android.apk</code>. Android has no full node, so it reads a public or added node.</td></tr>' +
+      '<tr><th>Node</th><td><a href="https://shear.digital/node/">shear.digital/node</a> — Shear Sentinel 11.2.0: <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code>, <code>shear-sentinel_11.2.0_amd64.deb</code>, the Arch <code>PKGBUILD</code> or <code>shear-sentinel-11.2.0-win-x64.zip</code>, or build it from source. It syncs height 1, 2, 3, … and serves wallets on this machine at <code>127.0.0.1:44044</code>.</td></tr>' +
+      '<tr><th>Get started</th><td><a href="https://shear.digital/get-started.html">get-started</a> — password, a local Sentinel or a public or added node, <code>shewall.bin</code>, then mine.</td></tr>' +
+      '<tr><th>Pool</th><td><a href="https://pool.shear.digital/">pool.shear.digital</a> — public <code>pool.shear.digital:3334</code>, with TLS. A miner logs in with a worker name only; what it mines is claimed with the wallet\'s claim key. The pool HUD is not spendable.</td></tr>' +
       '<tr><th>Explorer</th><td><a href="https://explorer.shear.digital/">explorer.shear.digital</a> — blocks this pool found, highest height first. Height, found-in, status, type. Found in is wall-clock time between pool discoveries, not a header gap. No dest, no amount.</td></tr>' +
       '<tr><th>Mempool</th><td><a href="https://mempool.shear.digital/">mempool.shear.digital</a> — one lattice for the whole network. Gold hoop is pending Flow sends. Cyan hoop is miners. Purple rings are confirming blocks. The last ring is 9 confirmations. Full screen is the lattice alone.</td></tr>' +
       '<tr><th>DINS</th><td><a href="https://shear.digital/docs/#/dins">DINS</a> (Deterministic In-Node Shares) — blue set for the open round, sorted by identity. The mint is the spine pot plus the rho, once. 1 SHE = 10^11 rho. The live round is BluNotes (BLU), linked from the navbar.</td></tr>' +
-      '<tr><th>Miner</th><td><a href="https://shear.digital/miner/">shear.digital/miner</a> — ShearK 3.1. Separate from Continuum. Run <code>--selftest</code> once, then point it at the pool or at <code>127.0.0.1:1111</code> after your node reports <code>ibd=false</code>.</td></tr>' +
-      '<tr><th>Bootstrap</th><td><a href="https://boot.shear.digital/">boot.shear.digital</a> — optional <code>latest.json</code> and <code>latest.bin</code>. A node does not pull this by itself.</td></tr>' +
+      '<tr><th>Miner</th><td><a href="https://shear.digital/miner/">shear.digital/miner</a> — ShearK-Miner. Separate from Continuum. Give it your wallet\'s claim key and point it at the pool. Solo mining is the node\'s own: <code>--solo</code> on the node page.</td></tr>' +
       '<tr><th>Docs</th><td><a href="https://shear.digital/docs/">shear.digital/docs</a></td></tr></table>' +
       '<p>Restore uses <code>shear restore</code> on a password-sealed <code>shewall.bin</code>. It does not import a raw spend seed. Export that file from Closure before you replace an Android install. If Android says App not installed, uninstall the older debug-signed app after the export, then sideload this Continuum wallet.</p>'
   };
@@ -112,16 +110,15 @@ window.SHEAR_DOCS = {
     title: 'Testnet',
     crumb: 'start / testnet',
     html:
-      '<p>This is testnet. Balances can vanish. Treat them as a practice run before mainnet.</p>' +
-      '<p>This public testnet is the privacy-class book (<code>shear-testnet-v12</code>). Mainnet is <code>shear-mainnet-q1</code>, the network every Shear program joins by default. Its genesis block holds nothing (0 SHE, no premine).</p>' +
-      '<p>The 0.72 prebuilt is not published yet; build from source. The 3.1 prebuilt is not published yet; build from source. Build Continuum from <code>wallet/</code> and ShearK from <code>sheark-miner/</code> in this tree.</p>'
+      '<p>Mainnet is <code>shear-mainnet-q1</code>, the network every Shear program joins by default. Its genesis block holds nothing (0 SHE, no premine).</p>' +
+      '<p>For developers, the public testnet is <code>shear-testnet-q1</code>. A Shear Sentinel node joins it with <code>--network testnet</code>: it listens for other nodes on port 2690 and serves wallets on port 2974. Its genesis holds 144,000 SHE for its faucet. A developer chain of your own is <code>--network regtest</code>.</p>'
   };
 
   P.whitepaper = {
     title: 'Whitepaper',
     crumb: 'start / whitepaper',
     html:
-      '<p>Version 3.3.5, published 15 December 2026. Membership is ADMITv3.</p>' +
+      '<p>Version 3.3.7. Membership is ADMITv3.</p>' +
       '<p><a href="https://shear.digital/whitepaper/">https://shear.digital/whitepaper/</a> presents it as a record with a PDF preview. Download <code>shear-whitepaper.pdf</code> from that page. There is no WHITEPAPER button in the site navbar. Typed whitepaper.shear.digital may fail TLS (apex SAN).</p>'
   };
 
@@ -132,7 +129,7 @@ window.SHEAR_DOCS = {
       '<table><tr><th>Rest-frame</th><td><code>shear1…</code> — never share, never on chain</td></tr>' +
       '<tr><th>Silent ID</th><td><code>she1…</code> — offer this; never written as a vout</td></tr>' +
       '<tr><th>Dest</th><td><code>ssa1…</code> — revolving mailbox the book actually writes</td></tr></table>' +
-      '<p>The wallet password is the view secret. Copy ID is the full <code>she1</code> payment code (scan + spend pubs). Copy dest is the stable Continuum <code>ssa1</code> mining mailbox (the string on screen — Copy dest copies it and does not mint a new dest). Two pays to one published code produce two <code>ssa1</code> dests. Miner login is Copy dest as a bare <code>ssa1</code>. A typed suffix is optional. Nodes keep <code>she1</code> and <code>shear1</code> off address fields on the book.</p>'
+      '<p>The wallet password is the view secret. Copy ID is the full <code>she1</code> payment code (scan + spend pubs). Copy dest is the stable Continuum <code>ssa1</code> mailbox (the string on screen — Copy dest copies it and does not mint a new dest). Two pays to one published code produce two <code>ssa1</code> dests. A miner is given the wallet\'s claim tag (<code>shc1</code>), never a dest. Nodes keep <code>she1</code> and <code>shear1</code> off address fields on the book.</p>'
   };
 
   P.privacy = {
@@ -161,11 +158,11 @@ window.SHEAR_DOCS = {
     title: 'Wallet overview',
     crumb: 'wallet / overview',
     html:
-      '<p>The Shear wallet is a six-tab app. It does not mine. Current pin is <strong>0.72</strong> (Windows, Linux, Arch, Fedora, and Android). Sync is a local node at <code>127.0.0.1:18332</code> — not flyclient, not pool HTTP as the only path. Magic <code>shear-testnet-v12</code>. Connect bare uses the same note scan when a node answers: every seal for your dest, through the tip. Android stays on Connect bare because that pack has no node runtime.</p>' +
+      '<p>The Shear wallet is a six-tab app. It does not mine. Version <strong>11.2.0</strong>, for Windows, Linux, Arch Linux and Android. Network <code>shear-mainnet-q1</code>. It reads the chain from a Shear Sentinel\'s wallet service: a local Sentinel on this machine at <code>127.0.0.1:44044</code>, or a public or added node that is not on this device (Shear\'s public Sentinels, or a node you add in Closure). Android always reads a public or added node: no node runs on a phone. Reading your balance and history sends a node nothing about your addresses or keys.</p>' +
       '<table><tr><th>Continuum</th><td>The first screen: Spendable first, then Pending, then your <code>she1</code> payment code</td></tr>' +
       '<tr><th>Flow</th><td>Send and receive</td></tr>' +
       '<tr><th>Vortex</th><td>Programmes (The Reserve, plus any vort1 you paste)</td></tr>' +
-      '<tr><th>Flux</th><td>My miner stats, Copy certificate, Copy stats key, Revoke links</td></tr>' +
+      '<tr><th>Flux</th><td>Mining: Claimable, Claim, mined shares, your claim tag, worker tag and miner stats</td></tr>' +
       '<tr><th>Shearview</th><td>Your own history, with pending n/9 rows, and the Advanced / raw Tx detail</td></tr>' +
       '<tr><th>Closure</th><td>Settings: password, <code>shewall.bin</code> backup and restore, node connection, the remote-node warning, link and sync</td></tr></table>' +
       '<p>The same six tabs in this order on every platform. The top bar shows status only; every setting is in Closure.</p>' +
@@ -176,20 +173,20 @@ window.SHEAR_DOCS = {
     title: 'Install the wallet',
     crumb: 'wallet / install',
     html:
-      '<ol><li>Build Continuum 0.72 from <code>wallet/</code> in this tree. The 0.72 prebuilt is not published yet; build from source. This cut has no macOS disk image. On Android, sideload the APK you built.</li>' +
+      '<ol><li>Download Continuum 11.2.0 from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-wallet-11.2-windows.zip</code>, <code>shear-wallet-11.2-linux.zip</code>, <code>shear-wallet-11.2-archlinux.zip</code> or <code>shear-wallet-11.2-android.apk</code>. Check it against <code>SHA256SUMS.txt</code> on the same page. Or build it from <code>wallet/</code> in this tree. On Android, sideload the APK.</li>' +
       '<li>Choose a password of at least eight characters, type it again, tap <strong>Set password</strong>. That creates the wallet.</li>' +
       '<li>You will enter that password each time. If it is lost, the wallet cannot be opened. Fingerprint or face unlock, where the device offers it, only works on this device.</li>' +
       '<li>Continuum shows spendable SHE and your <code>she1</code>. Copy that when someone needs to pay you. Incoming coin lands on a revolving <code>ssa1</code>. Never share a <code>shear1</code> string.</li>' +
       '<li>Open Closure and export <code>shewall.bin</code>. Keep that file with the password. <code>shear restore</code> imports that sealed file. It does not import a raw spend seed.</li>' +
-      '<li>Leave the session on Connect bare, or start a local node from Closure. Either way the wallet asks the node for notes sealed to your dest. Mining is ShearK, from the miner page, not from Continuum.</li></ol>' +
-      '<p>0.71 is the previous public pack pin. 0.72 is this Continuum wallet. Debug-signed 0.65 and 0.66 need one export, uninstall, then the APK you built. Later bumps stay in place. There is no version phone-home. Git tag v16 stays on the same commit as tag 0.66.</p>'
+      '<li>Run a Shear Sentinel on this machine and Continuum reads it at <code>127.0.0.1:44044</code>; without one it reads a public or added node: Shear\'s public Sentinels, or a node you add in Closure. Mining is ShearK-Miner, from the miner page, not from Continuum.</li></ol>' +
+      '<p>Continuum 11.2.0 is this wallet. There is no version phone-home.</p>'
   };
 
   P.android = {
     title: 'Android APK',
     crumb: 'wallet / android',
     html:
-      '<p>Install the Continuum 0.72 APK you built from <code>wallet/</code>. Package id is <code>com.shear.shear_wallet</code>. The APK is a single fat package (all ABIs), INTERNET granted on the APK you built, not a split APK. Packed on Windows (Flutter + Android SDK). This cut has no macOS disk image.</p>' +
+      '<p>Install Continuum 11.2.0: <code>shear-wallet-11.2-android.apk</code> from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>, or an APK you built from <code>wallet/</code>. Package id is <code>com.shear.shear_wallet</code>. The APK is a single fat package (all ABIs), INTERNET granted on the APK you built, not a split APK. Packed on Windows (Flutter + Android SDK).</p>' +
       '<p>If a phone still says <strong>App not installed</strong>: uninstall the old debug-signed build first, then sideload this Continuum wallet. Do not install a Darwin zip or an unsigned copy. Camera and biometrics need the permissions already in the manifest.</p>'
   };
 
@@ -197,9 +194,9 @@ window.SHEAR_DOCS = {
     title: 'Node-sync',
     crumb: 'wallet / node-sync',
     html:
-      '<p>0.72 talks to a stock local node on <code>shear-testnet-v12</code>. Default seed is <code>http://127.0.0.1:18332</code>. Headers, compact blocks, and the tree root / jroot come from that node. Flyclient height sampling is not the send, balance, or history path. Hash bonus and the pot share are sealed to your dest in the found block and are spendable after 9 confirmations.</p>' +
-      '<p>The node walks every sealed block and returns only the notes whose dest commitment is yours. History for the wallet lists each of those notes once. A pot uses the stable id <code>blockfound:height:dest</code>. An explorer row id does not replace that seal. When the node seals a block it advises <code>http://127.0.0.1:18332/events</code>. The wallet ingests on that advice. An 8 second poll is the fallback when the stream is quiet.</p>' +
-      '<p>Run <code>node node/src/node.js</code> on the same machine (or point the wallet at a node you trust). Build Shear Sentinel v19 from source. See <a href="https://shear.digital/node/">the node page</a>. Public pool HTTP submit stays an advanced toggle with an IP warning. Do not use pool.shear.digital as the only sync path. If no local node answers, Connect bare can still read a public node, and a pool balance on that path is still not Spendable.</p>'
+      '<p>Continuum 11.2.0 reads the chain from a Shear Sentinel\'s wallet service on <code>shear-mainnet-q1</code>. On a desktop it asks a local Sentinel on this machine at <code>127.0.0.1:44044</code>: run <code>node sentinel/bin/shear-sentinel.js</code>, or the Shear Sentinel pack, and it serves wallets on that port. The wallet needs no setup for it.</p>' +
+      '<p>With no node on this device (always on Android, where no node runs), Continuum asks a public or added node: Shear\'s public Sentinels, or a node you add in Closure under Nodes. Reading your balance and history sends a node nothing about your addresses or keys. A node that is not on this device sees your IP address, when you sync and each transaction you send through it.</p>' +
+      '<p>Shear Sentinel 11.2.0 is on the latest release, or builds from source. See <a href="https://shear.digital/node/">the node page</a>. A pool is not a sync path, and a pool balance is not Spendable.</p>'
   };
 
   P.continuum = {
@@ -207,7 +204,7 @@ window.SHEAR_DOCS = {
     crumb: 'wallet / continuum',
     html:
       '<p>Continuum is spendable SHE and the pending vortex. Eight points start blue. One point turns yellow per confirmation. The row leaves when the ninth confirmation lands. Coin is protocol-spendable after 9 confirmations. A low hash ratio does not hold pool credits. Spendable is that opened sum: a reported balance of 0 does not hide it, and a larger pool figure does not raise it. Hash rewards sit inside the found block; they are not listed as their own rows. Continuum is not instant.</p>' +
-      '<p>Seals made while Continuum is closed stay on the book. Open the wallet and it asks the node for every note for your dest up to the tip. Each payment becomes one Shearview row. A height with no payment to you stays empty. If Continuum stays 0 after 9 confirmations while the pool shows sent, treat that as a wallet/sync bug (until soak is green on this book). Fallback sync is <a href="https://pool.shear.digital">https://pool.shear.digital</a> if local RPC is down; pool HUD is not spendable.</p>' +
+      '<p>Seals made while Continuum is closed stay on the book. Open the wallet and it follows the chain to the tip. Each payment becomes one Shearview row. A height with no payment to you stays empty. If Continuum stays 0 after 9 confirmations while the pool shows sent, treat that as a wallet/sync bug (until soak is green on this book). <a href="https://pool.shear.digital">https://pool.shear.digital</a> is not a sync path; pool HUD is not spendable.</p>' +
       '<p>While a Flow send is still filling the vortex, the sender row remarks <strong>sending</strong>. The recipient row remarks <strong>receive</strong>.</p>' +
       '<p>Copy ID copies your <code>she1</code>. Offer that, not rest-frame.</p>'
   };
@@ -240,13 +237,11 @@ window.SHEAR_DOCS = {
     title: 'Closure',
     crumb: 'wallet / closure',
     html:
-      '<p>Closure holds the rest-frame <code>shear1</code> and the public <code>she1</code>. Rest-frame never goes on the book. Confirmed SHE settles here. Chain dests are <code>ssa1</code> mailboxes derived from this identity; they do not need to be kept after prune. The <code>she1</code> line on this card is a fingerprint, not a payable address. Receive uses the full <code>she1</code>.</p>' +
+      '<p>Closure is the wallet\'s settings: password, backup, restore, node connection, remote-node warning, link and sync. Every wallet setting is here; the top bar only shows status.</p>' +
       '<p>Settings: unlock with biometrics on this device. Password still encrypts <code>shewall.bin</code>. Export of that file is on this card.</p>' +
-      '<p>Continuum 0.72 send path is chosen here, then <strong>Apply</strong>. It applies to every Continuum send. A new 0.72 session opens on <strong>Connect bare</strong>. A session that already applied a path keeps that path until you change it.</p>' +
-      '<table><tr><th>Connect bare</th><td>Default. Does not start a node. This node is not on this device. It sees your IP address, when you sync and each transaction you send through it. Reading your balance and history sends it nothing about your addresses or keys. Use a VPN, or point Continuum at your own node. With your own node, only that node and its P2P peers (by default the Shear seed hosts) see your IP. A saved own node is used for reads and posts, and that post does not ask again.</td></tr>' +
-      '<tr><th>Local node (no stratum)</th><td>Runs the node beside Continuum. Syncs from peers. An empty book applies the snapshot once; a recorded tip resumes and does not pull. No solo-mining stratum. The light seeker stays on the live tip until the local node matches that tip.</td></tr>' +
-      '<tr><th>Local node (full)</th><td>Desktop solo. Same peer sync, plus stratum at <code>127.0.0.1:1111</code>. Android does not show this control and does not start a phone node: that pack has no node runtime. The light seeker still follows the live tip.</td></tr></table>' +
-      '<p>On the Shearview Advanced / raw heading, <strong>Start</strong> applies local node (full) on desktop: the node plus stratum <code>127.0.0.1:1111</code>, and it does not arm a second node if one is already running. <strong>Stop</strong> stops that node. Those buttons stay on the heading after Stop. Android Start does not arm stratum.</p>'
+      '<p><strong>Nodes</strong> lists the nodes Continuum reads, and adds one: pick it from <strong>Public node</strong>, or choose <strong>My own node</strong>, type it in <strong>Node (host:port)</strong> and tap <strong>Add</strong>.</p>' +
+      '<table><tr><th>Local Sentinel</th><td>A Shear Sentinel on this machine serves wallets at <code>127.0.0.1:44044</code>. A desktop Continuum reads it with no setup. A phone has no local Sentinel.</td></tr>' +
+      '<tr><th>A public or added node</th><td>No node on this device: Shear\'s public Sentinels, or a node you add. Closure says of such a node: <em>This node is not on this device. It sees your IP address, when you sync and each transaction you send through it. Reading your balance and history sends it nothing about your addresses or keys.</em> Use a VPN, or add your own node.</td></tr></table>'
   };
 
   P.backup = {
@@ -269,45 +264,43 @@ window.SHEAR_DOCS = {
     title: 'How to mine',
     crumb: 'mining / how-to',
     html:
-      '<p>Official miner is <strong>ShearK-Miner 3.1</strong>, CPU only. Login is wallet Copy dest as a bare <code>ssa1</code>. A typed suffix is optional. Build it from <code>sheark-miner/</code> in this tree. The page is <a href="https://shear.digital/miner/">shear.digital/miner</a>. The written how-to is <a href="https://git.shear.digital/russell/SHEAR">russell/SHEAR</a>.</p>' +
-      '<p>On Windows, edit <code>example.bat</code> and double-click it. On Linux, Arch, Fedora, openSUSE, and macOS, edit <code>example.sh</code>, run <code>chmod +x ShearK-Miner example.sh</code>, then <code>./example.sh</code>. Those launchers live beside the binary you build.</p>' +
-      '<pre>./ShearK-Miner --selftest\n' +
-      './ShearK-Miner --pool stratum+ssl://pool.shear.digital:443 --user YOUR_SSA1 --backend jit-full --threads 8</pre>' +
-      '<p>Windows: <code>ShearK-Miner.exe</code> with the same flags. <code>--selftest</code> must print digest <code>98818c31d739ef821db0242f76bd244b96f1fb5049d27ea9a192e95c67b39a8b</code>. Do not pass <code>--tls-pin</code>. There is no <code>--tls-insecure</code>.</p>' +
-      '<p>Public miners use <code>stratum+ssl://pool.shear.digital:443</code> with ShearK 3.1. The pool process TLS listener on 1113 is not reachable from the public internet; 443 ssl_preread forwards a ShearK ClientHello (no ALPN) to that listener. Localhost solo stays cleartext TCP at <code>127.0.0.1:1111</code>. Production public bind sets <code>SHEAR_STRATUM_AUTH=1</code>.</p>' +
-      '<p>The public pool takes 1% of the 1 SHE pot. Each hasher dest that produced proven work receives its own hash bonus in full on the next sealed block.</p>'
+      '<p>Official miner is <strong>ShearK-Miner</strong>, CPU only. Give it your wallet\'s claim key: the <code>shc1</code> claim tag the wallet\'s Flux tab shows (87 characters). What you mine is claimed by that wallet, and by nobody else. Download it from the latest release (<code>ShearK-Miner-11.2.0-linux-x64.tar.gz</code> or <code>ShearK-Miner-11.2.0-win-x64.zip</code>), or build it from <code>sheark-miner/</code> in this tree. The page is <a href="https://shear.digital/miner/">shear.digital/miner</a>.</p>' +
+      '<p>The public pool is <code>pool.shear.digital:3334</code>, with TLS. From the ShearK-Miner pack (Windows: <code>shear-k.cmd</code> with the same options):</p>' +
+      '<pre>./shear-k --claim-key shc1... --pool pool.shear.digital:3334 --tls --worker rig1</pre>' +
+      '<p><code>--tls</code> connects with TLS, the pool\'s certificate checked; the miner takes only port 443 as TLS without it. <code>--worker</code> is a name for this machine and never an address: the pool is given your worker name and nothing else of you, and your wallet finds your miner at the pool by it. <code>--pickup-key</code> <code>shp1...</code> is optional: your wallet\'s pickup key. Each share\'s secret is then also left at the pool, sealed so that only your wallet opens it, and your wallet fetches it.</p>' +
+      '<p><code>--max-fee</code> is the most the pool may take of each share you find: 0, 0.5, 1, 1.5 or 2 percent (default 2, the most any pool may take). The miner says what the pool takes as it starts; a pool that asks more is not mined on. The miner keeps the secret of every share it finds in a file in your data folder before it sends the share: your wallet needs it to claim. Keep it, and keep it private. <code>./shear-k --help</code> lists every option.</p>'
   };
 
   P.solo = {
     title: 'Solo mine',
     crumb: 'mining / solo',
     html:
-      '<p>Solo means your node finds the block: you keep the live epoch pot plus your hash bonus. OS deps match README (apt, cmake, Node 20, rustup). The pool process must light-verify ShearHash-v3 on that same box. Without <code>crypto/native/shearhash.node</code> (or a 3.1 <code>ShearK-Miner</code> on <code>PATH</code> / <code>SHEARK_MINER</code>), every share comes back <code>native_missing</code>. Never copy a Darwin <code>.node</code> onto Linux. If make misses <code>node_api.h</code>, set <code>NODE_INC</code>.</p>' +
+      '<p>Solo means your node finds the block: you keep the live epoch pot plus your hash bonus. OS deps are on the node page (apt, cmake, Node 20, rustup). Never copy a Darwin <code>.node</code> onto Linux. If make misses <code>node_api.h</code>, set <code>NODE_INC</code>.</p>' +
       '<pre>sudo apt-get update\nsudo apt-get install -y git curl build-essential cmake python3 pkg-config libssl-dev\ncurl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -\nsudo apt-get install -y nodejs\ncurl --proto \'=https\' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y\n. "$HOME/.cargo/env"\ngit clone https://git.shear.digital/russell/SHEAR.git\n' +
       'cd SHEAR\ngit checkout main\nnpm ci\n' +
       'cmake -S crypto/randomx -B crypto/randomx/build -DARCH=native\n' +
       'cmake --build crypto/randomx/build -j"$(nproc)"\n' +
       'make -C crypto/native\n' +
-      'export SHEAR_SEEDS=p2p.shear.digital:30303,r2r.shear.digital:30303,b2b.shear.digital:30303\n' +
-      'npm run solo</pre>' +
-      '<p>Then point ShearK 3.1 at localhost. Login is Copy dest as a bare <code>ssa1</code>. Do not <code>npm run pool</code> for solo. A solo seal while any peer is ahead is refused. Public stratum is an optional alternate (cleartext TCP unless TLS is in front).</p>' +
-      '<pre>./ShearK-Miner --selftest\n' +
-      './ShearK-Miner --pool 127.0.0.1:1111 --user YOUR_SSA1 --threads 8</pre>'
+      'make -C crypto/native/qr/hqc\n' +
+      'sh crypto/native/qr/binius-spend/fetch-binius64.sh\n' +
+      'cargo build --release --locked --manifest-path crypto/native/qr/binius-spend/Cargo.toml\n' +
+      'node sentinel/bin/shear-sentinel.js --solo --claim-key shc1...</pre>' +
+      '<p><code>--claim-key</code> is the <code>shc1</code> mining tag your wallet shows (87 characters): what the node mines is claimed by that wallet and by nobody else. <code>solo-shares.jsonl</code> in the data folder holds the secret of every share your node mined; your wallet needs it to claim them. Keep it, and keep it private. Do not <code>npm run pool</code> for solo.</p>'
   };
 
   P.sheark = {
-    title: 'ShearK 3.1',
+    title: 'ShearK-Miner',
     crumb: 'mining / sheark',
     html:
-      '<p>ShearK-Miner is the official hasher. Pin <strong>3.1</strong> (bare <code>ssa1</code>, abort on restamp, verify claimed digest). Do not recut 2.5. Default <code>--backend jit-full</code> is the 2 GiB dataset (same digest as light). Always run <code>--selftest</code> once on a new machine. Build it from <code>sheark-miner/</code> in this tree. Keep libssl-3-x64.dll and libcrypto-3-x64.dll beside the built exe.</p>' +
-      '<p>One login. No miner-fee dual-login. Keep any extra fee yourself if you run your own stratum.</p>'
+      '<p>ShearK-Miner is the official hasher: ShearHash-v3 on the ShearHash library\'s own threads. It mines on a pool\'s miner port (<code>--pool</code>), or on the miner port of a Shear Sentinel node of yours (<code>--node host:port</code>; with no option, this machine\'s node). Its pack holds its own Node.js runtime and the ShearHash and HQC modules: it needs no Node.js on the machine. ShearK-Miner 11.2.0 is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>: <code>ShearK-Miner-11.2.0-linux-x64.tar.gz</code> or <code>ShearK-Miner-11.2.0-win-x64.zip</code>; the Shear Sentinel packs carry it too. It also builds from <code>sheark-miner/</code> in this tree.</p>' +
+      '<p>It sends nothing but the pool or node link (and, with a pickup key, the sealed secrets): no reports, no update checks. <code>--network</code> names the network (default: mainnet).</p>'
   };
 
   P.shares = {
     title: 'Shares and PROP',
     crumb: 'mining / shares',
     html:
-      '<p>Every stratum job is a full 128-byte header template. A share that is not a valid header hash mints nothing. Vardiff moves share bits with accepted-share rate and never exceeds current block bits.</p>' +
+      '<p>Every pool job is a full 128-byte header template. A share that is not a valid header hash mints nothing. Vardiff moves share bits with accepted-share rate and never exceeds current block bits.</p>' +
       '<p>When a block is found, the 1 SHE pot is split by proven work in that round (PROP) among hasher dests. Proven hashes are floor-share units, not the client counter. Hash bonuses pay separately to each of those dests.</p>'
   };
 
@@ -369,14 +362,14 @@ window.SHEAR_DOCS = {
     title: 'Epochs',
     crumb: 'reserve / epochs',
     html:
-      '<p>An epoch is 4 days on this testnet (150 days on mainnet). The first qualifying π lock opens the inaugural epoch — not genesis, not an operator clock. Last 1 testnet day / 28 mainnet days: new locks still lock and sit idle (no locked return), and they first vote in the next epoch. The vote is the hash-bonus unit only, and only before that idle window.</p>'
+      '<p>An epoch is 150 days. The first qualifying π lock opens the inaugural epoch — not genesis, not an operator clock. In its last 28 days: new locks still lock and sit idle (no locked return), and they first vote in the next epoch. The vote is the hash-bonus unit only, and only before that idle window.</p>'
   };
 
   P.stake = {
     title: 'Stake, idle, lock',
     crumb: 'reserve / stake',
     html:
-      '<p>A lock is active from its block to the end of its epoch (4 days testnet / 150 days mainnet). The Reserve rate is fixed for the epoch. Idle coin gets no locked return. Locked is active plus idle. Withdraw after the lock\'s epoch ends returns the locked principal plus the part-period locked return from the lock block to the first period. Each full period\'s locked return is claimed with its stake claim. One fee to add funds (lock); Continuum pays it.</p>' +
+      '<p>A lock is active from its block to the end of its epoch (150 days). The Reserve rate is fixed for the epoch. Idle coin gets no locked return. Locked is active plus idle. Withdraw after the lock\'s epoch ends returns the locked principal plus the part-period locked return from the lock block to the first period. Each full period\'s locked return is claimed with its stake claim. One fee to add funds (lock); Continuum pays it.</p>' +
       '<p>The locked return is newly minted by the protocol: a period\'s locked return in the block that mines its stake claim, the part-period locked return in the block that mines the withdraw. It doesn\'t come from any pool or pot of existing Shear, and nobody holds your coins.</p>'
   };
 
@@ -393,7 +386,7 @@ window.SHEAR_DOCS = {
     title: 'Reserve rate',
     crumb: 'reserve / reserve rate',
     html:
-      '<p>The Reserve rate is set automatically by the protocol inside every node before each epoch. No operator, developer or vote can enter, set or change it. It is fixed for the epoch (4 days testnet / 150 days mainnet). Withdraw after the lock\'s epoch ends returns the locked principal plus the part-period locked return from the lock block to the first period. Each full period\'s locked return is claimed with its stake claim. The rate does not move the pot or the hash-bonus pile.</p>' +
+      '<p>The Reserve rate is set automatically by the protocol inside every node before each epoch. No operator, developer or vote can enter, set or change it. It is fixed for the epoch (150 days). Withdraw after the lock\'s epoch ends returns the locked principal plus the part-period locked return from the lock block to the first period. Each full period\'s locked return is claimed with its stake claim. The rate does not move the pot or the hash-bonus pile.</p>' +
       '<p>The locked return is newly minted by the protocol: a period\'s locked return in the block that mines its stake claim, the part-period locked return in the block that mines the withdraw. It doesn\'t come from any pool or pot of existing Shear, and nobody holds your coins.</p>'
   };
 
@@ -408,22 +401,19 @@ window.SHEAR_DOCS = {
     title: 'Run a node',
     crumb: 'network / node',
     html:
-      '<p>Shear Sentinel v19 (product 19.0). Build it from source. A node is the book. It appends, verifies, speaks P2P, and runs the GATE that lets native Flow and pinned Reserve bytecode land in the same block. Continuum 0.72 reads this node, not flyclient. An empty book applies the snapshot once; a recorded tip resumes and does not pull.</p>' +
+      '<p>Shear Sentinel 11.2.0. Download it from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code>, <code>shear-sentinel_11.2.0_amd64.deb</code>, the Arch <code>PKGBUILD</code> or <code>shear-sentinel-11.2.0-win-x64.zip</code>. Or build it from source. A node is the book. It appends, verifies, speaks P2P, and runs the GATE that lets native Flow and pinned Reserve bytecode land in the same block. Continuum 11.2.0 reads this node\'s wallet service.</p>' +
       '<pre>git clone https://git.shear.digital/russell/SHEAR.git\n' +
       'cd SHEAR\ngit checkout main\nnpm ci\n' +
-      'export SHEAR_DATA="$HOME/.shear/testnet-v12"\n' +
-      'export SHEAR_NETWORK=shear-testnet-v12\n' +
-      'export SHEAR_BOOTSTRAP=1\n' +
-      'export SHEAR_REORG_HALT_DEPTH=0\n' +
-      'export SHEAR_P2P_PORT=30303\n' +
-      'export SHEAR_P2P_BIND=0.0.0.0\n' +
-      'export SHEAR_RPC_PORT=18332\n' +
-      'export SHEAR_RPC_BIND=127.0.0.1\n' +
-      'export SHEAR_SEEDS=p2p.shear.digital:30303,r2r.shear.digital:30303,b2b.shear.digital:30303\n' +
-      'node node/src/node.js</pre>' +
-      '<p>Magic <code>shear-testnet-v12</code>. RPC loopback <code>127.0.0.1:18332</code>. P2P <code>0.0.0.0:30303</code>. It does not mine until you add <code>--solo</code> after the height has caught the public tip. Build RandomX and <code>crypto/native</code> on that machine. Never copy a macOS <code>shearhash.node</code> onto Linux, or an Ubuntu one onto Fedora.</p>' +
-      '<p>Windows, same release, in PowerShell from the repo root: <code>git checkout main</code>, <code>npm ci</code>, then set <code>$env:SHEAR_DATA</code>, <code>$env:SHEAR_NETWORK</code>, <code>$env:SHEAR_BOOTSTRAP="1"</code>, <code>$env:SHEAR_SEEDS</code> to the same list, and run <code>node node/src/node.js</code>. Arch uses the same shell as Linux.</p>' +
-      '<p>Default sync is full archival IBD from those peers. Reorg checkpoints are height 1000, then every 400. Do not set <code>SHEAR_FAST_SYNC</code> on a mining node.</p>' +
+      'cmake -S crypto/randomx -B crypto/randomx/build -DARCH=native\n' +
+      'cmake --build crypto/randomx/build -j"$(nproc)"\n' +
+      'make -C crypto/native\n' +
+      'make -C crypto/native/qr/hqc\n' +
+      'sh crypto/native/qr/binius-spend/fetch-binius64.sh\n' +
+      'cargo build --release --locked --manifest-path crypto/native/qr/binius-spend/Cargo.toml\n' +
+      'node sentinel/bin/shear-sentinel.js</pre>' +
+      '<p>With no option it joins <code>shear-mainnet-q1</code>. Peers <code>0.0.0.0:30303</code>. Wallet service loopback <code>127.0.0.1:44044</code>. It keeps the chain in your own data folder (<code>--datadir</code> names another) and dials the public seeds. It does not mine until you start it with <code>--solo</code> and <code>--claim-key</code>. Build RandomX and <code>crypto/native</code> on that machine. Never copy a macOS <code>shearhash.node</code> onto Linux, or an Ubuntu one onto Fedora.</p>' +
+      '<p>On Windows, build and run the node in WSL2 Ubuntu, as the node page shows. Arch uses the same shell as Linux.</p>' +
+      '<p>Default sync is full archival IBD from those peers. Reorg checkpoints are height 1000, then every 400.</p>' +
       '<p>Tree: <a href="https://shear.digital/node/">shear.digital/node</a>.</p>'
   };
 
@@ -431,7 +421,7 @@ window.SHEAR_DOCS = {
     title: 'Consensus',
     crumb: 'network / consensus',
     html:
-      '<p>More work wins, whoever mined it. Equal work follows the lower tip hash, not the block that arrived first and not the pool. Magic <code>shear-testnet-v12</code> pin 0.72. A send uses a live ADMITv3 proof. Extra mint is allowed only from <code>shear-reserve-v1</code>. Hash-tx law is consensus: proven floor shares collate per hasher dest, and each dest is paid its own bonus on the next coinbase.</p>'
+      '<p>More work wins, whoever mined it. Equal work follows the lower tip hash, not the block that arrived first and not the pool. Network <code>shear-mainnet-q1</code>, Continuum 11.2.0. A send uses a live ADMITv3 proof. Extra mint is allowed only from <code>shear-reserve-v1</code>. Hash-tx law is consensus: proven floor shares collate per hasher dest, and each dest is paid its own bonus on the next coinbase.</p>'
   };
 
   P.header = {
@@ -452,7 +442,7 @@ window.SHEAR_DOCS = {
     title: 'Emissions',
     crumb: 'network / emissions',
     html:
-      '<table><tr><th>Block pot</th><td>1 SHE, every found block</td></tr>' +
+      '<table><tr><th>Block pot</th><td>1.00 SHE in epoch 0, then −0.01 SHE each epoch to a 0.20 SHE floor (mainnet epoch: 150 days, 144,000 blocks, counted from genesis)</td></tr>' +
       '<tr><th>Hash bonus</th><td>1 rho per proven floor share. 1 SHE = 10^11 rho. Paid to that hasher dest on the next sealed block</td></tr>' +
       '<tr><th>The Reserve</th><td>The locked return on locks in the Reserve, at the Reserve rate fixed for the epoch — the only dapp mint</td></tr></table>' +
       '<p>The locked return is newly minted by the protocol: a period\'s locked return in the block that mines its stake claim, the part-period locked return in the block that mines the withdraw. It doesn\'t come from any pool or pot of existing Shear, and nobody holds your coins.</p>' +
@@ -470,7 +460,7 @@ window.SHEAR_DOCS = {
     title: 'Public pool',
     crumb: 'network / pool',
     html:
-      '<p>The pool is stratum in front of a validating node, not the ledger. Dashboard: <a href="https://pool.shear.digital">pool.shear.digital</a>. Public stratum is <code>stratum+ssl://pool.shear.digital:443</code>. Jobs are full header templates. CPU inventory is per TCP session, summed on the worker row. No dual-login fee route.</p>'
+      '<p>The pool hands out work in front of a validating node; it is not the ledger. Dashboard: <a href="https://pool.shear.digital">pool.shear.digital</a>. Miners connect to <code>pool.shear.digital:3334</code> with TLS (<code>--tls</code>). A miner logs in with a worker name only; an address is refused. What it mines is claimed with the wallet\'s claim key. Jobs are full header templates.</p>'
   };
 
   P.explorer = {
@@ -498,9 +488,9 @@ window.SHEAR_DOCS = {
     title: 'DINS',
     crumb: 'addresses / dins',
     html:
-      '<p><code>shear-testnet-v12</code> settles a mining round as DINS (Deterministic In-Node Shares). The book fingerprint carries <code>DINS=pot+hash</code> and <code>ROOTA=pot-spine+dag-fluxset</code>. Eligible shares are the blue set, sorted by identity. Arrival order is not membership. Each eligible share is counted once. A blue share is not dropped to favour another set.</p>' +
-      '<p>The mint is the spine pot plus the rho, once. 1 SHE = 10^11 rho. That mint is not paid again from a second hash leg. Miners receive the epoch pot in the coinbase and the hash bonus on the next sealed block. Epoch 0 pot is 1.00 SHE. It steps down 0.01 SHE each 4-day testnet epoch to a 0.20 SHE floor. The hash unit is 1 rho. The explorer hash-bonus figure shows the full 11-decimal SHE amount and the raw rho count. Other public SHE cards use eight fractional digits.</p>' +
-      '<p>Wallet pin Continuum 0.72. Miner pin ShearK 3.1. BluNotes (BLU) is a link in the client navbar. Mainnet is <code>shear-mainnet-q1</code>.</p>'
+      '<p><code>shear-mainnet-q1</code> settles a mining round as DINS (Deterministic In-Node Shares). The book fingerprint carries <code>DINS=pot+hash</code> and <code>ROOTA=pot-spine+dag-fluxset</code>. Eligible shares are the blue set, sorted by identity. Arrival order is not membership. Each eligible share is counted once. A blue share is not dropped to favour another set.</p>' +
+      '<p>The mint is the spine pot plus the rho, once. 1 SHE = 10^11 rho. That mint is not paid again from a second hash leg. Miners receive the epoch pot in the coinbase and the hash bonus on the next sealed block. Epoch 0 pot is 1.00 SHE. It steps down 0.01 SHE each epoch to a 0.20 SHE floor. The hash unit is 1 rho. The explorer hash-bonus figure shows the full 11-decimal SHE amount and the raw rho count. Other public SHE cards use eight fractional digits.</p>' +
+      '<p>Continuum 11.2.0. Miner: ShearK-Miner 11.2.0. BluNotes (BLU) is a link in the client navbar. Mainnet is <code>shear-mainnet-q1</code>.</p>'
   };
   // The old #/dins-dag link still opens this page (BluNotes rename, 27 Oct).
   P['dins-dag'] = P['dins'];
@@ -510,21 +500,14 @@ window.SHEAR_DOCS = {
     title: 'P2P',
     crumb: 'network / p2p',
     html:
-      '<p>Port 30303. Magic <code>shear-testnet-v12</code>. A node on an older book drops a hello whose magic is not <code>shear-testnet-v12</code>. Do not dual-magic. IBD is headers then a window of getblocks (default 16 in flight); merkle and native PoW still run.</p>'
+      '<p>Port 30303 on mainnet (<code>shear-mainnet-q1</code>). A node drops a hello from a node of another network. Do not run one node on two networks. IBD is headers then a window of getblocks (default 16 in flight); merkle and native PoW still run.</p>'
   };
 
   P.rpc = {
-    title: 'RPC',
-    crumb: 'network / rpc',
+    title: 'Wallet service',
+    crumb: 'network / wallet service',
     html:
-      '<p>Loopback only: <code>127.0.0.1:18332</code>. That is the wallet’s default. It serves headers, compact blocks, and jroot. HTTP 8088 is the pool dashboard, also loopback on the live box — never open 8088 on 0.0.0.0.</p>'
-  };
-
-  P.bootstrap = {
-    title: 'Bootstrap',
-    crumb: 'network / bootstrap',
-    html:
-      '<p>Optional. <a href="https://boot.shear.digital">boot.shear.digital</a> offers one file pair: <code>latest.json</code> + <code>latest.bin</code>. First published at height 1000, then overwritten every 400 blocks (1400, 1800, …). Not every prune. Copy <code>latest.bin</code> onto an empty datadir as <code>chain.bin</code>, then run the stock node. Empty datadir only. After apply, the node must still reach the live tip hash.</p>'
+      '<p>The node has no RPC. Wallets read the chain from its wallet service, loopback <code>127.0.0.1:44044</code> on mainnet, over the same encrypted link as its peers. <code>--wallet-listen 0.0.0.0:44044</code> serves wallets on other machines too; <code>--no-wallet-service</code> serves none. HTTP 8088 is the pool dashboard, also loopback on the live box — never open 8088 on 0.0.0.0.</p>'
   };
 
   P.prune = {
@@ -539,9 +522,9 @@ window.SHEAR_DOCS = {
     crumb: 'network / ports',
     html:
       '<table><tr><th>P2P</th><td>30303 (public)</td></tr>' +
-      '<tr><th>Stratum</th><td>443 TLS public</td></tr>' +
+      '<tr><th>Pool (miners)</th><td>3334 TLS public</td></tr>' +
       '<tr><th>HTTP</th><td>8088 loopback (pool dashboard / explorer HTML)</td></tr>' +
-      '<tr><th>RPC</th><td>18332 loopback (wallet node-sync)</td></tr></table>' +
+      '<tr><th>Wallet service</th><td>44044 loopback (wallets on this machine)</td></tr></table>' +
       '<p>Defaults do not change. Combined pool/node on Dedicated-de is one process.</p>'
   };
 

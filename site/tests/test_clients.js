@@ -10,32 +10,35 @@ const html = fs.readFileSync(
 );
 
 describe('shear.digital client buttons', () => {
-  it('home stays on the SaaS dark theme and pins Continuum 0.72', () => {
+  it('home stays on the SaaS dark theme and pins Continuum 11.2.0', () => {
     assert.match(html, /data-theme="dark"/);
     assert.match(html, /Domain=\.shear\.digital/);
     assert.match(html, /css\/saas-dark\.css/);
     assert.match(html, /shared\/shear-chrome\.js/);
     assert.match(html, /data-active="MAIN"/);
-    assert.match(html, /Shear testnet/);
+    assert.match(html, /Shear mainnet/);
+    assert.doesNotMatch(html, /Shear testnet/);
     assert.doesNotMatch(html, /She Is Private|onfidential/);
     assert.match(html, /ADMITv3/);
     assert.doesNotMatch(html, /ADMITv2/);
-    assert.match(html, /Continuum 0\.72/);
+    assert.match(html, /Continuum 11\.2\.0/);
     assert.doesNotMatch(html, /Continuum 0\.71/);
-    assert.match(html, /shear-testnet-v12/);
+    assert.match(html, /shear-mainnet-q1/);
+    assert.doesNotMatch(html, /shear-testnet-v12/);
     assert.doesNotMatch(html, /shear-testnet-v11/);
     assert.doesNotMatch(html, /shear-testnet-v6/);
     assert.doesNotMatch(html, /testnet-v6/);
     assert.doesNotMatch(html, /Continuum 0\.55/);
-    assert.match(html, /cui-ver">0\.72</);
-    assert.match(html, /ShearK 3\.1/);
+    assert.match(html, /cui-ver">11\.2\.0</);
+    assert.match(html, /ShearK-Miner/);
+    assert.doesNotMatch(html, /ShearK(?:-Miner)? 3\.1/);
     assert.doesNotMatch(html, /ShearK 2\.8/);
     assert.match(html, /href="\/wallet\/"/);
     assert.doesNotMatch(html, /releases\/download\/0\.71\/shear-wallet-0\.71-macos\.dmg/);
     assert.doesNotMatch(html, /shear-wallet-0\.71-macos\.dmg/);
     assert.doesNotMatch(html, /releases\/tag\/0\.71/);
     assert.doesNotMatch(html, /shear-wallet-0\.71/);
-    assert.match(html, /Git tag v16 stays on the same commit as tag 0\.66/);
+    assert.doesNotMatch(html, /Git tag v16|tag 0\.66/);
     assert.doesNotMatch(html, /releases\/download\/v18\/shear-node-v18-macos/);
     assert.doesNotMatch(html, /releases\/download\/v17\//);
     assert.doesNotMatch(html, /releases\/download\/2\.7\//);
@@ -52,9 +55,9 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(html, /unsigned build/);
     assert.doesNotMatch(html, /right-click the zip/);
     assert.doesNotMatch(html, /Downloads: Continuum/);
-    assert.match(html, /Build Continuum 0\.72 from the wallet page/);
-    assert.match(html, /Build Shear Sentinel v19 from the node page/);
-    assert.match(html, /The 3\.1 prebuilt is not published yet; build ShearK 3\.1 from source/);
+    assert.match(html, /Download Continuum 11\.2\.0 from the wallet page and Shear Sentinel 11\.2\.0 from the node page/);
+    assert.doesNotMatch(html, /not published yet/);
+    assert.match(html, /<code>ShearK-Miner-11\.2\.0-win-x64\.zip<\/code> at <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest"/);
     assert.doesNotMatch(html, /from source\.[^<]{0,160}from source/);
     assert.doesNotMatch(html, /Authenticode/);
     assert.doesNotMatch(html, /Run anyway/);
@@ -65,8 +68,9 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(html, /Continuum 0\.51/);
     const wallet = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../wallet/index.html'), 'utf8');
     assert.match(wallet, /css\/saas-dark\.css/);
-    assert.match(wallet, /Continuum 0\.72/);
-    assert.match(wallet, /shear-testnet-v12/);
+    assert.match(wallet, /Continuum 11\.2\.0/);
+    assert.match(wallet, /shear-mainnet-q1/);
+    assert.doesNotMatch(wallet, /shear-testnet-v12/);
     assert.doesNotMatch(wallet, /shear-testnet-v11/);
     assert.doesNotMatch(wallet, /shear-wallet-0\.71/);
     assert.doesNotMatch(wallet, /shear-wallet-0\.51-/);
@@ -75,11 +79,11 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(wallet, /Sentinel v18/);
     assert.doesNotMatch(wallet, /ShearK 2\.8/);
     assert.doesNotMatch(wallet, /ShearK-Miner is 2\.8/);
-    assert.match(wallet, /ShearK-Miner is 3\.1/);
-    assert.match(wallet, /Git tag v16 stays on the same commit as tag 0\.66/);
-    assert.match(wallet, /Build Continuum 0\.72/);
-    assert.match(wallet, /The 0\.72 prebuilt is not published yet; build from source/);
-    assert.match(wallet, /pin 0\.72/);
+    assert.match(wallet, /The miner is ShearK-Miner\./);
+    assert.doesNotMatch(wallet, /Git tag v16|tag 0\.66/);
+    assert.match(wallet, /Download Continuum 11\.2\.0/);
+    assert.doesNotMatch(wallet, /not published yet/);
+    assert.match(wallet, /Continuum <a href="\/wallet\/">11\.2\.0<\/a>/);
     assert.doesNotMatch(wallet, /Download Continuum 0\.72/);
     assert.doesNotMatch(wallet, /release <a href="\/wallet\/">0\.72<\/a>/);
     assert.doesNotMatch(wallet, /archive\/refs\/tags\/0\.71/);
@@ -188,7 +192,7 @@ describe('shear.digital client buttons', () => {
     assert.match(html, /No ICO/);
     assert.match(html, /Governance/);
     assert.match(html, /Vortex/);
-    assert.match(html, /Copy dest/);
+    assert.match(html, /Claim tag/);
     assert.match(html, /css\/saas-dark\.css/);
     assert.doesNotMatch(html, /class="guide-grid"/);
     assert.doesNotMatch(html, /id="wallet-start"/);
