@@ -8,7 +8,8 @@
 #      Your wallet finds your miner at the pool by it. It is a random name and holds no key;
 #      the pool is told that name and nothing else of you.
 #   4. Put the pool's host between the quotes after POOL, in place of paste-the-pool-host-here.
-#      Keep :443: on port 443 the miner connects with TLS, the pool's certificate checked.
+#      Keep :443, the pool's TLS port. The miner connects with TLS (--tls, below), the pool's
+#      certificate checked, on whatever port is put here: never in the clear.
 #   5. Save this file and run it.
 #
 # PICKUP_KEY is optional. It is your wallet's pickup key (it starts with shp1). With it, each
@@ -48,6 +49,6 @@ case "$POOL" in
     ;;
 esac
 if [ -n "$PICKUP_KEY" ]; then
-  exec "$here/shear-k" --pool "$POOL" --claim-key "$CLAIM_KEY" --worker "$WORKER" --pickup-key "$PICKUP_KEY"
+  exec "$here/shear-k" --pool "$POOL" --tls --claim-key "$CLAIM_KEY" --worker "$WORKER" --pickup-key "$PICKUP_KEY"
 fi
-exec "$here/shear-k" --pool "$POOL" --claim-key "$CLAIM_KEY" --worker "$WORKER"
+exec "$here/shear-k" --pool "$POOL" --tls --claim-key "$CLAIM_KEY" --worker "$WORKER"

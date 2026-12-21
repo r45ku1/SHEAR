@@ -15,7 +15,9 @@ Start mining on a pool
   at the pool by the worker tag: a random name that holds no key.
 
   The example mines on mainnet, and connects to the pool on port 443, with TLS, the pool's
-  certificate checked. Until all three are put in, it starts nothing and says what to edit.
+  certificate checked. Its shear-k lines say --tls, so a port put in its place is TLS too:
+  the example never connects in the clear. Until all three are put in, it starts nothing and
+  says what to edit.
 
 All options
   Linux:    ./shear-k --help

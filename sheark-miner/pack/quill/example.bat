@@ -8,7 +8,8 @@ rem   3. Put the worker tag after WORKER= below (in Flux: Generate worker tag). 
 rem      finds your miner at the pool by it. It is a random name and holds no key; the pool
 rem      is told that name and nothing else of you.
 rem   4. Put the pool's host after POOL= below, in place of paste-the-pool-host-here. Keep
-rem      :443: on port 443 the miner connects with TLS, the pool's certificate checked.
+rem      :443, the pool's TLS port. The miner connects with TLS (--tls, below), the pool's
+rem      certificate checked, on whatever port is put here: never in the clear.
 rem   5. Save this file and double-click it.
 rem
 rem PICKUP_KEY is optional. It is your wallet's pickup key (it starts with shp1). With it,
@@ -33,11 +34,11 @@ if "%CLAIM_KEY:~0,10%"=="shc1-paste" goto :editkey
 if "%WORKER:~0,10%"=="paste-your" goto :editworker
 if "%POOL:~0,14%"=="paste-the-pool" goto :editpool
 if not "%PICKUP_KEY%"=="" goto :pickup
-call "%~dp0shear-k.cmd" --pool %POOL% --claim-key %CLAIM_KEY% --worker %WORKER%
+call "%~dp0shear-k.cmd" --pool %POOL% --tls --claim-key %CLAIM_KEY% --worker %WORKER%
 goto :done
 
 :pickup
-call "%~dp0shear-k.cmd" --pool %POOL% --claim-key %CLAIM_KEY% --worker %WORKER% --pickup-key %PICKUP_KEY%
+call "%~dp0shear-k.cmd" --pool %POOL% --tls --claim-key %CLAIM_KEY% --worker %WORKER% --pickup-key %PICKUP_KEY%
 goto :done
 
 :editkey
