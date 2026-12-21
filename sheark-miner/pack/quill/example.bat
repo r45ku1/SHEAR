@@ -8,8 +8,8 @@ rem   3. Put the worker tag after WORKER= below (in Flux: Generate worker tag). 
 rem      finds your miner at the pool by it. It is a random name and holds no key; the pool
 rem      is told that name and nothing else of you.
 rem   4. Put the pool's host after POOL= below, in place of paste-the-pool-host-here. Keep
-rem      :443, the pool's TLS port. The miner connects with TLS (--tls, below), the pool's
-rem      certificate checked, on whatever port is put here: never in the clear.
+rem      :3334, the pool's port for miners. The miner connects with TLS (--tls, below), the
+rem      pool's certificate checked, on whatever port is put here: never in the clear.
 rem   5. Save this file and double-click it.
 rem
 rem PICKUP_KEY is optional. It is your wallet's pickup key (it starts with shp1). With it,
@@ -28,7 +28,7 @@ setlocal
 set "CLAIM_KEY=shc1-paste-your-claim-tag-here"
 set "WORKER=paste-your-worker-tag-here"
 set "PICKUP_KEY="
-set "POOL=paste-the-pool-host-here:443"
+set "POOL=paste-the-pool-host-here:3334"
 
 if "%CLAIM_KEY:~0,10%"=="shc1-paste" goto :editkey
 if "%WORKER:~0,10%"=="paste-your" goto :editworker
@@ -52,7 +52,7 @@ pause
 exit /b 2
 
 :editpool
-echo Open %~nx0 in Notepad and put the pool's host after POOL= (host:443)
+echo Open %~nx0 in Notepad and put the pool's host after POOL= (host:3334)
 pause
 exit /b 2
 

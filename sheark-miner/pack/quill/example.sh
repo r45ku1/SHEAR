@@ -8,8 +8,8 @@
 #      Your wallet finds your miner at the pool by it. It is a random name and holds no key;
 #      the pool is told that name and nothing else of you.
 #   4. Put the pool's host between the quotes after POOL, in place of paste-the-pool-host-here.
-#      Keep :443, the pool's TLS port. The miner connects with TLS (--tls, below), the pool's
-#      certificate checked, on whatever port is put here: never in the clear.
+#      Keep :3334, the pool's port for miners. The miner connects with TLS (--tls, below), the
+#      pool's certificate checked, on whatever port is put here: never in the clear.
 #   5. Save this file and run it.
 #
 # PICKUP_KEY is optional. It is your wallet's pickup key (it starts with shp1). With it, each
@@ -26,7 +26,7 @@
 CLAIM_KEY="shc1-paste-your-claim-tag-here"
 WORKER="paste-your-worker-tag-here"
 PICKUP_KEY=""
-POOL="paste-the-pool-host-here:443"
+POOL="paste-the-pool-host-here:3334"
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
 me=$(basename -- "$0")
@@ -44,7 +44,7 @@ case "$WORKER" in
 esac
 case "$POOL" in
   paste-the-pool*)
-    echo "Open $me in a text editor and put the pool's host in POOL (host:443)." >&2
+    echo "Open $me in a text editor and put the pool's host in POOL (host:3334)." >&2
     exit 2
     ;;
 esac

@@ -14,7 +14,7 @@ Start mining on a pool
   What you mine is claimed by that wallet, and by nobody else. Your wallet finds your miner
   at the pool by the worker tag: a random name that holds no key.
 
-  The example mines on mainnet, and connects to the pool on port 443, with TLS, the pool's
+  The example mines on mainnet, and connects to the pool on port 3334, with TLS, the pool's
   certificate checked. Its shear-k lines say --tls, so a port put in its place is TLS too:
   the example never connects in the clear. Until all three are put in, it starts nothing and
   says what to edit.
