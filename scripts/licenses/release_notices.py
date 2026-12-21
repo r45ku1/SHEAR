@@ -245,8 +245,9 @@ def license_files_for(binary: str, repo: str | None) -> list[str]:
     return bundled
 
 
-# Non-system DLLs the Windows import walk may copy next to ShearK-Miner.exe.
-# OpenSSL from MSYS2 imports zlib1.dll and, on builds with zstd, libzstd.dll.
+# Non-system DLLs the Windows import walk may copy next to a pack's own binary, and the
+# licence each needs. (OpenSSL from MSYS2 imports zlib1.dll and, on builds with zstd,
+# libzstd.dll.) No pack made now ships any of them.
 # Keys are lowercase; assert_windows_dlls_covered compares case-insensitively.
 COVERED_WINDOWS_DLLS = {
     "libssl-3-x64.dll": "LICENSES/third-party/openssl",

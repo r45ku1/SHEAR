@@ -298,54 +298,6 @@
   },
   {
    "kind": "runtime",
-   "name": "OpenSSL",
-   "version": "3.x (MSYS2 on Windows, host libssl/libcrypto on Linux and macOS); the exact version is recorded in each pack's RUNTIME-VERSIONS.txt and in the release notes",
-   "license": "Apache-2.0",
-   "holders": [
-    "Copyright (c) 1998-2026 The OpenSSL Project Authors",
-    "Copyright (c) 1995-1998 Eric A. Young, Tim J. Hudson"
-   ],
-   "texts": [
-    "LICENSES/third-party/openssl/LICENSE.txt",
-    "LICENSES/third-party/openssl/COPYRIGHT"
-   ],
-   "shipped": "ShearK-Miner zips and distro miner packs",
-   "obligation": "ship the Apache-2.0 text and any NOTICE; mark modified files",
-   "status": "OK: notice in THIRD_PARTY_NOTICES.txt; Unix packs also copy the host's licence files"
-  },
-  {
-   "kind": "runtime",
-   "name": "zlib",
-   "version": "the zlib1.dll the Windows OpenSSL import walk copies; the exact version is recorded in RUNTIME-VERSIONS.txt",
-   "license": "Zlib",
-   "holders": [
-    "Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler"
-   ],
-   "texts": [
-    "LICENSES/Zlib.txt"
-   ],
-   "shipped": "ShearK-Miner Windows zip, as zlib1.dll, only when libcrypto or libssl imports it",
-   "obligation": "keep the zlib licence text in binary copies",
-   "status": "OK: notice in THIRD_PARTY_NOTICES.txt; LICENSES/Zlib.txt ships in every pack"
-  },
-  {
-   "kind": "runtime",
-   "name": "zstd",
-   "version": "the libzstd.dll the Windows OpenSSL import walk copies; the exact version is recorded in RUNTIME-VERSIONS.txt",
-   "license": "BSD-3-Clause",
-   "holders": [
-    "Copyright (c) Meta Platforms, Inc. and affiliates.",
-    "Copyright (c) Yann Collet"
-   ],
-   "texts": [
-    "LICENSES/BSD-3-Clause.txt"
-   ],
-   "shipped": "ShearK-Miner Windows zip, as libzstd.dll, only when an OpenSSL DLL imports it",
-   "obligation": "keep the copyright and licence text in binary copies; no endorsement using the holders' names",
-   "status": "OK: notice in THIRD_PARTY_NOTICES.txt"
-  },
-  {
-   "kind": "runtime",
    "name": "GCC runtime (libgcc, libstdc++; MinGW-w64)",
    "version": "static libgcc and libstdc++ from the toolchain that builds the binary (MSYS2 UCRT64 MinGW on Windows, the host GCC on Linux)",
    "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
