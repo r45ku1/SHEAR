@@ -1,5 +1,5 @@
 {
- "source": "./gradlew :app:dependencies --configuration releaseRuntimeClasspath (wallet/android); licences from each artifact's POM. W56 (22 Nov 2026): the vendored biometric_storage Android deps and what they pull were added from their POMs on a host with no Android SDK; re-run android-sync on an Android build host",
+ "source": "./gradlew :app:dependencies --configuration releaseRuntimeClasspath (wallet/android); licences from each artifact's POM",
  "artifacts": [
   {
    "group": "androidx.activity",
@@ -13,7 +13,7 @@
   {
    "group": "androidx.activity",
    "artifact": "activity-ktx",
-   "version": "1.8.1",
+   "version": "1.9.0",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -148,7 +148,7 @@
   {
    "group": "androidx.collection",
    "artifact": "collection",
-   "version": "1.4.2",
+   "version": "1.6.0",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -310,7 +310,7 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-common-java8",
-   "version": "2.7.0",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -328,7 +328,7 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-livedata",
-   "version": "2.7.0",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -337,7 +337,7 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-livedata-core",
-   "version": "2.7.0",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -346,7 +346,7 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-livedata-core-ktx",
-   "version": "2.7.0",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -382,7 +382,16 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-runtime-ktx",
-   "version": "2.6.1",
+   "version": "2.8.7",
+   "pom_license": "The Apache Software License, Version 2.0",
+   "pom_holders": [
+    "The Android Open Source Project"
+   ]
+  },
+  {
+   "group": "androidx.lifecycle",
+   "artifact": "lifecycle-runtime-ktx-android",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -391,7 +400,16 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-viewmodel",
-   "version": "2.7.0",
+   "version": "2.8.7",
+   "pom_license": "The Apache Software License, Version 2.0",
+   "pom_holders": [
+    "The Android Open Source Project"
+   ]
+  },
+  {
+   "group": "androidx.lifecycle",
+   "artifact": "lifecycle-viewmodel-android",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -400,7 +418,7 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-viewmodel-ktx",
-   "version": "2.6.1",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -409,7 +427,7 @@
   {
    "group": "androidx.lifecycle",
    "artifact": "lifecycle-viewmodel-savedstate",
-   "version": "2.7.0",
+   "version": "2.8.7",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
@@ -499,7 +517,7 @@
   {
    "group": "androidx.tracing",
    "artifact": "tracing-ktx",
-   "version": "1.3.0",
+   "version": "2.0.0",
    "pom_license": "The Apache Software License, Version 2.0",
    "pom_holders": [
     "The Android Open Source Project"
