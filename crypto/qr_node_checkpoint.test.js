@@ -7,8 +7,8 @@
 // chain from genesis it would sync in place of its own (reorg_checkpoint), and not a stored
 // chain it reopens. Mainnet pins block 224, the block the
 // wallet pins (crypto/vectors/qr_mainnet_checkpoint.json holds headers 1 to 224), and a
-// mainnet node takes a body without its proofs only on a chain that holds it, with the work
-// of the chain up to it as the floor. crypto/qr_node_sync.test.js holds that a cheap chain of
+// mainnet node takes a body without its proofs only on a chain that holds it, and with the work
+// of 1,001 blocks at the genesis bits. crypto/qr_node_sync.test.js holds that a cheap chain of
 // more than 1,000 blocks feeds a pinned node no body without its proofs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,13 +50,16 @@ test('mainnet pins block 224 with the work of the chain up to it, as the headers
   assert.throws(() => pinnedCheckpoint('regtest'), /qr_network/);
 });
 
-test('a mainnet Sentinel is given the pin, and the work up to it is its floor for a body without its proofs', () => {
+test('a mainnet Sentinel is given the pin, and keeps the floor of 1,001 blocks at the genesis bits for a body without its proofs', () => {
   const pin = pinnedCheckpoint('mainnet');
   const net = networkOf({ network: 'mainnet', book: 'shear-mainnet-q1' });
   assert.equal(net.checkpoint.height, pin.height);
   assert.ok(net.checkpoint.id.equals(pin.id));
   assert.equal(net.checkpoint.work, pin.work);
-  assert.equal(net.minPrunedWork, pin.work);
+  // The pin's own work is below any chain that holds it, so it guards nothing above it: the floor
+  // stays the network's (Owner card D1, option A), 131,203,072, which the chain passed live.
+  assert.equal(net.minPrunedWork, 131_203_072n);
+  assert.ok(net.minPrunedWork > pin.work);
 });
 
 const ahead = () => ({ ms: 1_800_000_000_000n + 86_400_000n });

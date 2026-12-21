@@ -3,7 +3,7 @@
 // (Owner rulings D1 and D4). It takes no start of its own: mainnet has one genesis.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QR_NETWORKS, pinnedGenesis } from '../../crypto/qr/params.js';
+import { QR_NETWORKS, pinnedGenesis, pinnedCheckpoint } from '../../crypto/qr/params.js';
 import { RESERVE_MAINNET } from '../../crypto/qr/reserve.js';
 import { hashBackendName, setHashBackend } from '../../crypto/shear_hash.js';
 import { startShearPool } from '../src/shear_boot.js';
@@ -28,6 +28,13 @@ test('the mainnet pool opens the pinned genesis on an empty ledger, behind its S
     assert.equal(live.node.network.reserve, RESERVE_MAINNET);
     assert.equal(live.node.ledger.tree.size, 0);
     assert.equal(live.node.height, 0);
+    // The pool's node holds the mainnet pin, and the floor for a body without its proofs is the
+    // network's, 1,001 blocks at the genesis bits (Owner card D1, option A).
+    const cp = pinnedCheckpoint('mainnet');
+    assert.equal(live.node.checkpoint.height, cp.height);
+    assert.ok(live.node.checkpoint.id.equals(cp.id));
+    assert.equal(live.node.checkpoint.work, cp.work);
+    assert.equal(live.node.minPrunedWork, 131_203_072n);
     // The node it would follow is not there, so it gives no work: the pool is not consensus.
     assert.equal(live.ready(), false);
     assert.equal(hashBackendName(), 'jit');
