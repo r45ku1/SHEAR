@@ -186,7 +186,7 @@ window.SHEAR_DOCS = {
     title: 'Android APK',
     crumb: 'wallet / android',
     html:
-      '<p>Install Continuum 11.2.0: <code>shear-wallet-11.2-android.apk</code> from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>, or an APK you built from <code>wallet/</code>. Package id is <code>com.shear.shear_wallet</code>. The APK is a single fat package (all ABIs), INTERNET granted on the APK you built, not a split APK. Packed on Windows (Flutter + Android SDK).</p>' +
+      '<p>Install Continuum 11.2.0: <code>shear-wallet-11.2-android.apk</code> from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>, or an APK you built from <code>wallet/</code>. Package id is <code>com.shear.shear_wallet</code>. The APK is one package for 64-bit ARM phones (arm64-v8a), not a split APK, with INTERNET granted. Packed on Windows (Flutter + Android SDK).</p>' +
       '<p>If a phone still says <strong>App not installed</strong>: uninstall the old debug-signed build first, then sideload this Continuum wallet. Do not install a Darwin zip or an unsigned copy. Camera and biometrics need the permissions already in the manifest.</p>'
   };
 
