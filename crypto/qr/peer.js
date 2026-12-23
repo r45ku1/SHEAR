@@ -23,6 +23,10 @@
 //   getHeld     asked once of a peer the asker is level with, when their link is new: what the
 //               peer holds in the open, but for what the asker names as held already (C-1264)
 //   held        those, best rate first, no more than a fresh block counts
+//   getAddrs    asked of a peer the asker dialled, and only of one whose greeting says it
+//               speaks this (peerSpeaksAddrs): the addresses of other nodes; with the port the
+//               asker listens on, where it tells one
+//   addrs       a few addresses the answerer has itself dialled with success
 //
 // A transaction, and a node's own share, is first passed along a line of single peers (the
 // stem), and only then told to every peer, so that the first node to tell it widely is not
@@ -31,16 +35,35 @@ import net from 'node:net';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 
 import { linkOver, LINK, linkSealedBytes } from './link.js';
+import { socksConnect } from './socks5.js';
 import { wireEncode, wireDecode, wireSize } from './wire.js';
-import { headerId, blockBody, blockTxs, itemDigest, TEMPLATE_KEYS, MAX_NEXT_ITEMS, NEXT_DIGEST_BYTES } from './block.js';
+import { headerId, decodeHeader, blockBody, blockTxs, itemDigest, TEMPLATE_KEYS, MAX_NEXT_ITEMS, NEXT_DIGEST_BYTES, proofsPrunable } from './block.js';
 import { blockBytes } from './ledger.js';
-import { MAX_BLOCK_SHARES } from './share_dag.js';
+import { MAX_BLOCK_SHARES, HEADER_AHEAD_MS } from './share_dag.js';
 import { BLOCK_INTERVAL_MS } from './difficulty.js';
-import { REORG_MAX_DEPTH } from './node.js';
-import { replacementFault } from './mempool.js';
+import { REORG_MAX_DEPTH, SEATS_AHEAD_MOST } from './node.js';
+import { Askers, SHOWN_MAX_MS, shownTo, shownWait } from './shown.js';
 import { MAX_FRESH_BLOCK_BYTES, DELIVERY_CT_BYTES, QR_REGTEST_BOOK, REPLACE_MAX } from './params.js';
 
-export const PEER_MSG = Object.freeze({ hello: 1, tip: 2, getHeaders: 3, headers: 4, getBlocks: 5, block: 6, tx: 7, share: 8, compact: 9, getParts: 10, parts: 11, gone: 12, chunk: 13, ping: 14, pong: 15, cancel: 16, getNamed: 17, named: 18, getHeld: 19, held: 20 });
+// What is said of a payment handed in whose proof is to be checked off the node's thread first
+// (QPeers.submitTxLater); never an answer to anyone.
+const CHECK_LATER = Symbol('check later');
+// What the wait for a turn gives where, as it comes, no proof is needed (#inTurn).
+const LOOK_AGAIN = Symbol('look again');
+// And where it did not come by the time given.
+const TOO_LATE = Symbol('too late');
+// How often running a line of checks may be passed over before it is next; how soon half of a group's time is
+// forgotten, and how many groups' times are kept; and what a payment's check is taken to cost while
+// it runs, in ms.
+const TURNS_PASSED = 10;
+const TURNS_HALF_MS = 60_000;
+const TURNS_GROUPS = 4096;
+const TURN_MS = 2000;
+// While shares wait for their check, no check of a payment's proof begins for so long after the last
+// one ended, in ms.
+const SHARES_FIRST_MS = 6000;
+
+export const PEER_MSG = Object.freeze({ hello: 1, tip: 2, getHeaders: 3, headers: 4, getBlocks: 5, block: 6, tx: 7, share: 8, compact: 9, getParts: 10, parts: 11, gone: 12, chunk: 13, ping: 14, pong: 15, cancel: 16, getNamed: 17, named: 18, getHeld: 19, held: 20, getAddrs: 21, addrs: 22 });
 const T = PEER_MSG;
 
 // How long a `parts` answer may be: for so many shares, so many transactions and so many seats
@@ -103,6 +126,15 @@ const MESSAGE_MOST = peerBlockMost(MAX_BLOCK_SHARES, Math.floor(MAX_FRESH_BLOCK_
 
 export const PEER = Object.freeze({
   version: 3,
+  // The addresses of other nodes (getAddrs, addrs), for a node that was given a book of them
+  // (`addrs`, the constructor): an answer holds at most `addrsMost`; a peer the node dialled is
+  // asked when their link is new and every `addrsAskMs` after; and a peer that asks again
+  // sooner than `addrsEveryMs` after its last asking sends what no honest node sends.
+  addrsMost: 24,
+  addrsAskMs: 15 * 60_000,
+  addrsEveryMs: 5 * 60_000,
+  // A dial through a proxy (`proxy`, the constructor) has this long to be joined to the peer.
+  proxyMs: 60_000,
   // Does this node ask a peer it dialled for what the peer holds in the open (#askHeld; 1 or 0)? A
   // node always answers one that asks.
   askHeld: 1,
@@ -121,7 +153,17 @@ export const PEER = Object.freeze({
   // A chain has at most twice the blocks the time since genesis gives at one a block
   // interval, and this many more (two days' worth): no peer is asked for headers beyond that.
   headerSlack: 2880,
+  // The headers one peer that came to the node may state in a run (64 MiB of them).
+  headersCame: 524_288,
   maxBlocksAsk: 16,
+  // A node that checks proofs ahead (QNode.proofsAhead) takes the blocks of a sync this many at
+  // a time, and lets whatever else waits on its one thread run before the next: its wallets
+  // and peers are answered while it catches up.
+  takeBlocks: 4,
+  // And it looks at the work of the headers of a sync this many at a time at most, their hashes
+  // made off its one thread first (QNode.hashesAhead): no more than this many are hashed
+  // beside the first one that does not show its work.
+  headersSlice: 32,
   // The longest frame taken from a peer.
   maxFrame: LINK.maxFrame,
   // An answer comes in this time, or the peer is dropped; and so does each block of an
@@ -184,6 +226,34 @@ export const PEER = Object.freeze({
   // The tokens a new connection starts with: none, so that dialling again and again buys
   // nothing (a test harness that does not look at pacing starts its peers with many).
   serveStartBytes: 0,
+  // Blocks are short while a chain is young, and each one served is a read of the store: so
+  // the blocks a peer asks for are paid in blocks as well, in the same way. The peers that
+  // came share `serveInBlocksPerSec` in equal parts; a peer the node dialled has
+  // `serveOutBlocksPerSec`; a connection holds at most `serveBurstBlocks` and starts with
+  // `serveStartBlocks`; an own peer is not paced. The first block goes at once and is owed for.
+  serveInBlocksPerSec: 1024,
+  serveOutBlocksPerSec: 256,
+  serveBurstBlocks: 16 * 16,
+  serveStartBlocks: 0,
+  // And one peer is served no more blocks than `blocksTimes` the chain as it is and
+  // `blocksSpare` more in `blocksWindowMs` (what it has had is forgotten at that rate). A
+  // sync takes the chain once, and a stretch a second time now and then. What a peer has
+  // had is counted for its address group, in memory (#blocksLeft), so a peer from afar that
+  // comes again on a new link comes with what the group had, until time has forgotten
+  // enough: while the group has had more, an ask for blocks is answered `gone` and no fault
+  // is laid (#onGetBlocks: the peer that asks need not be the one that had them). A peer of
+  // this machine is counted by itself (peerBlocksGroup): the peers of an onion service all
+  // come from this machine, and are not each other; one of them that asks for blocks when
+  // it has had more is at fault (`blocks_much`) and hung up on. (The hold
+  // of a fault, `falseHoldMs`, is by a peer's key, which for a peer that came from afar is new
+  // with every link: it holds off a peer this node dialled and a peer of this machine.) No peer
+  // is refused for good, no list of peers is kept, and nothing is counted but blocks sent.
+  blocksTimes: 8,
+  blocksSpare: 4096,
+  blocksWindowMs: 6 * 60 * 60 * 1000,
+  // Counts are kept for at most this many address groups: one more takes the place of one
+  // that time has brought to nothing, or of the oldest.
+  blocksGroups: 4096,
   // A long answer is made a frame at a time, while less than this waits in the socket.
   sendAhead: 2 * 1024 * 1024,
   // What may wait unsent for one peer. A peer that lets more pile up does not read: it is
@@ -232,11 +302,11 @@ export const PEER = Object.freeze({
   stemBurst: 200,
   stemRejectMs: 30_000,
   stemRejectMax: 4096,
-  // A stem copy of what is held on the stem here is answered once for each address group
-  // it comes from (an IPv4 /24, an IPv6 /48), whatever their number: the time for checks
-  // bounds the work. A node remembers this many groups for one stem, the oldest forgotten
-  // first, the group of the peer that gave it among them.
-  heldGroupsMax: 64,
+  // How long a payment handed in on a link waits for the check of its proof to begin. Past that it is
+  // told to come later: the wallets wait a minute for an answer, and a check begun takes seconds.
+  handInWaitMs: 40_000,
+  // An early share is passed over for up to this much longer than it is early, drawn for each (#aheadOfTime).
+  aheadMoreMs: 15_000,
   // The time a node spends on the dear checks its peers ask of it (the proof or the hash of
   // a stem, of a transaction or a share in the open, of a block in short form, of the
   // headers of a sync), from all its peers together: so many ms of each second, and so many
@@ -262,7 +332,9 @@ export const PEER = Object.freeze({
   // sized at 220 with no margin it gave 1.93 times at the 228 measured; tested at 235).
   // (Since C-898 item 1 every share in the open is checked the way a stem is, anew: the
   // same one set-up and one hash. The cover the hash times once a minute, pow.js, is
-  // 4 ms of a second more: twice the honest rate needs 658 ms of the 684.)
+  // 4 ms of a second more: twice the honest rate needs 658 ms of the 684. While the node
+  // does a sync's work beside its thread each such check costs two set-ups and two hashes,
+  // and the rate is about the honest one; pow.js hashAnew.)
   // The open copy of a share a node holds on its stem costs it a second check (C-893). So
   // (owner ruling, C-896: "accept about 1x for nodes that check a held share twice and
   // document it; ordinary nodes keep 2x; revisit a second-thread checker before mainnet
@@ -290,9 +362,9 @@ export const PEER = Object.freeze({
   // What came in the open from a connection with no time left for its check is kept, so
   // many of them and so many bytes for each connection, and read when there is time.
   unreadKeep: 64,
-  unreadKeepBytes: 256 * 1024,
+  unreadKeepBytes: 4 * 1024 * 1024,
   // The stem phase, as the current node has it: an epoch's length and how much longer it may
-  // be, how often an epoch opens the stems it is given, how many stem edges, the mean wait
+  // be, how often the stems of one peer are opened for an epoch, how many stem edges, the mean wait
   // before a stem not seen in the open is opened here, and the mean wait before something in
   // the open is told to each peer.
   epochMs: 600_000,
@@ -301,19 +373,25 @@ export const PEER = Object.freeze({
   stemEdges: 2,
   embargoMeanMs: 39_000,
   embargoMaxMs: 600_000,
+  // How long a payment of this node's own waits for a first hop, at a node for which a node was
+  // chosen and none of them is up, before it goes as at a node for which none was (#ownWaits).
+  ownHopWaitMs: 60_000,
   fluffMeanMs: 2500,
-  fluffMaxMs: 15_000,
+  fluffMaxMs: SHOWN_MAX_MS,
 });
 
 const hex = (b) => b.toString('hex');
+// How long a node looks at the work of a sync's headers before whatever else waits on its one
+// thread has its turn (#headersShow; one hash at least).
+const HEADERS_TURN_MS = 50;
 
 // The address group of a peer: an IPv4 /24 or an IPv6 /64. One holder of many addresses in a
 // group counts as one where a bound is set for each group.
 export function peerNetGroup(addr) {
   return netGroup(addr, 4);
 }
-// The address group a stem copy counts for: an IPv4 /24 or an IPv6 /48 (what one site is
-// commonly given), so that one site buys one check with one stem.
+// The address group of a peer for the way a stem goes: an IPv4 /24 or an IPv6 /48 (what one site
+// is commonly given), so that no stem goes back to the site that gave it.
 export function peerCopyGroup(addr) {
   return netGroup(addr, 3);
 }
@@ -339,6 +417,50 @@ const plainAddr = (host) => {
   return a.startsWith('::ffff:') && net.isIPv4(a.slice(7)) ? a.slice(7) : a;
 };
 const loopback = (host) => host === '::1' || /^127\./.test(host) || /^::ffff:127\./.test(host);
+// Is this the address of a program on the node's own machine?
+export const peerOnThisMachine = (host) => loopback(plainAddr(host));
+// Whose waits an asker has (shown.js), on the peer port and the wallet port alike: its address
+// group's; every link of this machine is one asker.
+export const peerAskerGroup = (host) => (peerOnThisMachine(host) ? 'here' : peerCopyGroup(plainAddr(host)));
+
+// An IP address as peers say it to each other: its 4 or 16 bytes. null: not an IP address
+// in the plain forms (an IPv6 address with a dotted end is not taken).
+export function peerAddrBytes(host) {
+  const a = plainAddr(host);
+  if (net.isIPv4(a)) return Buffer.from(a.split('.').map(Number));
+  if (!net.isIPv6(a) || a.includes('.') || a.includes('%')) return null;
+  const [head, tail] = a.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const words = a.includes('::') ? [...left, ...new Array(8 - left.length - right.length).fill('0'), ...right] : left;
+  if (words.length !== 8) return null;
+  const out = Buffer.alloc(16);
+  words.forEach((w, i) => out.writeUInt16BE(parseInt(w, 16), 2 * i));
+  return out;
+}
+export function peerAddrText(bytes) {
+  if (bytes.length === 4) return [...bytes].join('.');
+  const words = [];
+  for (let i = 0; i < 16; i += 2) words.push(bytes.readUInt16BE(i).toString(16));
+  return words.join(':');
+}
+
+// Does a peer speak of other nodes' addresses (getAddrs, addrs)? Its greeting says so in the
+// one place a node of the first release of this version reads as nothing: the last four
+// bytes of the greeting's nonce, which such a node draws at random and only ever compares
+// with the nonces of its own dials. A greeting has no other room (its shape is exact, and a
+// peer of another version is dropped), and a message a node does not know ends the link as
+// a fault: so a node asks only a peer whose nonce ends in the mark, and is never asked by one
+// that does not know the question. A node that does not speak it never shows the mark (one
+// random nonce in 2^32 would). The first four bytes stay random: they tell a node its own dial.
+const ADDRS_MARK = createHash('sha256').update('shear peer addrs 1').digest().subarray(0, 4);
+export function peerNonce(speaks, bytes = randomBytes(8)) {
+  const nonce = Buffer.from(bytes);
+  if (speaks) ADDRS_MARK.copy(nonce, 4);
+  else if (nonce.subarray(4).equals(ADDRS_MARK)) nonce[7] ^= 1;
+  return nonce;
+}
+export const peerSpeaksAddrs = (nonce) => Buffer.isBuffer(nonce) && nonce.length === 8 && nonce.subarray(4).equals(ADDRS_MARK);
 
 
 // A space of so many bytes that a node's connections share: what it holds of the answers it
@@ -543,6 +665,8 @@ const SHAPES = {
   [T.ping]: shaped({ t: uint(255) }),
   [T.pong]: shaped({ t: uint(255) }),
   [T.cancel]: shaped({ t: uint(255) }),
+  [T.getAddrs]: shaped({ t: uint(255), port: uint(65535) }),
+  [T.addrs]: shaped({ t: uint(255), addrs: list(PEER.addrsMost, shaped({ a: (v) => Buffer.isBuffer(v) && (v.length === 4 || v.length === 16), port: (v) => uint(65535)(v) && v > 0 })) }),
 };
 
 // Is this a message of the protocol, by its shape alone?
@@ -559,11 +683,17 @@ const noVerdict = (reason) => typeof reason === 'string' && (/(^|:)pow_error$/.t
 // it is 1,000 below its own tip, by itself (C-1194). So a peer whose tip moved on after the
 // sync began sends such a block without its proofs, and is honest. The sync ends with no one
 // at fault and begins again on the peer's headers as they are now: #failed, #syncEnd.)
-const BLOCK_RACES = new Set(['block_known', 'block_known_bad', 'block_orphan', 'block_side_full', 'reorg_too_deep', 'pruned_work_floor', 'pruned_work_behind', 'proofs_pruned_early']);
+const BLOCK_RACES = new Set(['block_known', 'block_known_bad', 'block_orphan', 'reorg_tried', 'block_side_full', 'reorg_too_deep', 'pruned_work_floor', 'pruned_work_behind', 'proofs_pruned_early']);
 // (A share's difficulty and its time against its parent's are the same for every node.)
 const SHARE_FAULTS = new Set(['share_work', 'share_coinbase', 'share_tier', 'share_tier_high', 'share_floor', 'share_commitment', 'share_pool_commitment', 'share_time', 'share_bits']);
 const txFault = (reason) => typeof reason === 'string' && !noVerdict(reason) && (/^malformed/.test(reason) || /_proof:/.test(reason));
 const shareFault = (reason) => typeof reason === 'string' && (/^malformed/.test(reason) || SHARE_FAULTS.has(reason));
+// A share the chain (or the open share pool) has already, or that is too old for it (#stemOver).
+const SHARE_OVER = new Set(['share_stale', 'share_known', 'share_repeat', 'share_commitment_seen', 'share_pool_commitment_seen']);
+// A share or a seat of the block is dated ahead of the clock: no verdict, but the hashes made
+// before it was come to are the giver's to make up. (Not the block's own time, which is
+// read at no cost.)
+const lateWork = (reason) => typeof reason === 'string' && /share_time_ahead$/.test(reason);
 const blockFault = (reason) => typeof reason === 'string' && !noVerdict(reason) && !BLOCK_RACES.has(reason);
 
 // A value as it goes on the wire: records without the keys that hold nothing.
@@ -587,6 +717,17 @@ export const peerSay = Object.freeze({
   getHeld: (have) => ({ t: T.getHeld, have }),
   held: (items) => ({ t: T.held, ['txs']: items }),
 });
+// Whose count of blocks a peer's are (limits.blocksTimes): its address group's (an IPv4 /24,
+// an IPv6 /48) whatever port it names; and for a peer of this machine, its own (its key:
+// the port it names, or with none the link it came on). Every peer that comes through an
+// onion service, or a proxy, of this machine has this machine's address: counted together,
+// one of them that took the most would have every other hung up on, and it alone would go
+// free by naming a port. So each such link has its own count, and what holds it is the rate
+// of blocks of its link.
+export function peerBlocksGroup(host, namedPort, key) {
+  return loopback(host) ? key : peerCopyGroup(plainAddr(host));
+}
+
 // The id of a transaction or share between peers: the hash of all its bytes as sent, proof and
 // ciphertexts included. A short-form block names its transactions by it, so a node that holds
 // the same transaction under another proof does not take it for the block's.
@@ -621,6 +762,10 @@ class Remembered {
     this.set.add(k);
   }
 
+  delete(k) {
+    this.set.delete(k);
+  }
+
   clear() {
     this.set.clear();
   }
@@ -634,11 +779,33 @@ export class QPeers {
   // ownMachineGroups: whether peers on the node's own machine are each a group of their
   // own for the way a stem goes (#stemGroup). Off unless set: every peer has its address
   // group. Only a node of the developer network may set it (owner ruling, C-892).
+  // addrs: the node's book of other nodes' addresses, as this layer uses it, or null for a
+  // node that neither asks for addresses nor tells any (its greeting does not say it speaks
+  // of them): { port(): the port this node tells a peer it dials that it listens on, 0 for
+  // none; give(asker: { host, port }): [{ host, port }] for a peer that asks; heard([{ host,
+  // port }], from): addresses a peer at address `from` told of }.
+  // proxy: { host, port } of a SOCKS5 proxy every dial goes through (the peer's name is given
+  // to the proxy as written, and is not looked up here), or null.
   constructor({
     node, host = '127.0.0.1', port = 0, now = () => Date.now(), random = () => randomInt(2 ** 32) / 2 ** 32,
-    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ownPeers = [], ...other
+    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ownPeers = [], addrs = null, proxy = null, chosen = false, ...other
   } = {}) {
     if (!node || typeof node.acceptBlock !== 'function' || Object.keys(other).length > 0) throw new Error('qr_peers');
+    if (addrs !== null && (typeof addrs?.port !== 'function' || typeof addrs.give !== 'function' || typeof addrs.heard !== 'function')) throw new Error('qr_peers');
+    if (proxy !== null && (typeof proxy?.host !== 'string' || !Number.isInteger(proxy.port) || proxy.port < 1 || proxy.port > 65535)) throw new Error('qr_peers');
+    this.addrs = addrs;
+    this.proxy = proxy === null ? null : { host: proxy.host, port: proxy.port };
+    // The dials on their way through the proxy, by key: not yet connections.
+    this.dialling = new Set();
+    // Dials on their way through the proxy (each one's ending), and the addresses this node
+    // dialled and found to be itself.
+    this.proxyDials = new Set();
+    this.clockAt = 0;
+    this.looks = 0;
+    this.clockBack = 0;
+    this.own = new Set();
+    // What each address group from afar has been sent in blocks (blocksTimes): group -> { used, at }.
+    this.hadBy = new Map();
     if (Object.keys(limits).some((k) => !Object.hasOwn(PEER, k) || typeof limits[k] !== 'number')) throw new Error('qr_peers');
     // The longest message has room in the spare half of what is served and of what is put
     // together: else a block of that length could never be served, or taken.
@@ -655,6 +822,11 @@ export class QPeers {
     if (!Array.isArray(ownPeers) || ownPeers.some((a) => typeof a !== 'string' || net.isIP(a) === 0) || ownPeers.length > sized.maxPeers - sized.outboundReserve) throw new Error('qr_peers');
     this.ownPeers = ownPeers.map(plainAddr);
     this.node = node;
+    // chosen: was a node chosen for this one to hand its own payments to (a seed that is not
+    // itself, a peer the operator named)? true, false, or a function that says so now. Where one
+    // was, a payment of this node's own goes to such a node first, and to no other until its
+    // wait for one is over: #ownRule.
+    this.chosen = typeof chosen === 'function' ? chosen : () => chosen === true;
     this.host = host;
     this.port = port;
     this.now = now;
@@ -663,27 +835,56 @@ export class QPeers {
     this.limits = { ...PEER, ...limits };
     this.onEvent = onEvent;
     this.peers = new Set();
+    // The secrets the askers' waits are drawn from (shown.js; the wallet service uses the same).
+    this.askers = new Askers();
     // The bytes of the answers in pieces being put together, and of the parts asked for.
     this.joinRoom = new PeerRoom(() => this.limits.joinBytes);
     this.server = null;
     this.sync = null;
     this.closed = false;
-    // Transactions and shares seen, by the hash of their bytes: 'stem' or 'open'.
+    // The checks of payments' proofs that wait for their turn (#inTurn), by address
+    // group, and how many run.
+    this.turns = Object.fromEntries(['link', 'peer', 'stem'].map((what) => [what, { groups: new Map(), took: new Map(), passed: 0 }]));
+    this.checking = 0;
+    this.checkedAt = -Infinity;
+    this.turnTimer = null;
+    // Transactions and shares seen, by the hash of their bytes: 'stem' or 'open'. A copy of
+    // what is seen is not read again, and a wallet that hands it in again is told the node
+    // has it. So a transaction is seen only while the node holds it, on its stem or in its
+    // mempool: one the mempool holds no more (out to make room, replaced, left out after a
+    // reorg, mined) is seen no more (#out), and handed in again it is read again and taken
+    // if the chain still takes it, or refused with the chain's own reason: a wallet is told ok
+    // only for a send the node holds.
     this.seen = new Map();
-    // What is in its stem phase here: id -> { kind, wire, value, keys, own, from (the
-    // address group of the peer that gave it), edge, timer, sent, groups }. Held aside from the mempool and the share pool: nothing reads
-    // it but the stem itself.
+    // The transactions in the open, by their digest: the hash of their bytes (`seen`'s key).
+    this.opened = new Map();
+    // What is in the open, by the hash of its bytes: the id of its entry in the pool that holds
+    // it (a transaction's digest, a share's id, hex). Asked whether an entry is shown to a peer
+    // before its bytes are read (#openShown). No more of them than are seen.
+    this.openKeys = new Map();
+    // Transactions peers sent in the open that the mempool had no room for (#noRoom), and
+    // the count of transactions that have left the mempool.
+    this.full = new Map();
+    this.outs = 0;
+    // Shares that came before their time (#aheadOfTime), by address group and header: until when each is
+    // passed over, by the node's clock.
+    this.ahead = new Map();
+    if (this.node.mempool) this.node.mempool.onOut = (tx) => this.#out(tx);
+    // What is in its stem phase here: id -> { kind, wire, value, keys, own (this node's or an
+    // own peer's), from (the address group of the peer that gave it), avoid (the groups it does
+    // not go to), slot, edge, timer, sent }. Held aside from the mempool and the
+    // share pool: nothing reads it but the stem itself.
     this.stem = new Map();
     // The time left for checks (limits.checkMsPerSec) of the peers that came and of the
     // peers that were dialled, each side with when it was last added to (full at first), and
     // the dearest check made in this window of time and in the one before (#checkCost).
     this.checkTime = { in: { ms: Infinity, at: now() }, out: { ms: Infinity, at: now() }, cost: { at: now(), cur: 0, prev: 0 } };
     this.considerTimer = null;
-    // The nullifiers the held transactions show, each with the id of the one that shows it.
+    // The nullifiers the held transactions show, each with the ids (a set) of those that show
+    // it. Several payments of one coin may be held, each a stem of its own; nothing here
+    // compares one with another.
     this.stemKeys = new Map();
-    // The mempool's record of copies keeps the count of a send held here (C-934 item 4).
-    if (node.mempool) node.mempool.stemKeys = this.stemKeys;
-    // Stems refused a short while ago: id -> { reason, until, tip }.
+    // Stems refused a short while ago, by the address group that gave them and their id: { reason, until, tip }.
     this.rejects = new Map();
     // Keys that sent false data, key -> until. A clean drop is not entered.
     this.falseUntil = new Map();
@@ -716,23 +917,115 @@ export class QPeers {
     });
   }
 
+  // Would a dial of the address be made now? Not by a closed node, one with no place free,
+  // or to an address that is a peer or is being dialled already. (For the one that keeps
+  // count of dials that failed: a dial that was never made did not fail.) look: for a look
+  // (probe), which takes no place and is made at the address of a peer too (a peer that came
+  // is known, on one machine, by the port it says it listens on, and the look is how the
+  // node sees that it does): not while another look is on its way, wherever to, nor at an
+  // address that is being dialled.
+  mayDial(host, port, look = false) {
+    const key = `${host}:${port}`;
+    // (A look is never a peer and lasts a moment: one at a time is made whatever places are
+    // taken, so that a node with no place free still sees the nodes it is told of.)
+    if (look) return !(this.closed || this.looks > 0 || this.dialling.has(key));
+    return !(this.closed || this.#taken() >= this.limits.maxPeers - this.#keptFree() || this.dialling.has(key) || [...this.peers].some((p) => p.key === key));
+  }
+
+  // The addresses this node dialled and found to be itself since this was last asked
+  // ('host:port', at most 64): each is handed over once.
+  selves() {
+    const found = [...this.own];
+    this.own.clear();
+    return found;
+  }
+
   // Dial a peer. Resolves to its key once hellos are exchanged, or to null.
   // stem: false for a peer that is dialled to be heard and counted only (a pool's seed
   // nodes, Owner GO C-1187): it is never a stem edge, so nothing in its stem phase here,
   // this node's own or passed on, goes to it. What is in the open it is told as any peer.
-  connect(host, port, { stem = true } = {}) {
-    const key = `${host}:${port}`;
-    if (this.closed || this.peers.size >= this.limits.maxPeers - this.#keptFree() || [...this.peers].some((p) => p.key === key)) return Promise.resolve(null);
-    return new Promise((done) => {
-      const peer = this.#attach(net.connect(port, host), true, host, port);
+  // found: true for a peer this node knows only from peer exchange (sentinel/src/discovery.js):
+  // nobody chose it. So is a seed at a node whose operator named a peer: the named ones alone
+  // were chosen there. It is a stem edge for what others gave along the stem, and for this
+  // node's own only where no node was chosen, or none that was came up in time (#ownRule).
+  connect(host, port, { stem = true, found = false, unless = null } = {}) {
+    if (!this.mayDial(host, port)) return Promise.resolve(null);
+    return this.#dial(host, port, (socket, done) => {
+      const peer = this.#attach(socket, true, host, port);
+      peer.found = found === true;
+      // (`unless`: a found peer that is a chosen one where its socket is joined to this
+      // address. A seed dialled by its name is the node the release chose only at the address
+      // the release ships: whatever else the name service names for it is a node that was
+      // found, and no first hop of this node's own payments. Through a proxy, which looks the
+      // name up itself, the address is not known here: found. Known before anything is sent.)
+      if (peer.found && typeof unless === 'string' && this.proxy === null) {
+        const joined = () => {
+          if (typeof socket.remoteAddress === 'string' && plainAddr(socket.remoteAddress) === plainAddr(unless)) peer.found = false;
+        };
+        if (socket.connecting) socket.once('connect', joined);
+        else joined();
+      }
       peer.noStem = stem !== true;
       if (peer.gone) done(null);
       else peer.waiting = done;
+    }, null);
+  }
+
+  // Is a node of this chain at the address? The address is dialled and greeted, and the link
+  // is closed at once: it is never a peer (nothing is asked of it or told to it, and list()
+  // does not name it). Resolves to true when its greeting is of this node's version and
+  // genesis, to false when it is not or nothing answers, and to null when the look was not
+  // made at all (another look on its way, the address being dialled, the node closed). For an
+  // address this node was told of and has not dialled (the book's `heard`).
+  probe(host, port) {
+    if (!this.mayDial(host, port, true)) return Promise.resolve(null);
+    this.looks += 1;
+    const over = (v) => {
+      this.looks -= 1;
+      return v;
+    };
+    return this.#dial(host, port, (socket, done) => {
+      const peer = this.#attach(socket, true, host, port, true);
+      // (Refused a place as it came: the look was not made.)
+      if (peer.gone) done(null);
+      else peer.probe = done;
+    }, false).then(over, (e) => {
+      over();
+      throw e;
+    });
+  }
+
+  // A socket to the address, given to `attach` with the dial's own `done`: at once, or (with a
+  // proxy) when the proxy has joined it to the peer. `none`: what a dial that came to nothing
+  // resolves to.
+  #dial(host, port, attach, none) {
+    return new Promise((done) => {
+      if (this.proxy === null) return attach(net.connect(port, host), done);
+      const key = `${host}:${port}`;
+      this.dialling.add(key);
+      return socksConnect({ proxy: this.proxy, host, port, timeoutMs: this.limits.proxyMs, dials: this.proxyDials }).then((socket) => {
+        this.dialling.delete(key);
+        if (!this.closed) return attach(socket, done);
+        socket.destroy();
+        return done(none);
+      }, () => {
+        this.dialling.delete(key);
+        done(none);
+      });
     });
   }
 
   list() {
     return [...this.peers].filter((p) => p.hello).map((p) => ({ key: p.key, outbound: p.outbound, height: p.tip.height, work: p.tip.work }));
+  }
+
+  // Where the peers are, for the one that chooses whom to dial (the node's own program):
+  // [{ key, outbound, host, listens }]. host: the peer's address. listens: where a peer that
+  // came says it listens, as 'host:port', when it told this node (getAddrs); null otherwise.
+  places() {
+    // (addr: the address the socket of a dialled peer is joined to, when no proxy is between:
+    // for a peer dialled by name, the address the name gave.)
+    return [...this.peers].filter((p) => p.hello).map((p) => ({ key: p.key, outbound: p.outbound, host: plainAddr(p.host), listens: p.listens, addr: p.outbound && this.proxy === null && typeof p.socket.remoteAddress === 'string' ? plainAddr(p.socket.remoteAddress) : null }));
   }
 
   // Whether the connection of this key has made up what it owed from its start
@@ -752,6 +1045,10 @@ export class QPeers {
 
   close() {
     this.closed = true;
+    this.turnsOver();
+    if (this.sync) this.#aheadEnd(this.sync);
+    for (const cut of [...this.proxyDials]) cut();
+    this.hadBy.clear();
     for (const p of [...this.peers]) this.#drop(p, 'closing');
     for (const timer of this.waits) this.timers.clear(timer);
     this.waits.clear();
@@ -759,6 +1056,8 @@ export class QPeers {
     this.stem.clear();
     this.stemKeys.clear();
     this.rejects.clear();
+    this.ahead.clear();
+    this.full.clear();
     this.falseUntil.clear();
     return new Promise((done) => {
       if (!this.server) return done();
@@ -766,7 +1065,7 @@ export class QPeers {
     });
   }
 
-  #attach(socket, outbound, host, port) {
+  #attach(socket, outbound, host, port, look = false) {
     // Where a peer that comes is put: in a place kept for it, among the others, or nowhere.
     const place = this.closed ? { refusal: 'closed', own: false } : outbound ? { refusal: null, own: false } : this.#place(host);
     const owed = place.own ? 0 : this.#checkCost();
@@ -775,12 +1074,13 @@ export class QPeers {
       // A mark for this connection alone, sent in its greeting: by the mark of a dial of its
       // own a node knows a connection to itself. Nothing in a greeting lasts beyond the
       // connection (C-852: a node has no identity).
-      nonce: randomBytes(8),
+      nonce: peerNonce(this.addrs !== null),
+      probe: null, look: look === true, listens: null, addrsAsked: false, addrsGave: null,
       socket, outbound, host, port, key: outbound ? `${host}:${port}` : null, hello: null, tip: { id: null, height: 0, work: 0n },
-      known: new Remembered(this.limits.knownMax), stuck: null, pace: { bytes: 0, ms: 0 }, pingOut: false, cancelled: false, piece: false, controlQueued: 0, headersWait: null, stemsWait: new Set(), serve: this.serveRoom.holder(), part: this.joinRoom.holder(), queue: [], relayQueued: 0, relaying: false, relayMissed: false, join: this.joinRoom.holder(), tokens: { msgs: this.limits.msgBurst, bytes: this.limits.byteBurst, stems: this.limits.stemBurst, at: this.now() }, egress: { bytes: this.limits.serveStartBytes, at: this.now(), timer: null }, checkTime: { ms: -owed, at: this.now(), owes: !place.own }, headTime: { ms: -Math.min(this.limits.headCheckBurstMs, owed), at: this.now() }, later: [], laterBytes: 0, laterTimer: null, asked: null, chunks: null, pending: null, waiting: null, behind: null, heard: this.now(), pinged: null, gone: false,
+      known: new Remembered(this.limits.knownMax), stuck: null, pace: { bytes: 0, ms: 0 }, pingOut: false, cancelled: false, checking: false, piece: false, controlQueued: 0, headersWait: null, stemsWait: new Set(), tells: new Map(), tellsWait: new Set(), serve: this.serveRoom.holder(), part: this.joinRoom.holder(), queue: [], relayQueued: 0, relaying: false, relayMissed: false, join: this.joinRoom.holder(), tokens: { msgs: this.limits.msgBurst, bytes: this.limits.byteBurst, stems: this.limits.stemBurst, opens: this.limits.stemBurst, at: this.now() }, egress: { bytes: this.limits.serveStartBytes, at: this.now(), timer: null, blocks: this.limits.serveStartBlocks, blocksAt: this.now(), blocksTimer: null }, checkTime: { ms: -owed, at: this.now(), owes: !place.own }, headTime: { ms: -Math.min(this.limits.headCheckBurstMs, owed), at: this.now() }, later: [], laterBytes: 0, laterTimer: null, asked: null, chunks: null, pending: null, waiting: null, behind: null, heard: this.now(), pinged: null, gone: false,
     };
     const refusal = place.refusal;
-    if (refusal !== null || this.peers.size >= this.limits.maxPeers - (place.own ? 0 : this.#keptFree())) {
+    if (refusal !== null || (!look && this.#taken() >= this.limits.maxPeers - (place.own ? 0 : this.#keptFree()))) {
       if (refusal !== null && refusal !== 'closed') this.onEvent({ type: 'refused', reason: refusal });
       socket.on('error', () => {});
       socket.destroy();
@@ -799,7 +1099,7 @@ export class QPeers {
       onOpen: () => {
         // The port this node listens on is named only to a peer on this machine, where peers
         // are told apart by it; to any other it would say that, and where, the node listens.
-        this.#send(peer, { t: T.hello, v: this.limits.version, genesis: this.node.genesis.id, tip: this.node.tip.id, height: this.node.height, work: this.node.work, port: loopback(peer.host) ? this.port : 0, nonce: peer.nonce });
+        this.#send(peer, { t: T.hello, v: this.limits.version, genesis: this.node.genesis.id, tip: this.node.tip.id, height: this.node.height, work: this.node.work, port: loopback(peer.host) && !look ? this.port : 0, nonce: peer.nonce });
         this.#expect(peer, 'hello');
       },
       onFrame: (frame) => this.#frame(peer, frame),
@@ -814,7 +1114,7 @@ export class QPeers {
         // peer is the stillest when one must give its place up.)
         const place = this.sync?.asks.get(peer);
         if (place) place.heard = peer.heard;
-        if (peer.hello && peer.asked && !peer.gone) this.#within(peer, this.limits.requestMs);
+        if (peer.hello && peer.asked && !peer.asked.checking && !peer.gone) this.#within(peer, this.limits.requestMs);
       },
       onHeld: (bytes) => this.#partHeld(peer, bytes),
       onAck: () => {
@@ -854,6 +1154,14 @@ export class QPeers {
     let held = 0;
     for (const p of this.peers) if (p.own) held += 1;
     return this.ownPeers.length - held;
+  }
+
+  // The places taken. A look is not a peer and takes none: the pool's kept place is its own
+  // while a look is on its way.
+  #taken() {
+    let n = 0;
+    for (const p of this.peers) if (!p.look) n += 1;
+    return n;
   }
 
   #noPlace(host) {
@@ -957,6 +1265,7 @@ export class QPeers {
       }, 0);
     }
     if (peer.stemsWait.size > 0) this.#later(() => !peer.gone && this.#stemsAgain(peer), 0);
+    if (peer.tellsWait.size > 0) this.#later(() => !peer.gone && this.#tellsAgain(peer), 0);
     if (!peer.relayMissed) return;
     peer.relayMissed = false;
     // (Not from within the link's own handing of bytes to the socket.)
@@ -1005,6 +1314,8 @@ export class QPeers {
     const paid = function* paid() {
       while (egressWait()) yield null;
     };
+    const blocksWait = () => this.#blocksWait(peer);
+    const had = () => this.#blocksHad(peer);
     // One frame. It is held, as it waits in the queue, until the socket has taken it. It is
     // paid from the connection's egress tokens (security audit #4).
     const out = function* out(frame) {
@@ -1035,6 +1346,13 @@ export class QPeers {
         if (typeof make !== 'function') {
           yield* gone();
           return;
+        }
+        // A block is paid in blocks too: until the connection owes none, it waits.
+        if (make.block) {
+          while (blocksWait()) yield null;
+          if (!peer.own) peer.egress.blocks -= 1;
+          // (And it is one block more that its address group has had: blocksTimes.)
+          had();
         }
         // With no room even for a piece of it, it is not made.
         if (!(yield* roomFor(Math.min(make.most(), limits.chunkBytes)))) {
@@ -1116,6 +1434,30 @@ export class QPeers {
         e.timer = null;
         if (!peer.gone) peer.link.resume();
       }, Math.max(1, Math.ceil((-e.bytes * 1000) / rate)));
+    }
+    return true;
+  }
+
+  // The same for the blocks a connection is sent (limits.serveInBlocksPerSec).
+  #blocksWait(peer) {
+    if (peer.own || peer.gone) return false;
+    const e = peer.egress;
+    const { serveInBlocksPerSec, serveOutBlocksPerSec, serveBurstBlocks } = this.limits;
+    let rate = serveOutBlocksPerSec;
+    if (!peer.outbound) {
+      let came = 0;
+      for (const p of this.peers.values()) if (!p.outbound && !p.own && !p.gone) came += 1;
+      rate = serveInBlocksPerSec / Math.max(1, came);
+    }
+    const now = this.now();
+    if (e.blocks < serveBurstBlocks) e.blocks = Math.min(serveBurstBlocks, e.blocks + (Math.max(0, now - e.blocksAt) * rate) / 1000);
+    e.blocksAt = now;
+    if (e.blocks >= 0) return false;
+    if (e.blocksTimer === null) {
+      e.blocksTimer = this.#later(() => {
+        e.blocksTimer = null;
+        if (!peer.gone) peer.link.resume();
+      }, Math.max(1, Math.ceil((-e.blocks * 1000) / rate)));
     }
     return true;
   }
@@ -1238,7 +1580,8 @@ export class QPeers {
   }
 
   // What the sync holds, over all its peers (bound: `syncBufferBytes`): the headers of
-  // every run it has, whoever gave it (128 bytes each), and the blocks that wait, where
+  // every run it has, whoever gave it, from when they come and whether or not their work is
+  // shown yet (128 bytes each), and the blocks that wait, where
   // the chain is taken in place of the node's own.
   get syncHeld() {
     const s = this.sync;
@@ -1270,6 +1613,16 @@ export class QPeers {
 
   #answered(peer) {
     if (peer.asked) this.timers.clear(peer.asked.timer);
+    // (Hashes being made for headers it sent, #headersShow: given up with the ask.)
+    const ahead = peer.asked?.ahead;
+    if (ahead) {
+      peer.asked.ahead = null;
+      ahead.drop();
+      // (What its work took so far is its own, at once: a peer that leaves and comes again
+      // finds it counted.)
+      const ms = peer.asked.spent?.() ?? 0;
+      if (ms > 0) this.#charge(peer, null, ms);
+    }
     peer.asked = null;
     peer.chunks = null;
     this.joinRoom.drop(peer.join);
@@ -1280,6 +1633,11 @@ export class QPeers {
     if (peer.gone) return;
     peer.gone = true;
     this.peers.delete(peer);
+    if (peer.addrsTimer) {
+      this.timers.clear(peer.addrsTimer);
+      this.waits.delete(peer.addrsTimer);
+      peer.addrsTimer = null;
+    }
     // What was being served to it is held no more.
     this.serveRoom.drop(peer.serve);
     this.serveCache.drop(peer);
@@ -1288,6 +1646,7 @@ export class QPeers {
     peer.pending = null;
     peer.later = [];
     peer.laterBytes = 0;
+    this.turnsOver();
     if (this.epoch) this.epoch.routes.delete(peer);
     // The stems it was the edge of have none now. They go to another after a wait, when there
     // is one (#retryHeld): this node's own and those passed on alike.
@@ -1300,6 +1659,8 @@ export class QPeers {
     if (lost && !this.closed) this.#later(() => this.#retryHeld(), this.#wait(this.limits.fluffMeanMs, this.limits.fluffMaxMs));
     if (peer.waiting) peer.waiting(null);
     peer.waiting = null;
+    if (peer.probe) peer.probe(false);
+    peer.probe = null;
     this.onEvent({ type: 'closed', key: peer.key, reason });
     const s = this.sync;
     if (s) {
@@ -1352,6 +1713,7 @@ export class QPeers {
   // ---- frames ------------------------------------------------------------------------------
 
   #frame(peer, frame) {
+    this.#steady();
     if (peer.gone) return undefined;
     this.stats.framesIn += 1;
     this.stats.bytesIn += frame.length;
@@ -1363,6 +1725,7 @@ export class QPeers {
     t.msgs = Math.min(this.limits.msgBurst, t.msgs + dt * this.limits.msgsPerSec) - 1;
     t.bytes = Math.min(this.limits.byteBurst, t.bytes + dt * this.limits.bytesPerSec);
     t.stems = Math.min(this.limits.stemBurst, t.stems + dt * this.limits.stemsPerSec);
+    t.opens = Math.min(this.limits.stemBurst, t.opens + dt * this.limits.stemsPerSec);
     if (t.msgs < 0) return this.#fault(peer, 'rate');
     let msg;
     try {
@@ -1416,6 +1779,8 @@ export class QPeers {
         case T.cancel:
           peer.cancelled = true;
           return undefined;
+        case T.getAddrs: return this.#onGetAddrs(peer, msg);
+        case T.addrs: return this.#onAddrs(peer, msg);
         default: return this.#onGone(peer);
       }
     } catch (e) {
@@ -1491,6 +1856,14 @@ export class QPeers {
     // The mark of a dial this node has open: the dial reached the node itself. Both ends go.
     const own = [...this.peers].find((p) => p !== peer && p.outbound && p.nonce.equals(msg.nonce));
     if (own) {
+      // (Known for its own: the one that picks addresses to dial is told, selves(). Only when
+      // the greeting came in on a link that came: a dial to oneself comes in as well as goes
+      // out, and whoever answers two dials can say the nonce of the first back on the second.)
+      if (!peer.outbound) {
+        this.own.delete(own.key);
+        this.own.add(own.key);
+        if (this.own.size > 64) this.own.delete(this.own.values().next().value);
+      }
       this.#drop(own, 'self');
       return this.#drop(peer, 'self');
     }
@@ -1502,6 +1875,13 @@ export class QPeers {
     // So several nodes behind one address are several peers, and a peer that comes again
     // is not taken for the connection it had before.
     if (peer.key === null) peer.key = msg.port !== 0 && loopback(peer.host) ? `${peer.host}:${msg.port}` : `${peer.host}/${peer.port}`;
+    if (peer.probe) {
+      // A look at an address, and no more (probe): what its greeting says, and the link ends.
+      const { probe } = peer;
+      peer.probe = null;
+      this.#drop(peer, 'probe');
+      return probe(msg.v === this.limits.version && msg.genesis.equals(this.node.genesis.id));
+    }
     if (this.#falseHeld(peer.key)) return this.#drop(peer, 'false_data');
     if (msg.v !== this.limits.version) return this.#drop(peer, 'version');
     if (!msg.genesis.equals(this.node.genesis.id)) return this.#fault(peer, 'genesis');
@@ -1523,7 +1903,64 @@ export class QPeers {
     if (peer.waiting) peer.waiting(peer.key);
     peer.waiting = null;
     if (peer.outbound && this.stem.size > 0) this.#later(() => this.#retryHeld(), this.#wait(this.limits.fluffMeanMs, this.limits.fluffMaxMs));
+    this.#askAddrs(peer);
     return this.#consider();
+  }
+
+  // ---- the addresses of other nodes ----------------------------------------------------
+
+  // A peer this node dialled, whose greeting says it speaks of addresses, is asked for some:
+  // now, and every `addrsAskMs` while the link lasts. Only such a peer: one that came may be
+  // anyone, and what a node learns of the network it learns from where it chose to dial.
+  #askAddrs(peer) {
+    if (this.addrs === null || this.closed || peer.gone || !peer.outbound || !peerSpeaksAddrs(peer.hello.nonce)) return;
+    peer.addrsAsked = true;
+    const port = this.addrs.port();
+    this.#send(peer, { t: T.getAddrs, port: Number.isInteger(port) && port > 0 && port <= 65535 ? port : 0 });
+    peer.addrsTimer = this.#later(() => this.#askAddrs(peer), this.limits.addrsAskMs);
+  }
+
+  // The node's clock, less every step back it was seen to make (looked at with each frame
+  // that comes, so a step is seen within the time between two frames).
+  #steady() {
+    const now = this.now();
+    if (now < this.clockAt) this.clockBack += this.clockAt - now;
+    this.clockAt = now;
+    return now + this.clockBack;
+  }
+
+  // Asked by a peer that dialled this node. A node that does not speak of addresses never
+  // said it does, and a node asks only one that came to it: any other asking is what no
+  // honest node sends, and so is one that comes too soon after the last. The port the asker
+  // names is where it says it listens, at the address it came from: the book hears of it
+  // from the peer itself, and it is passed on to no one until this node has dialled it.
+  #onGetAddrs(peer, msg) {
+    if (this.addrs === null || peer.outbound) return this.#fault(peer, 'unasked_getAddrs');
+    // (By a clock that does not go back: a wall clock that was set back is no fault of the peer's.)
+    const now = this.#steady();
+    if (peer.addrsGave !== null && now - peer.addrsGave < this.limits.addrsEveryMs) return this.#fault(peer, 'addrs_often');
+    peer.addrsGave = now;
+    const host = plainAddr(peer.host);
+    if (msg.port !== 0) {
+      peer.listens = `${host}:${msg.port}`;
+      this.addrs.heard([{ host, port: msg.port }], host);
+    }
+    const most = Math.max(0, Math.min(this.limits.addrsMost, PEER.addrsMost));
+    const out = [];
+    for (const x of this.addrs.give({ host, port: msg.port })) {
+      if (out.length >= most) break;
+      const a = peerAddrBytes(x.host);
+      if (a !== null && Number.isInteger(x.port) && x.port > 0 && x.port <= 65535) out.push({ a, port: x.port });
+    }
+    return void this.#send(peer, { t: T.addrs, addrs: out });
+  }
+
+  // The answer of a peer this node asked. Unasked, it is what no honest node sends.
+  #onAddrs(peer, msg) {
+    if (this.addrs === null || !peer.addrsAsked) return this.#fault(peer, 'unasked_addrs');
+    peer.addrsAsked = false;
+    this.addrs.heard(msg.addrs.map((x) => ({ host: peerAddrText(x.a), port: x.port })), plainAddr(peer.host));
+    return undefined;
   }
 
   // Is this peer still there? A link whose other end is gone with no word (its machine
@@ -1575,6 +2012,7 @@ export class QPeers {
   // has not asked yet, is asked for what it holds in the open: #askHeld.)
   #announce() {
     for (const p of this.peers) if (p.hello) this.#send(p, { t: T.tip, tip: this.node.tip.id, height: this.node.height, work: this.node.work }, true);
+    this.#stemOver();
     for (const p of [...this.peers]) this.#askHeld(p);
   }
 
@@ -1607,6 +2045,9 @@ export class QPeers {
   }
 
   #considerSync() {
+    // (A sync whose blocks wait for work ahead, while the node has moved another way: the work
+    // is given up now, also where no further block of the sync is to come, #take.)
+    if (this.sync && this.sync.phase !== 'headers' && this.#movedOn(this.sync)) return this.#syncEnd();
     if (this.sync) return this.sync.phase === 'headers' ? this.#race() : this.#pump();
     this.sync = {
       phase: 'headers', heads: new Map(), open: true, whole: false,
@@ -1618,6 +2059,10 @@ export class QPeers {
       // they are as they came); `asks`, the stretch each peer is asked for now; `back`, the
       // stretches to ask for again; `top`, the first place never asked for.
       next: 0, front: 0, have: new Map(), bytes: 0, held: 0, asks: new Map(), back: [], top: 0, seq: 0,
+      // Proofs checked ahead of the blocks that wait (#proofsAhead): the check being made
+      // now, or null, and what checks made before still hold for blocks not yet taken.
+      // `resting`: set between two takes of a node that takes a few blocks at a time (#rest).
+      checking: null, aheads: new Set(), resting: null,
       // The peers known to be on this chain, each with the last place it has; the peers
       // not asked again in this sync; and those that have been asked in it.
       on: new Map(), out: new Set(), entered: new Set(),
@@ -1664,13 +2109,14 @@ export class QPeers {
         }
         if (!p.outbound) came += 1;
         const locator = this.#locator();
-        s.heads.set(p, { claimed: p.tip.work, tip: hex(p.tip.id), run: null, fork: null, held: 0, base: 0n, work: 0n, done: false, led: false, locator });
+        s.heads.set(p, { claimed: p.tip.work, tip: hex(p.tip.id), stated: null, run: null, fork: null, held: 0, base: 0n, work: 0n, done: false, led: false, locator });
         s.entered.add(p);
         this.#askHeaders(p, locator);
       }
     }
     if (s.heads.size === 0) {
       this.sync = null;
+      this.#aheadEnd(s);
       // (The one peer asked for a whole chain is gone: look at the others afresh.)
       if (!s.open) return this.#consider();
       this.#lookAgain(wait);
@@ -1765,62 +2211,272 @@ export class QPeers {
   }
 
   #onHeaders(peer, msg) {
-    if (peer.asked?.kind !== 'headers') return this.#fault(peer, 'unasked_headers');
-    this.#answered(peer);
+    // (Headers from a peer whose last are still being checked, #headersShow: not asked for.)
+    if (peer.asked?.kind !== 'headers' || peer.asked.checking) return this.#fault(peer, 'unasked_headers');
     const s = this.sync;
     const head = s?.heads.get(peer);
     // Headers the node waits for no more (the sync they were asked in is over): not read.
+    this.#answered(peer);
     if (!head) return this.#consider();
-    const have = head.run ? head.run.length : 0;
+    return this.#headersRead(peer, msg, s, head);
+  }
+
+  // Is the block these headers go onto this node's no more (it took another chain since)?
+  #headMoved({ base }) {
+    return base.height > this.node.height || !base.id.equals(this.#idAt(base.height));
+  }
+
+  // Ask the peer for its headers from where the node is now: those it gave go onto a block
+  // the node has left. No fault of the peer's.
+  #askAnew(peer, head) {
+    head.stated = null;
+    head.latest = undefined;
+    head.held = 0;
+    head.fork = null;
+    head.locator = this.#locator();
+    return this.#askHeaders(peer, head.locator);
+  }
+
+  // The work of a whole run that states enough (`work`: with this node's chain up to the fork),
+  // looked at a slice at a time, the heaviest headers first (QNode.showWork): the first header
+  // that does not show its work ends it, and none after its slice is hashed. Only when all of
+  // it is shown is there a run the sync can follow (`head.run`, `head.done`).
+  // A node that does its dear work ahead has the hashes of each slice made off its one thread
+  // first (QNode.hashesAhead). What is not made there is made on it, one at a time, and
+  // whatever else waits runs after each HEADERS_TURN_MS of it.
+  // While it goes on the peer counts as asked, with no time limit (its answer is here), so it
+  // is asked nothing else. A sync that ended meanwhile, or let the run go, lets the check go,
+  // and the peer can be asked again. The time it took, hashes and all, is the peer's. Several
+  // peers' answers take their turns at the node's one queue of work ahead (QNode: #turn), and
+  // headers that more than one of them sends are hashed once.
+  #headersShow(peer, s, head, work) {
+    const { stated } = head;
+    const asked = { kind: 'headers', timer: null, checking: true, ahead: null, spent: null };
+    peer.asked = asked;
+    // The time this answer's own work took: from when each slice's hashes were begun (not from
+    // when it came: it waits its turn behind other peers' work, which is not its own) until
+    // they were checked. Charged to the peer, also when it leaves before the end.
+    let worked = 0;
+    let began = null;
+    const spent = () => {
+      const ms = worked + (began === null ? 0 : this.now() - began);
+      worked = 0;
+      began = null;
+      return ms;
+    };
+    asked.spent = spent;
+    // The first slice is one header, each one after it twice the last, up to `headersSlice`:
+    // of headers that show no work the first is hashed and no other.
+    let size = 1;
+    const stale = () => this.closed || peer.gone || peer.asked !== asked || this.sync !== s || s.heads.get(peer) !== head;
+    // The check is over: what it took is charged, and the peer's ask is ended.
+    const end = (hashes = null) => {
+      if (hashes && asked.ahead === hashes) {
+        asked.ahead = null;
+        hashes.drop();
+      }
+      const ms = spent();
+      if (ms > 0) this.#charge(peer, null, ms);
+      if (!this.closed && !peer.gone && peer.asked === asked) this.#answered(peer);
+    };
+    // Should it go on? If not it is ended here, with no fault. Let go: a peer that is still here
+    // can be asked anew. Or the node took another chain, and what the headers go onto is its
+    // block no more: the peer is asked again, from where the node is now (as #headersRead does
+    // for an answer that comes after such a move). Or the node has come to as much work another
+    // way: the run is of no use to it.
+    const ended = (hashes) => {
+      if (stale()) {
+        const here = !this.closed && !peer.gone && peer.asked === asked;
+        end(hashes);
+        if (here) this.#consider();
+        return true;
+      }
+      // A run with a header dated ahead of this node's clock ends with no verdict when all of
+      // its work is shown (QNode.showWork). So once its first header has shown its work (one
+      // that shows none is its peer's fault, whatever time it names) the run is followed no
+      // further, and none of the rest is hashed for nothing.
+      if (stated.shown > 0 && head.latest !== undefined && head.latest > this.node.now() + HEADER_AHEAD_MS) {
+        end(hashes);
+        this.#headersRefused(peer, 'block_time_ahead');
+        return true;
+      }
+      const moved = this.#headMoved(stated);
+      if (!moved && work > this.node.work) return false;
+      end(hashes);
+      if (moved) this.#askAnew(peer, head);
+      else this.#raceOut(peer);
+      return true;
+    };
+    const shown = (checked) => {
+      // (The next slice after whatever else waits on the node's thread has run.)
+      if (checked.ok && checked.run === null) return setImmediate(() => this.#own(peer, step));
+      end();
+      if (!checked.ok) return this.#headersRefused(peer, checked.reason);
+      Object.assign(head, { stated: null, run: checked.run, work, done: true });
+      return s.phase === 'blocks' ? this.#heavier(peer, head) : this.#choose();
+    };
+    // Look at the work of the next `count` headers, a turn of the thread at a time.
+    const look = (count, hashes) => {
+      if (began === null) began = this.now();
+      const from = this.now();
+      const had = stated.shown;
+      const checked = this.node.showWork(stated, count, () => this.now() - from >= HEADERS_TURN_MS);
+      worked += this.now() - began;
+      began = null;
+      const left = count - (stated.shown - had);
+      if (checked.ok && checked.run === null && left > 0) {
+        return setImmediate(() => this.#own(peer, () => (ended(hashes) ? undefined : look(left, hashes))));
+      }
+      if (hashes) {
+        // (What no check asked for, the headers after one that did not hold, is kept no longer.)
+        asked.ahead = null;
+        hashes.drop();
+      }
+      return shown(checked);
+    };
+    const step = () => {
+      if (ended(null)) return undefined;
+      // (The first look is of one header, as the first slice is below.)
+      if (!this.node.checksAhead) return look(stated.shown === 0 ? 1 : stated.length - stated.shown, null);
+      const next = this.#timed(peer, null, () => this.node.unshown(stated, size));
+      const hashes = this.node.hashesAhead(next, stated, () => {
+        began = this.now();
+      });
+      asked.ahead = hashes;
+      hashes.ready.then(() => this.#own(peer, () => {
+        // (Let go meanwhile: a peer that went has had its hashes given up already, #closed.)
+        if (ended(hashes)) return undefined;
+        const count = size;
+        size = Math.min(size * 2, this.limits.headersSlice);
+        return look(count, hashes);
+      }));
+      return undefined;
+    };
+    return step();
+  }
+
+  // How high a chain that ends with this header may be by the time it names; null where it cannot be
+  // read, or is none (#headersRead refuses it for that).
+  #headersMost(header) {
+    let timeMs;
+    try {
+      ({ timeMs } = decodeHeader(header));
+    } catch {
+      return null;
+    }
+    const since = timeMs - this.node.genesis.timeMs;
+    return 2 * Number((since > 0n ? since : 0n) / BLOCK_INTERVAL_MS) + this.limits.headerSlack;
+  }
+
+  // An answer of headers, read. What a header shows without a hash is judged as it comes: it
+  // joins the one before (the first, this node's block at the fork), has the difficulty the
+  // rule gives, and leaves no pinned block. (Its time by this node's clock comes with its work.) The work its bits state is summed
+  // (QNode.stateHeaders), and no hash of it is made before the run is whole and states as much
+  // as its peer named, and more than this node has (#headersShow).
+  #headersRead(peer, msg, s, head) {
+    if (head.stated !== null && this.#headMoved(head.stated)) return this.#askAnew(peer, head);
+    const have = head.stated === null ? 0 : head.stated.length;
     if (head.fork === null) {
       // The peer answered for the chain the node named when it asked. Where the node has
       // moved from the place the answer builds on since (it took another chain meanwhile),
       // the answer is of no use and no fault: the peer is asked again, from where the node
       // is now.
       const named = head.locator.find((at) => at.height === msg.from - 1);
-      if (named && (named.height > this.node.height || !named.id.equals(this.#idAt(named.height)))) {
-        head.locator = this.#locator();
-        return this.#askHeaders(peer, head.locator);
-      }
+      if (named && this.#headMoved({ base: named })) return this.#askAnew(peer, head);
       if (msg.from < 1 || msg.from > this.node.height + 1) return this.#raceOut(peer, 'headers_from');
       head.fork = msg.from - 1;
       head.base = head.fork === 0 ? 0n : this.node.store.head(head.fork).work;
     } else if (msg.from !== head.fork + have + 1) return this.#raceOut(peer, 'headers_from');
-    // No more headers than the height the peer named, nor than the clock allows a chain.
+    // No more headers than the height the peer named, nor than their own times allow a chain: two
+    // for each interval from the genesis to the last of them, and some to spare.
     const top = head.fork + have + msg.headers.length;
-    const since = this.node.now() - this.node.genesis.timeMs;
-    const ceiling = 2 * Number((since > 0n ? since : 0n) / BLOCK_INTERVAL_MS) + this.limits.headerSlack;
-    if (top > peer.tip.height || top > ceiling) return this.#raceOut(peer, 'headers_too_many');
-    // Each header is judged as it comes: it joins the one before (the first, this node's block
-    // at the fork), has the difficulty the rule gives, and shows its work. None is held
-    // without that, so what a peer makes this node hold costs it a block's work a header.
-    // (The node hashes a header once, whoever sends it: QNode's memory of the work it saw.)
-    const checked = this.#timed(peer, null, () => this.node.checkHeaders(msg.headers, head.run ?? head.fork));
-    if (!checked.ok) {
-      if (!noVerdict(checked.reason)) return this.#raceOut(peer, checked.reason);
-      // Headers this node cannot judge yet (its clock, its hash): no fault of the peer's.
-      this.onEvent({ type: 'sync', key: peer.key, ok: false, reason: checked.reason, mode: null, height: this.node.height });
-      return this.#raceOut(peer);
+    const ceiling = this.#headersMost(msg.headers.at(-1));
+    if (top > peer.tip.height || (ceiling !== null && top > ceiling)) return this.#raceOut(peer, 'headers_too_many');
+    // Nor more than so many from a peer that came: what they name costs it nothing. That is no
+    // fault of the peer's (an honest one answers a node that far behind with as many): its run is
+    // followed no further, and it is left alone until its tip moves.
+    if (!peer.outbound && have + msg.headers.length > this.limits.headersCame) return this.#raceOut(peer);
+    // A run begins where it leaves this node's chain: the node's own blocks at its start, up to
+    // the tip the node named when it asked, are no part of it. (Nor, while blocks are taken, any
+    // above the place that run began: the runs of one chain begin at one place, #heavier.)
+    const upTo = s.phase === 'blocks' ? Math.min(head.locator[0].height, s.fork) : head.locator[0].height;
+    let { headers } = msg;
+    const read = this.#timed(peer, null, () => {
+      const own = have === 0 ? Math.min(this.node.ownFirst(headers, msg.from), upTo - head.fork) : 0;
+      if (own > 0) {
+        headers = headers.slice(own);
+        head.stated = null;
+        head.fork += own;
+        head.base = this.node.store.head(head.fork).work;
+      }
+      return this.node.stateHeaders(headers, head.stated ?? head.fork);
+    });
+    if (!read.ok) return this.#headersRefused(peer, read.reason);
+    head.stated = read.run;
+    // (The latest time any of them names: #headersShow.)
+    for (const h of headers) {
+      const timeMs = h.readBigUInt64LE(100);
+      if (head.latest === undefined || timeMs > head.latest) head.latest = timeMs;
     }
-    head.run = checked.run;
     // What the sync holds is one total, over all its peers (C-867 item 5: each peer's run
-    // was counted alone, so the node held as many times the bound as it had peers). The
-    // run that would take it past the bound is let go; no fault of its peer.
-    head.held += msg.headers.length * 128;
-    if (this.syncHeld > this.limits.syncBufferBytes) {
-      this.onEvent({ type: 'sync', key: peer.key, ok: false, reason: 'sync_too_large', mode: s.mode, height: this.node.height });
-      return this.#raceOut(peer);
-    }
-    if (msg.headers.length === this.limits.maxHeaders) return this.#askHeaders(peer, [{ height: head.run.tip.height, id: head.run.tip.id }]);
+    // was counted alone, so the node held as many times the bound as it had peers).
+    head.held += headers.length * 128;
+    this.#heldWithin(s);
+    if (s.heads.get(peer) !== head) return this.#consider();
+    if (msg.headers.length === this.limits.maxHeaders) return this.#askMore(peer, s, head);
     // A peer that named more work than this node has, and has no header to show for it.
     // (Unless the node came to that work another way while it asked.)
-    if (head.run.length === 0) return this.#raceOut(peer, this.node.work >= head.claimed ? null : 'work_not_delivered');
+    if (head.stated.length === 0) return this.#raceOut(peer, this.node.work >= head.claimed ? null : 'work_not_delivered');
     // The run is whole. With less work than the peer named it is no honest answer (a chain
     // only gains work): the peer is hung up on, and no block of the run is asked for.
-    head.work = head.base + head.run.work;
-    if (head.work < head.claimed) return this.#raceOut(peer, this.node.work >= head.claimed ? null : 'work_not_delivered');
-    head.done = true;
-    return s.phase === 'blocks' ? this.#heavier(peer, head) : this.#choose();
+    const work = head.base + head.stated.work;
+    if (work < head.claimed) return this.#raceOut(peer, this.node.work >= head.claimed ? null : 'work_not_delivered');
+    return this.#headersShow(peer, s, head, work);
+  }
+
+  // Ask a peer for the headers after those it gave. A peer that came is asked when it has time
+  // for checks again (#checkTimeLeft), as for its first (#race); until then it counts as asked.
+  #askMore(peer, s, head) {
+    if (peer.outbound || this.#checkTimeLeft(peer) !== null) {
+      const { height, id } = head.stated.tip;
+      return this.#askHeaders(peer, [{ height, id }]);
+    }
+    const asked = { kind: 'headers', timer: null, checking: true, ahead: null, spent: null };
+    peer.asked = asked;
+    asked.timer = this.timers.set(() => {
+      if (this.closed || peer.gone || peer.asked !== asked) return undefined;
+      this.#answered(peer);
+      return this.sync === s && s.heads.get(peer) === head ? this.#askMore(peer, s, head) : this.#consider();
+    }, Math.min(1000, Math.max(20, Math.ceil(this.#checkWait(peer)))));
+    return undefined;
+  }
+
+  // Headers that do not hold: their peer is at fault, unless it is this node that cannot judge
+  // them yet (its clock, its hash).
+  #headersRefused(peer, reason) {
+    if (!noVerdict(reason)) return this.#raceOut(peer, reason);
+    this.onEvent({ type: 'sync', key: peer.key, ok: false, reason, mode: null, height: this.node.height });
+    return this.#raceOut(peer);
+  }
+
+  // Is what the sync holds within its bound? Where it is not, runs whose work is not shown are
+  // let go until it is, and none that has shown its work: first the runs of peers that connected
+  // to this node, then those of peers it dialled; of each, the longest first (of two as long,
+  // the one of the peer asked last). No fault of the peer's: it is left alone until its tip
+  // moves.
+  #heldWithin(s) {
+    while (this.syncHeld > this.limits.syncBufferBytes) {
+      let out = null;
+      for (const [peer, head] of s.heads) {
+        if (head.done || head.held === 0) continue;
+        if (out === null || (peer.outbound === out.peer.outbound ? head.held >= out.head.held : out.peer.outbound)) out = { peer, head };
+      }
+      if (out === null) return false;
+      s.heads.delete(out.peer);
+      if (this.node.work < out.head.claimed) out.peer.stuck = out.head.tip;
+      this.onEvent({ type: 'sync', key: out.peer.key, ok: false, reason: 'sync_too_large', mode: s.mode, height: this.node.height });
+    }
+    return true;
   }
 
   // A whole run came while the blocks of another are being taken. With more work, it is
@@ -1848,7 +2504,10 @@ export class QPeers {
       if (!head.done || head.led || peer.gone || head.work <= this.node.work) continue;
       if (best === null || head.work > best.head.work || (head.work === best.head.work && peer.outbound && !best.peer.outbound)) best = { peer, head };
     }
-    return best === null || s.whole ? this.#syncEnd() : this.#lead(best.peer, best.head);
+    if (best === null || s.whole) return this.#syncEnd();
+    // (It is asked for the blocks of its own run, whatever it was asked for before.)
+    s.out.delete(best.peer);
+    return this.#lead(best.peer, best.head);
   }
 
   // The sync follows this run of headers: its chain is the one whose blocks are asked for.
@@ -1858,13 +2517,22 @@ export class QPeers {
     // (The node moved under the run since its first header was checked: begin afresh.)
     if (head.fork > this.node.height || !head.run.base.id.equals(this.#idAt(head.fork))) return this.#syncEnd();
     head.led = true;
+    // (The hashes made ahead for the run given up are kept: its blocks may be given again,
+    // and are then not hashed again.)
+    this.#aheadEnd(s, true);
     Object.assign(s, { phase: 'blocks', lead: peer, leadKey: peer.key, claimed: head.claimed, tip: head.tip, run: head.run, fork: head.fork, work: head.work });
     Object.assign(s, { held: 0, next: 0, front: 0, have: new Map(), bytes: 0, asks: new Map(), back: [], top: 0, on: new Map() });
+    // The blocks of the run the node has by now are not asked for (all of a chain that is taken
+    // whole are).
+    const own = s.whole ? 0 : this.node.ownFirst(head.run.headers, s.fork + 1);
+    if (own === head.run.length) return this.#syncEnd();
     // How the chain is taken: on from the tip, as a branch the node may go over to, or (a
     // fork below what the node can go back to) whole, in place of its own.
-    const depth = this.node.height - s.fork;
-    s.mode = depth === 0 ? 'extend' : !s.whole && this.node.index.has(hex(this.#idAt(s.fork))) && depth <= REORG_MAX_DEPTH ? 'branch' : 'replace';
+    const at = s.fork + own;
+    const depth = this.node.height - at;
+    s.mode = depth === 0 ? 'extend' : !s.whole && this.node.index.has(hex(this.#idAt(at))) && depth <= REORG_MAX_DEPTH ? 'branch' : 'replace';
     if (s.mode === 'replace' && s.fork !== 0) return this.#whole();
+    if (s.mode !== 'replace') Object.assign(s, { next: own, front: own, top: own });
     return this.#pump();
   }
 
@@ -1875,11 +2543,12 @@ export class QPeers {
     const s = this.sync;
     const peer = s.lead;
     if (!peer || peer.gone || peer.asked) return this.#syncEnd();
+    this.#aheadEnd(s);
     Object.assign(s, { phase: 'headers', open: false, whole: true, mode: 'replace', lead: null, asks: new Map(), have: new Map(), held: 0, back: [] });
     // (The other runs are of no use to a chain taken whole from one peer.)
     s.heads.clear();
     const locator = [{ height: 0, id: this.node.genesis.id }];
-    s.heads.set(peer, { claimed: s.claimed, tip: s.tip, run: null, fork: null, held: 0, base: 0n, work: 0n, done: false, led: false, locator });
+    s.heads.set(peer, { claimed: s.claimed, tip: s.tip, stated: null, run: null, fork: null, held: 0, base: 0n, work: 0n, done: false, led: false, locator });
     return this.#askHeaders(peer, locator);
   }
 
@@ -1889,6 +2558,7 @@ export class QPeers {
   #syncEnd(fault = null) {
     const s = this.sync;
     this.sync = null;
+    this.#aheadEnd(s);
     if (this.node.work < s.claimed) {
       if (s.lead && !fault) s.lead.stuck = s.tip;
       for (const p of s.out) if (!p.gone) p.stuck = hex(p.tip.id);
@@ -1958,7 +2628,9 @@ export class QPeers {
       }
       // What was never asked: the next stretch, while no more waits its turn than may. (The
       // stretch the node needs next is always asked for.)
-      if (range === null && s.top < total && s.top <= last && (s.top === s.front || s.bytes + s.asks.size * askBytes <= syncAheadBytes)) {
+      // (While blocks that came wait to be taken, #proofsAhead and #rest, the node needs none
+      // next: what waits is bounded then too.)
+      if (range === null && s.top < total && s.top <= last && ((s.top === s.front && !s.checking && !s.resting) || s.bytes + s.asks.size * askBytes <= syncAheadBytes)) {
         range = [s.top, Math.min(s.top + maxBlocksAsk - 1, total - 1, last)];
         s.top = range[1] + 1;
       }
@@ -2020,15 +2692,60 @@ export class QPeers {
       this.#expect(p, 'block', { from, left: hi - lo + 1, bytes: askBytes });
     }
     // No peer is asked, and none that could be is there: the sync goes on with another run
-    // it has, or ends where it is.
-    if (s.asks.size === 0 && (can.length === 0 || (free.length > 0 && wait === null))) return this.#fallBack();
+    // it has, or ends where it is. (Not while blocks that came are still to be taken:
+    // #proofsAhead, #rest.)
+    if (!s.checking && !s.resting && s.asks.size === 0 && (can.length === 0 || (free.length > 0 && wait === null))) return this.#fallBack();
     this.#lookAgain(wait);
     return undefined;
   }
 
   #onGetBlocks(peer, msg) {
     if (msg.count < 1) return this.#fault(peer, 'shape');
+    // It has had more blocks than one connection is served in the time (limits.blocksTimes).
+    // A peer of this machine is counted by itself, and is at fault. A peer from afar is
+    // counted with its address group: the one that asks need not be the one that had them
+    // (another node of a hosting range or behind one address, that is behind), so it is told
+    // that there are none for it now, `gone`, as when a chain has moved, and no fault is laid.
+    if (this.#blocksLeft(peer) < 0) return loopback(peer.host) ? this.#fault(peer, 'blocks_much') : this.#serve(peer, [null].values(), T.getBlocks);
     return this.#serve(peer, this.#blocksFor(msg), T.getBlocks);
+  }
+
+  // How many more blocks this peer may be sent before it has had too many: the most
+  // (blocksTimes the chain as it is now, and blocksSpare) less what it was sent, which is
+  // forgotten at the rate of the whole of it in blocksWindowMs. Below nothing: it has had
+  // more. What was sent is counted for the peer's address group (an IPv4 /24, an IPv6 /48),
+  // in memory: a peer from afar is known by the port its link came from, which is new each
+  // time, so a count kept for the link alone would begin again with every new link. A peer
+  // of this machine is counted by itself (peerBlocksGroup). It is a count of blocks sent and
+  // nothing else: no peer is refused for it, and with time it is nothing. An own peer (the
+  // pool on this machine) is not counted.
+  #blocksLeft(peer) {
+    if (peer.own) return Infinity;
+    const most = this.limits.blocksTimes * this.node.height + this.limits.blocksSpare;
+    return most - this.#hadOf(peer, most).used;
+  }
+
+  #hadOf(peer, most) {
+    const group = peerBlocksGroup(peer.host, peer.hello ? peer.hello.port : 0, peer.key);
+    const now = this.now();
+    let h = this.hadBy.get(group);
+    if (h === undefined) {
+      // (Bounded: counts that time has brought to nothing go first, then the oldest.)
+      if (this.hadBy.size >= this.limits.blocksGroups) {
+        for (const [g, x] of this.hadBy) if (x.used - (Math.max(0, now - x.at) * most) / this.limits.blocksWindowMs <= 0) this.hadBy.delete(g);
+        if (this.hadBy.size >= this.limits.blocksGroups) this.hadBy.delete(this.hadBy.keys().next().value);
+      }
+      h = { used: 0, at: now };
+      this.hadBy.set(group, h);
+    }
+    h.used = Math.max(0, h.used - (Math.max(0, now - h.at) * most) / this.limits.blocksWindowMs);
+    h.at = now;
+    return h;
+  }
+
+  #blocksHad(peer) {
+    if (peer.own) return;
+    this.#hadOf(peer, this.limits.blocksTimes * this.node.height + this.limits.blocksSpare).used += 1;
   }
 
   // The blocks a peer asked for, each read from the store only when it is its turn to be
@@ -2053,7 +2770,7 @@ export class QPeers {
         const { shares, txs, bytes, next, seats } = this.node.sizes(h);
         return peerBlockMost(shares, txs, bytes, next, seats);
       };
-      sent += yield Object.assign(make, { most, key: `block:${h}:${hex(id)}` });
+      sent += yield Object.assign(make, { most, key: `block:${h}:${hex(id)}`, block: true });
       if (sent >= budget) return;
     }
   }
@@ -2185,8 +2902,8 @@ export class QPeers {
       if (s.mode === 'replace') {
         s.held += size;
         // (A chain taken in place of the node's own is taken from the one peer whose run
-        // it is: the sync holds no other run then.)
-        if (this.syncHeld > this.limits.syncBufferBytes) {
+        // it is. Runs of others that only state their work make room for it.)
+        if (!this.#heldWithin(s)) {
           // More than this node will hold for one sync: it ends, and no peer is at fault.
           this.onEvent({ type: 'sync', key: s.leadKey, ok: false, reason: 'sync_too_large', mode: s.mode, height: this.node.height });
           return this.#syncEnd();
@@ -2213,10 +2930,98 @@ export class QPeers {
     }
   }
 
+  // The blocks of a sync that wait are held no more, or the sync is over: no check of their
+  // proofs made ahead is waited for (it is given up, and its verifier process ended), what the
+  // checks before it gave is let go of, and no take waits its turn.
+  #aheadEnd(s, keep = false) {
+    s.checking = null;
+    s.resting = null;
+    for (const handle of s.aheads) handle.drop(keep);
+    s.aheads.clear();
+  }
+
+  // The proofs of blocks that wait their turn, checked ahead of the sync that takes them
+  // (QNode.proofsAhead): off the node's one thread and many at a time, so that the node goes on
+  // reading its peers, serving wallets and asking for the blocks after these while proofs are
+  // checked, and takes the blocks without running the verifier for each proof in turn. One
+  // check at a time, of one stretch at most. The blocks are taken when it ends (#take).
+  #proofsAhead(s, unit, at) {
+    // (Its time is counted from when the work begins: it waits its turn behind other work
+    // ahead, a peer's headers being hashed, which is not this stretch's.)
+    let from = null;
+    let worked = 0;
+    const token = {};
+    s.checking = token;
+    // (The reading of the blocks before any work begins is this stretch's too: of a block
+    // the node remembers it refused, it is all the block costs.)
+    const began = this.now();
+    const handle = this.node.workAhead(s.run, at, unit.map((u) => u.served), () => {
+      from = this.now();
+    }, () => {
+      if (from !== null) worked += this.now() - from;
+      from = null;
+    });
+    // (Up to where its work began, if it began at once: from there it is counted above.)
+    worked += (from ?? this.now()) - began;
+    s.aheads.add(handle);
+    handle.ready.then(() => this.#own(null, () => {
+      // (The sync ended meanwhile, or holds these blocks no more: nothing waits.)
+      if (this.sync !== s || s.checking !== token || this.closed) return handle.drop();
+      s.checking = null;
+      // (The time the check took: charged with the sync's own to a peer whose blocks do not
+      // hold. `left`: how many of the blocks are still to be taken.)
+      const ahead = { handle, ms: worked + (from === null ? 0 : this.now() - from), left: unit.length };
+      for (const u of unit) u.ahead = ahead;
+      return this.#take();
+    }));
+    // The blocks after these are asked for meanwhile.
+    return this.#pump();
+  }
+
+  // More blocks wait in order, and the node has just taken some: the next are taken after
+  // whatever else waits on the node's one thread has run (a wallet's question, a peer's).
+  #rest(s) {
+    const token = {};
+    s.resting = token;
+    setImmediate(() => this.#own(null, () => {
+      if (this.sync !== s || s.resting !== token || this.closed) return;
+      s.resting = null;
+      this.#take();
+    }));
+    return this.#pump();
+  }
+
+  // A step of this node's own that runs later, outside the handling of a message (when work
+  // done ahead has ended, between two takes): a fault of the node in it is an `error` event,
+  // as in #handle, and the peer it was for, if any, is let go. It is never thrown where
+  // nothing catches it.
+  #own(peer, step) {
+    try {
+      return step();
+    } catch (e) {
+      this.onEvent({ type: 'error', key: peer?.key ?? null, reason: String(e?.message ?? e) });
+      if (peer && !peer.gone) this.#drop(peer, 'error');
+      return undefined;
+    }
+  }
+
+  // The blocks of a sync that extends the node's chain wait (for work ahead, or between two
+  // takes) and the node is no longer where the next of them goes: a block came another way.
+  #movedOn(s) {
+    return Boolean(s.checking || s.resting) && s.mode === 'extend' && this.node.height !== s.fork + s.next;
+  }
+
   // Take the blocks that have come, in their order.
   #take() {
     const s = this.sync;
+    // (A node that is closing takes nothing more and starts no check.)
+    if (this.closed) return undefined;
     const total = s.run.length;
+    // (The proofs of the blocks next in order are being checked ahead, or the node has just
+    // taken some: they are taken when that ends, #proofsAhead, #rest.)
+    // (Unless the node moved meanwhile, a block came another way: the work is given up now.)
+    if (this.#movedOn(s)) return this.#syncEnd();
+    if (s.checking || s.resting) return this.#pump();
     if (s.mode === 'replace') {
       while (s.have.has(s.front)) s.front += 1;
       if (s.front < total) return this.#pump();
@@ -2238,22 +3043,69 @@ export class QPeers {
       // The blocks next in order that one peer gave are taken together, all or none: what
       // does not hold is that peer's, and what another gave is not checked twice for it.
       const unit = [];
-      for (let j = s.next; s.have.get(j)?.peer === first.peer && (s.mode === 'extend' || unit.length === 0); j++) unit.push(s.have.get(j));
-      const from = this.now();
+      // (And of those only the ones whose proofs were checked ahead together, or not yet.)
+      // A node that checks proofs ahead: of those, one stretch at most, checked ahead together
+      // or not yet.
+      const ahead = s.mode === 'extend' && this.node.checksAhead;
+      for (let j = s.next; s.have.get(j)?.peer === first.peer && (s.mode === 'extend' || unit.length === 0) && (!ahead || (s.have.get(j).ahead === first.ahead && unit.length < this.limits.maxBlocksAsk)); j++) unit.push(s.have.get(j));
+      // (How many places of the run this take answers for: the unit's, or all of a checked
+      // stretch when it does not hold.)
+      let gone = unit.length;
+      let from = this.now();
       let r = { ok: true };
       if (s.mode === 'extend') {
         // The node moved while it was asking (a block came another way): start again.
         if (this.node.height !== s.fork + s.next) return this.#syncEnd();
+        if (ahead) {
+          // Their proofs are checked and the hashes of their seats made ahead first
+          // (#proofsAhead), once.
+          if (first.ahead === undefined) {
+            // (No more blocks to a stretch than seat SEATS_AHEAD_MOST shares among them, one
+            // block at least, whose seats are all made ahead: the hash of every seat is then
+            // made ahead (where the node can make hashes ahead at all), and blocks whose seats show no work are refused before the seats of
+            // the next stretch are hashed.)
+            let seats = 0;
+            let n = 0;
+            for (; n < unit.length; n++) {
+              const here = unit[n].served?.seats;
+              seats += Array.isArray(here) ? here.length : 0;
+              if (n > 0 && seats > SEATS_AHEAD_MOST) break;
+            }
+            unit.length = n;
+            return this.#proofsAhead(s, unit, s.next);
+          }
+          // A few blocks at a time (#rest).
+          unit.length = Math.min(unit.length, this.limits.takeBlocks);
+          gone = unit.length;
+        }
         const start = this.node.height;
         r = this.node.syncChain(s.run, (height) => unit[height - start - 1].served, { take: unit.length, skip: s.next });
+        if (first.ahead) {
+          first.ahead.left -= unit.length;
+          if (!r.ok) {
+            // The blocks checked with these are their giver's too, and are not taken.
+            while (s.have.get(s.next + gone)?.ahead === first.ahead) gone += 1;
+            // (The time their check took is the giver's.)
+            from -= first.ahead.ms;
+          }
+          if (!r.ok || first.ahead.left <= 0) {
+            // What no check of these blocks asked for is kept no longer, held or refused.
+            first.ahead.handle.drop();
+            s.aheads.delete(first.ahead.handle);
+          }
+        }
       } else {
-        // A branch: each block whole, to the node's own fork choice. A peer that keeps
-        // these blocks without their proofs: they cannot be held as a branch, only taken
-        // with the whole chain, in place of the node's own.
+        // A branch: each block whole, to the node's own fork choice. A block so far below the
+        // top of the run that its proofs may be gone cannot be held as a branch where they
+        // are, only taken with the whole chain, in place of the node's own: from the peer whose
+        // headers these are. Any other block without its proofs is refused as in a chain that
+        // extends the node's (proofs_pruned_early, #failed).
         const { served } = first;
-        if (served.body.proofRoot !== undefined) return this.#whole();
+        const bare = served.body.proofRoot !== undefined;
+        if (bare && first.peer === s.lead && proofsPrunable(s.fork + s.next + 1, s.fork + total)) return this.#whole();
         let block = null;
-        try {
+        if (bare) r = { ok: false, reason: 'proofs_pruned_early' };
+        else try {
           block = { header: s.run.headers[s.next], coinbase: served.coinbase, template: served.template, shares: served.shares, seats: served.seats, txs: blockTxs(served.body, this.node.proofFromWire), next: served.next };
         } catch (e) {
           r = { ok: false, reason: `malformed:${e.message}` };
@@ -2263,15 +3115,17 @@ export class QPeers {
           if (!taken.ok && taken.reason !== 'block_known') r = taken;
         }
       }
-      for (let j = s.next; j < s.next + unit.length; j++) {
+      for (let j = s.next; j < s.next + gone; j++) {
         s.bytes -= s.have.get(j).size;
         s.have.delete(j);
       }
-      if (!r.ok) return this.#failed(r, first.peer, this.now() - from, [s.next, s.next + unit.length - 1]);
+      if (!r.ok) return this.#failed(r, first.peer, this.now() - from, [s.next, s.next + gone - 1]);
       this.#syncPaced(unit);
+      this.#stemOver();
       s.next += unit.length;
       const end = s.next - 1;
       last = { peer: first.peer, block: { header: s.run.headers[end], next: unit.at(-1).served.next } };
+      if (ahead && s.next < total && s.have.has(s.next)) return this.#rest(s);
     }
     if (s.next === total) {
       // The run's last block, from the peer that gave it (taken whole into a branch, or with
@@ -2299,6 +3153,9 @@ export class QPeers {
       // again at once when it has already moved on; any other, from the tip it names now. A
       // peer that sends this with its tip where it was is so left alone, and cannot hold a
       // sync up by sending it again and again.
+      // (So is the time of a block the clock refused, a share or a seat of it dated ahead:
+      // no fault of the peer's is found, and the hashes it cost are its giver's to make up.)
+      if (lateWork(r.reason)) this.#charge(giver, null, took);
       if (r.reason === 'proofs_pruned_early') {
         this.#charge(giver, null, took);
         // From a peer whose headers these are not, the sync does not end: the peer whose
@@ -2306,6 +3163,15 @@ export class QPeers {
         // another, and this peer of no more in this sync (as if it had said `gone`).
         if (giver !== s.lead) {
           s.back.push(range);
+          // (Nor are the other blocks of a branch it gave waited for.)
+          if (s.mode === 'branch') {
+            for (const [j, { peer, size }] of s.have) {
+              if (peer !== giver) continue;
+              s.have.delete(j);
+              s.bytes -= size;
+              s.back.push([j, j]);
+            }
+          }
           s.out.add(giver);
           this.#unask(giver);
           return this.#pump();
@@ -2382,6 +3248,7 @@ export class QPeers {
       p.known.add(id);
       this.#send(p, msg, true);
     }
+    this.#stemOver();
     return undefined;
   }
 
@@ -2466,12 +3333,24 @@ export class QPeers {
     }
     peer.pending = null;
     const block = { header: p.msg.header, coinbase: p.msg.coinbase, template: p.msg.template, shares: p.shares, seats: p.seats, txs: p.txs, next: p.msg.next };
+    const from = this.now();
+    // (Only a block on the node's tip: one on a branch may bring a whole branch to be
+    // judged, most of it other peers' blocks.)
+    const onTip = Buffer.isBuffer(block.header) && block.header.length >= 52 && block.header.subarray(4, 52).equals(this.node.tip.id);
     const r = this.node.acceptBlock(block);
     this.onEvent({ type: 'block', key: peer.key, ok: r.ok, reason: r.reason, asked: p.asked });
     if (r.ok) {
       this.#tell(block, peer, r);
       this.#askNamed(peer, block);
-    } else if (blockFault(r.reason)) return this.#fault(peer, `block:${r.reason}`);
+    } else {
+      // The time a block that did not hold took is charged to its giver's connection, as a
+      // sync's is (#failed), so that the next connection from there begins with that much
+      // to make up (#checkCost): a block the clock refused too.
+      // (Not a branch that was tried for this block and not taken: a branch may be most of
+      // it other peers' blocks, owner ruling.)
+      if (onTip && (blockFault(r.reason) || lateWork(r.reason))) this.#charge(peer, null, this.now() - from);
+      if (blockFault(r.reason)) return this.#fault(peer, `block:${r.reason}`);
+    }
     return this.#consider();
   }
 
@@ -2548,13 +3427,15 @@ export class QPeers {
   // A transaction this node holds only on its stem counts as not held: it is asked for all
   // the same, as by a node that never saw it, so what this node asks shows nothing of what it
   // holds there (and the stem keeps no digests). The other side alike: a node answers only
-  // from its mempool, never from its stem (#namedOf).
+  // from its mempool, never from its stem (#namedOf). And both sides keep to the asker's wait
+  // (#seesOf): a transaction this node would not show the peer yet is asked for as one it does
+  // not hold, and is left out of an answer; its telling comes to the peer in its own time.
   // `block`: its header and its list ({ header, next }).
   #askNamed(peer, block) {
     if (peer.gone || !peer.hello || peer.asked || peer.pending || block.next.length === 0) return undefined;
     const id = headerId(block.header);
     if (this.node.height === 0 || !this.node.tip.id.equals(id)) return undefined;
-    const held = new Set(this.node.mempool.entries.map((e) => e.id));
+    const held = new Set(this.node.mempool.shown(this.#seesOf(peer)).map((e) => e.id));
     const places = [];
     const want = [];
     block.next.forEach((d, i) => {
@@ -2581,16 +3462,23 @@ export class QPeers {
     // (What the answer holds is chosen once: an answer too long to be kept while its pieces
     // go is made again for each piece, and made of the mempool as it is then it could be
     // another answer, and the pieces of two are not one. PROT P1-1.)
+    // (An answer kept to serve from is one asker's, and only while the same is not shown to it,
+    // and the same replaced copies are: another's waits are others, and its own end.)
+    const sees = this.#seesOf(peer);
+    const { mempool } = this.node;
+    const shown = new Set(mempool.shown(sees).map((e) => e.id));
+    const unshown = [...mempool.entries.filter((e) => !shown.has(e.id)), ...mempool.aside.filter((e) => shown.has(e.id))].map((e) => e.id).sort().join();
     const chosen = { ids: null };
-    yield Object.assign(() => this.#namedOf(peer, msg, chosen), { most: () => peerNamedMost(msg.places.length), key: `named:${hex(msg.id)}:${places}` });
+    yield Object.assign(() => this.#namedOf(peer, msg, chosen), { most: () => peerNamedMost(msg.places.length), key: `named:${peerAskerGroup(peer.host)}:${hex(msg.id)}:${places}:${unshown}` });
   }
 
   // Of the places asked for, each transaction this node's mempool holds in the open (never
   // anything on its stem), in place order, as it goes on the wire; within what a fresh block
   // may count in all (peerNamedMost). A block this node has not: `gone`.
   #namedOf(peer, msg, chosen = { ids: null }) {
-    const byId = new Map(this.node.mempool.entries.map((e) => [e.id, e]));
+    const byId = this.#waitingById();
     if (chosen.ids === null) {
+      const shown = new Set(this.node.mempool.shown(this.#seesOf(peer)).map((e) => e.id));
       const height = this.node.index.get(hex(msg.id));
       if (height === undefined || height < 1) return false;
       const { next } = this.node.store.head(height);
@@ -2603,7 +3491,7 @@ export class QPeers {
       let bytes = 0;
       for (const i of msg.places) {
         const e = byId.get(hex(next[i]));
-        if (e === undefined || bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) continue;
+        if (e === undefined || !shown.has(e.id) || bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) continue;
         ids.push(e.id);
         bytes += e.bytes;
       }
@@ -2670,8 +3558,57 @@ export class QPeers {
   // for its asking and made again only of the same transactions: an answer too long to be
   // kept while its pieces go is made for each piece (PROT P1-1). Never anything on a stem,
   // either way: the digests named and the answer are both of the mempool alone.
+  // Both are also only of what the peer's own wait is over for (#seesOf).
+  // What an asker lacks and may not see yet it is told in the open when its wait is over
+  // (#heldLater), whether it asks again or not.
+
+  // Is an entry of the pools ({ id, since }) shown to this asker by now (shown.js)? As a rule
+  // the pools answer by (QMempool.shown, SharePool.before). asker(): the secret of its address
+  // group.
+  #seesAs(asker) {
+    return (e) => shownTo(asker(), e, Number(this.node.now()), this.limits);
+  }
+
+  #seesOf(peer) {
+    return this.#seesAs(() => this.#askerOf(peer));
+  }
+
+  // Every transaction an answer may hold, by digest: those held, and the replaced copies kept
+  // for the askers their replacement is not shown to yet (QMempool.shown).
+  #waitingById() {
+    const { mempool } = this.node;
+    return new Map([...mempool.aside, ...mempool.entries].map((e) => [e.id, e]));
+  }
+
+  // In how many whole ms from now is `e` ({ id, since }) first shown to this peer (0: it is
+  // now)? What tells a peer of an entry waits this long, so it is told at the moment every
+  // link of its address group is shown the entry (#openIn, #heldLater).
+  #shownIn(peer, e) {
+    const wait = Math.ceil(shownWait(this.#askerOf(peer), e.id, this.limits));
+    return Math.max(0, wait - (Number(this.node.now()) - e.since));
+  }
+
+  #askerOf(peer) {
+    peer.asker ??= this.askers.of(this.#askerGroupOf(peer));
+    return peer.asker;
+  }
+
+  #askerGroupOf(peer) {
+    // (A peer dialled by name is of the place its name gave: the address its socket is joined
+    // to, when no proxy is between, as places() reads it.)
+    const named = peer.outbound && this.proxy === null && net.isIP(plainAddr(peer.host)) === 0;
+    const joined = named && typeof peer.socket?.remoteAddress === 'string' && net.isIP(plainAddr(peer.socket.remoteAddress)) !== 0 ? peer.socket.remoteAddress : peer.host;
+    return peerAskerGroup(joined);
+  }
+
+  // What this node remembers of something a peer gave it is remembered for that peer's address group: answered
+  // from it, another could learn that this node, met at another of its addresses, is the one it was given to.
+  #givenBy(peer, id) {
+    return `${this.#askerGroupOf(peer)} ${id}`;
+  }
+
   #askHeld(peer) {
-    if (this.closed || !this.limits.askHeld || peer.gone || !peer.hello || peer.heldDone || peer.asked || peer.pending) return undefined;
+    if (this.closed || !this.limits.askHeld || peer.gone || !peer.hello || peer.heldDone || peer.asked || peer.pending || peer.checking) return undefined;
     if (!peer.outbound && !peer.heldOwed) return undefined;
     if (!peer.tip.id.equals(this.node.tip.id)) return undefined;
     // (No time left for the checks this link brings: asked when it has some.)
@@ -2679,7 +3616,7 @@ export class QPeers {
     const most = peerHeldMost();
     if (this.joinRoom.place(peer.join, Math.min(most, this.limits.chunkBytes), this.#greeted()) === null) return undefined;
     const got = (peer.heldGot ??= new Set());
-    const have = this.node.mempool.byRate().slice(0, MAX_NEXT_ITEMS).map((e) => e.id);
+    const have = this.node.mempool.byRate(this.#seesOf(peer)).slice(0, MAX_NEXT_ITEMS).map((e) => e.id);
     const named = new Set(have);
     for (const d of got) {
       if (have.length === MAX_NEXT_ITEMS) break;
@@ -2696,13 +3633,13 @@ export class QPeers {
 
   // Answered when its turn comes, as parts are (#onGetParts).
   #onGetHeld(peer, msg) {
-    const given = (peer.heldGiven ??= { bytes: 0, done: false });
+    const given = (peer.heldGiven ??= { bytes: 0, done: false, later: new Map() });
     if (given.done) return this.#fault(peer, 'held_twice');
     peer.heldOwed = true;
     this.heldAsks = (this.heldAsks ?? 0) + 1;
     const key = `held:${this.heldAsks}`;
     const chosen = { ids: null };
-    const wires = [Object.assign(() => this.#heldOf(chosen.ids ??= this.#heldPick(given, msg)), { most: () => peerHeldMost(), key })];
+    const wires = [Object.assign(() => this.#heldOf(chosen.ids ??= this.#heldPick(peer, given, msg)), { most: () => peerHeldMost(), key })];
     const served = this.#serve(peer, wires[Symbol.iterator](), T.getHeld);
     this.#askHeld(peer);
     return served;
@@ -2712,31 +3649,110 @@ export class QPeers {
   // asker names, best rate first: as much as one frame holds, or the first alone when it is
   // longer; and no more, with what this link was given before, than a fresh block may count.
   // Nothing: the link has been given all there is to give (an asking after that is a fault).
-  #heldPick(given, msg) {
+  // What this peer's wait is not over for is left out as if it were not held, and told later
+  // (#heldLater); its bytes count in what the link is given from then on.
+  #heldPick(peer, given, msg) {
     const skip = new Set(msg.have.map(hex));
     const room = this.limits.chunkBytes - HELD_WRAP;
     const ids = [];
     let bytes = 0;
     let wire = 0;
-    for (const e of this.node.mempool.byRate()) {
-      if (skip.has(e.id)) continue;
-      if (given.bytes + bytes + e.bytes > MAX_FRESH_BLOCK_BYTES) break;
+    const { mempool } = this.node;
+    const sees = this.#seesOf(peer);
+    for (const e of mempool.byRate(sees)) {
+      if (skip.has(e.id)) {
+        this.#heldNow(peer, given, e);
+        continue;
+      }
+      if (given.bytes + bytes + (given.later.has(e.id) ? 0 : e.bytes) > MAX_FRESH_BLOCK_BYTES) break;
       const size = e.bytes + ITEM_WRAP;
       if (ids.length > 0 && wire + size > room) break;
+      this.#heldNow(peer, given, e);
       ids.push(e.id);
       bytes += e.bytes;
       wire += size;
       if (wire > room) break;
     }
     given.bytes += bytes;
+    for (const e of mempool.entries.filter((x) => !sees(x))) {
+      if (skip.has(e.id)) this.#heldNow(peer, given, e);
+      else if (given.later.has(e.id) || given.bytes + e.bytes <= MAX_FRESH_BLOCK_BYTES) this.#heldLater(peer, given, e);
+    }
     if (ids.length === 0) given.done = true;
     return ids;
+  }
+
+  // Tell this peer of `e` in the open when its wait for it is over, as the peers that were here
+  // when it came into the open are told (#openIn): one that asks once, and is answered before
+  // then, does not go without it. Not when the peer has it, or is to be told of it already. (No
+  // other node may be there to tell it: with no room on its link then, it is told when there is.)
+  #heldLater(peer, given, e) {
+    const wire = blockBody([e.tx], this.node.proofWire).items[0];
+    const id = this.opened.get(e.id) ?? wireId(wire);
+    if (peer.known.has(id)) return;
+    peer.known.add(id);
+    given.later.set(e.id, e.bytes);
+    given.bytes += e.bytes;
+    const { tx } = e;
+    this.#tellIn(peer, 'tx', e, { msg: () => peerSay.relay('tx', blockBody([tx], this.node.proofWire).items[0], false), sure: true, over: () => given.later.delete(e.id) });
+  }
+
+  // The peer has `e`, or is given it now: it is not told of it later.
+  #heldNow(peer, given, e) {
+    peer.tells.delete(e.id);
+    if (given.later.delete(e.id)) given.bytes -= e.bytes;
+  }
+
+  // ---- telling a peer of an entry when its wait is over -------------------------------------
+  //
+  // `peer.tells`: what the peer is to be told of, by the entry's id, each the telling that
+  // counts: it is of that taking of the entry (`since`) and no other. An entry put out and taken
+  // again is told by its own later telling, and the one before it says nothing; nor does one of
+  // an entry the pool has let go, or that the peer gave or was given meanwhile.
+
+  // Tell this peer of the entry `e` of the pool of this kind when its wait for it is over. how:
+  // { msg(): what is sent; sure: with no room on its link then, is it told once there is (else it
+  // is not told, as with all a node tells its peers: #send); over(): called when it is done }.
+  #tellIn(peer, kind, e, how) {
+    const telling = { kind, key: e.id, since: e.since, ...how };
+    peer.tells.set(e.id, telling);
+    const wait = this.#shownIn(peer, e);
+    if (wait === 0) this.#tellNow(peer, telling);
+    else this.#later(() => this.#tellNow(peer, telling), wait);
+  }
+
+  #tellNow(peer, telling) {
+    if (peer.gone || peer.tells.get(telling.key) !== telling) return;
+    if (this.#stillWaits(peer, telling) && !this.#send(peer, telling.msg(), true) && telling.sure && !peer.gone) {
+      peer.tellsWait.add(telling);
+      return;
+    }
+    peer.tells.delete(telling.key);
+    telling.over?.();
+  }
+
+  // The peer's socket took something: what waited for room on its link is told now.
+  #tellsAgain(peer) {
+    const waited = [...peer.tellsWait];
+    peer.tellsWait.clear();
+    for (const telling of waited) this.#tellNow(peer, telling);
+  }
+
+  // Does the pool hold what is to be told, since the same moment? Or, of a replaced copy, is it
+  // what this peer is shown of its send still (QMempool.shown)?
+  #stillWaits(peer, { kind, key, since }) {
+    if (kind === 'share') return this.node.shares.held.get(key)?.since === since;
+    const { mempool } = this.node;
+    const same = (e) => e.id === key && e.since === since;
+    if (mempool.entries.some(same)) return true;
+    const sees = this.#seesOf(peer);
+    return mempool.aside.some((e) => same(e) && !e.by.some((x) => sees(x)));
   }
 
   // The answer of these transactions, as it goes on the wire; gone (false) when one of them
   // is in the mempool no more.
   #heldOf(ids) {
-    const byId = new Map(this.node.mempool.entries.map((e) => [e.id, e]));
+    const byId = this.#waitingById();
     const items = [];
     for (const id of ids) {
       const e = byId.get(id);
@@ -2773,7 +3789,7 @@ export class QPeers {
     if (got.length === 0 || peer.heldRounds >= this.limits.heldRounds) peer.heldDone = true;
     for (const x of got) {
       if (peer.gone) break;
-      this.#openRead(peer, x, true, true);
+      this.#openRead(peer, x, true, 'held');
     }
     return this.#consider();
   }
@@ -2781,29 +3797,265 @@ export class QPeers {
   // ---- transactions and shares: the stem, then the open -------------------------------------
   //
   // The rule of the current node (its Dandelion++ relay), kept as it is. Time is cut in epochs
-  // of about ten minutes. For an epoch this node either passes on the stems it is given, or
-  // (one epoch in five) opens them; what is its own always goes on the stem. A stem goes to one
-  // of two peers this node dialled, each in a slot it keeps for the epoch; each peer it takes
-  // stems from, and its own sends, use one slot for the whole epoch. Nothing on the wire counts
+  // of about ten minutes. A stem goes to one of two peers this node dialled, each in a slot it
+  // keeps for the epoch; each peer it takes stems from, and its own sends, use one slot for the
+  // whole epoch. For each peer that gives stems the node also draws, for the epoch, whether it
+  // passes that peer's stems on or (one in five) opens them (drawn
+  // for each source, not for the node, so what goes on to an edge is never the node's own
+  // alone because of the draw). Its own are never opened by the epoch. Nothing on the wire counts
   // hops: a stem from the node that made it and a stem passed on are the same bytes. A stem not
   // seen in the open within its embargo (a random wait) is opened here.
   //
+  // What an own peer gives (ownPeers: a pool beside its node) is this node's own for the way it
+  // goes: the own slot, never opened by the epoch, and no more put out of a full pool than the
+  // node's own is. Its check is that of any peer's stem.
+  //
+  // Every copy of a stem is read, whoever gives it and whatever is held:
+  // it costs one check, of its giver's time, and is answered as at a node that never saw it.
+  //
+  // One rule for every node, whatever peers it has: its own go down the stem
+  // at once, to the edge of its own slot, and wait here only where there is no edge, until one
+  // comes or their embargo ends.
+  //
+  // What an asker is told, it is told as by a node that holds only what is shown to the asker by
+  // now (shown.js): a payment or a share it hands in or gives, the same as one
+  // in the open here or another of its coin, is read, checked once and answered as if what is
+  // not shown to it yet were not here (`sees`, below). The mempool goes by all it holds, and
+  // takes nothing twice. (A share told in the open is checked
+  // once: the checks of one share, told by every peer, are to stay within checkMsPerSec.)
+  //
   // Under load (C-853 item 8): a peer may hand over only so many stems in a stretch of time; a
   // stem that spends what the mempool holds a spend of is refused before any proof is checked,
-  // and one that spends what a held stem spends is checked and then not held; a stem refused
-  // is not read again for a short while; a full pool makes room with the stems it was given
-  // before its own; and held stems whose edge is gone go to another edge.
+  // unless it may replace it; a stem refused is not read again for a short while; a full pool
+  // makes room with the stems it was given before its own; and held stems whose edge is gone
+  // go to another edge.
+  //
+  // Payments on the stem do not compete. Each payment handed
+  // in or given is a stem of its own, with its own slot, edge and embargo, whatever
+  // else of the same coin is held, and is answered as at a node that holds nothing of that
+  // coin. Which payment of a coin stands is decided in the open alone, by the mempool's rules,
+  // when each is opened.
 
   // A transaction of this node's own wallet. It is checked, then starts its stem phase.
-  submitTx(tx) {
+  // notTaken(digest, reason, by): called at most once, if it was answered ok, or was held on the
+  // stem already, and the mempool then refuses it when its stem ends (#notTaken). asker: the
+  // secret of the address group it was handed in from (shown.js), which is answered by what it is
+  // shown; null for this node's own, which knows all of it.
+  // told: the verdict on its proof, checked off this thread (submitTxLater); null: it is checked here.
+  submitTx(tx, notTaken = null, asker = null, told = null) {
     let it;
     try {
       it = bare(blockBody([tx], this.node.proofWire).items[0]);
     } catch (e) {
       return { ok: false, reason: `malformed:${e.message}` };
     }
-    return this.#stemIn('tx', it, tx, null);
+    return this.#stemIn('tx', it, tx, null, notTaken, asker === null ? null : this.#seesAs(() => asker), told);
   }
+
+  // submitTx for an asker, with the check of the proof off the node's thread where the node has a way
+  // for it (#inTurn): everything that needs no proof read is looked at now, and again once the
+  // verdict is there, for the chain and the pools may have moved. link: the link it came on: { group,
+  // refused, over() }: its address group, how many proofs of its were refused (counted here), and is
+  // it closed? Gives submitTx's answer, or a promise of it. until: when it has waited long enough for its
+  // turn (now(), ms); it is then answered `wallet_submit_rate` and nothing is looked at for it, so the
+  // answer, and when it comes, are the same whatever the node holds.
+  submitTxLater(tx, notTaken, asker, link = { group: 'here', refused: 0, over: () => false }, until = this.now() + this.limits.handInWaitMs) {
+    const r = this.submitTx(tx, notTaken, asker, CHECK_LATER);
+    if (r.reason !== CHECK_LATER) return r;
+    const by = { ...link, idle: () => this.submitTx(tx, notTaken, asker, CHECK_LATER).reason !== CHECK_LATER };
+    return this.#inTurn('link', by, tx, until).then((told) => {
+      link.refused = Math.max(link.refused, by.refused);
+      if (told === TOO_LATE) return { ok: false, reason: 'wallet_submit_rate' };
+      // (Nor is it sent on once its link is closed: whoever handed it in has no answer, and
+      // takes it for not sent.)
+      if (told === null || this.closed || link.over()) return { ok: false, reason: 'node_closed' };
+      return told === LOOK_AGAIN ? this.submitTxLater(tx, notTaken, asker, link, until) : this.submitTx(tx, notTaken, asker, told);
+    });
+  }
+
+  // Is this checked off the node's thread? A payment is, wherever the node has a way to
+  // (QNode.proofLater): handed in on a link, given by a peer along the stem or in the open, or at the
+  // end of its stem. One way for all of them: which it was does not show in what the thread does.
+  #beside(kind) {
+    return kind === 'tx' && this.node.checksLater;
+  }
+
+  // Check the proof of a payment off the node's thread, in its turn: a promise, which never rejects,
+  // of what QNode.withVerdict takes; of null where it is not wanted any more (`by.over()`); or of
+  // LOOK_AGAIN where, as its turn comes, no proof is needed to answer it (`by.idle()`). A few run at
+  // once (QNode.checksAtOnce). There are three lines: what links hand in, what peers give, and the
+  // ends of stems. Whose turn it is of the lines with something in them is drawn, and one
+  // passed over TURNS_PASSED times running is next. In a line it is that of the address group whose checks
+  // took the least time of late, and in a group that of those with the fewest refused proofs, then
+  // as they came: so nobody's checks wait for all of another's. until: out of the line then, and of
+  // TOO_LATE, if its turn has not come (null: it waits as long as it takes).
+  #inTurn(what, by, tx, until = null) {
+    return new Promise((done) => {
+      const { groups } = this.turns[what];
+      if (!groups.has(by.group)) groups.set(by.group, []);
+      const x = { by, tx, done, timer: null };
+      groups.get(by.group).push(x);
+      if (until !== null) {
+        x.timer = this.#later(() => {
+          x.timer = null;
+          const kept = (groups.get(by.group) ?? []).filter((y) => y !== x);
+          if (kept.length > 0) groups.set(by.group, kept);
+          else groups.delete(by.group);
+          done(TOO_LATE);
+        }, Math.max(0, until - this.now()));
+      }
+      this.#nextTurn();
+    });
+  }
+
+  // Out of the line with one: its time to wait is not counted any more.
+  #outOfLine(x) {
+    if (x.timer === null) return;
+    this.timers.clear(x.timer);
+    this.waits.delete(x.timer);
+    x.timer = null;
+  }
+
+  #nextLine() {
+    const lines = Object.values(this.turns).filter((l) => l.groups.size > 0);
+    if (lines.length === 0) return null;
+    const line = lines.find((l) => l.passed >= TURNS_PASSED) ?? lines[Math.floor(this.random() * lines.length)];
+    for (const l of lines) l.passed = l === line ? 0 : l.passed + 1;
+    return line;
+  }
+
+  // The ms of checks of late of this group in this line: half of it is forgotten every TURNS_HALF_MS.
+  // add: ms more of them.
+  #turnTime(line, group, add = 0) {
+    const now = this.now();
+    const had = line.took.get(group);
+    const ms = Math.max(0, (had === undefined ? 0 : had.ms * 0.5 ** (Math.max(0, now - had.at) / TURNS_HALF_MS)) + add);
+    if (add !== 0) {
+      line.took.delete(group);
+      if (ms >= 1) line.took.set(group, { ms, at: now });
+      if (line.took.size > TURNS_GROUPS) line.took.delete(line.took.keys().next().value);
+    }
+    return ms;
+  }
+
+  // Do shares that wait for the time for their check come before the next payment's? A share's check
+  // costs more while a verifier runs (pow.js hashAnew): so none is begun beside one that runs, nor
+  // for SHARES_FIRST_MS after one, and then one is. (Not for a connection that owes what it started
+  // with.)
+  #sharesFirst() {
+    if (!Object.values(this.turns).some((l) => l.groups.size > 0)) return false;
+    const left = this.checkedAt + SHARES_FIRST_MS - this.now();
+    if (this.checking === 0 && left <= 0) return false;
+    if (![...this.peers].some((p) => !p.checkTime.owes && p.later.some((x) => x.kind === 'share'))) return false;
+    if (this.checking === 0 && this.turnTimer === null) {
+      this.turnTimer = this.#later(() => {
+        this.turnTimer = null;
+        this.#nextTurn();
+      }, Math.min(250, left));
+    }
+    return true;
+  }
+
+  #nextTurn() {
+    while (!this.closed && this.checking < (this.checking === 0 ? 1 : this.node.checksAtOnce())) {
+      if (this.#sharesFirst()) return;
+      const line = this.#nextLine();
+      if (line === null) return;
+      const { groups } = line;
+      let [group, least] = [null, Infinity];
+      for (const g of groups.keys()) {
+        const ms = this.#turnTime(line, g);
+        if (ms < least) [group, least] = [g, ms];
+      }
+      const list = groups.get(group);
+      let at = 0;
+      list.forEach((x, i) => { if (x.by.refused < list[at].by.refused) at = i; });
+      const [x] = list.splice(at, 1);
+      this.#outOfLine(x);
+      const { by, tx, done } = x;
+      groups.delete(group);
+      if (list.length > 0) groups.set(group, list);
+      // (A fault of the node as it looks is met by who waits, as it looks again.)
+      let idle = true;
+      try {
+        idle = by.over() || by.idle();
+      } catch (e) {
+        this.onEvent({ type: 'error', reason: String(e?.message ?? e) });
+      }
+      if (idle) {
+        done(by.over() ? null : LOOK_AGAIN);
+        continue;
+      }
+      this.checking += 1;
+      // (One that runs counts already, as long as a payment's takes.)
+      const from = this.now();
+      this.#turnTime(line, group, TURN_MS);
+      this.node.proofLater(tx).then((told) => {
+        this.checking -= 1;
+        this.checkedAt = this.now();
+        this.#turnTime(line, group, Math.max(0, this.now() - from) - TURN_MS);
+        if (!told.verdict.ok && told.verdict.reason !== 'verifier_error') by.refused += 1;
+        done(told);
+        // (Once what was checked is taken or refused: whoever is next may need no check by then.)
+        queueMicrotask(() => this.#nextTurn());
+      });
+    }
+  }
+
+  // Let go of the checks that wait for their turn and are not wanted any more (all of them once the
+  // node is closed): with a link or a peer that is gone goes what it gave.
+  turnsOver() {
+    for (const { groups } of Object.values(this.turns)) {
+      for (const [group, list] of [...groups]) {
+        const [out, kept] = [[], []];
+        for (const x of list) (this.closed || x.by.over() ? out : kept).push(x);
+        if (kept.length > 0) groups.set(group, kept);
+        else groups.delete(group);
+        for (const x of out) {
+          this.#outOfLine(x);
+          x.done(null);
+        }
+      }
+    }
+  }
+
+  // The answer to a payment that needs no check of its proof, by what its giver is shown (`sees`):
+  // { ok: false, reason }; or null: its proof is what is left to check.
+  #early(sees, value, id) {
+    if (this.#knownTo(sees, 'tx', value, id)) return { ok: false, reason: 'known' };
+    const reason = this.#refusedTo(sees, value, this.#shown('tx', value));
+    if (reason !== null) return { ok: false, reason };
+    const r = this.node.unproven(() => this.#check('tx', value, sees));
+    return r.ok ? null : r;
+  }
+
+  // Check a payment this peer gave (`x`) off the thread, then go on with it (`then(told)`, told null
+  // where it needs no check by now). One of a peer's is checked at a time: the others are kept, in
+  // the order they came (#keep), and read when it is over. What a peer gave and still waits for its
+  // turn is dropped with it; one that is being checked goes on. (`first`: as in #stemRead.)
+  #checkBeside(peer, x, first, then) {
+    if (peer.checking) return first ? this.#keep(peer, x) : null;
+    peer.checking = true;
+    const by = { group: this.#stemGroup(peer), refused: 0, over: () => peer.gone, idle: () => this.#early(this.#seesOf(peer), x.value, x.id) !== null };
+    this.#inTurn('peer', by, x.value).then((told) => {
+      peer.checking = false;
+      if (told === null || this.closed) return;
+      try {
+        then(told === LOOK_AGAIN ? null : told);
+        if (peer.gone) this.epoch?.routes.delete(peer);
+      } catch (e) {
+        // A fault of this node is not laid on the peer.
+        this.onEvent({ type: 'error', key: peer.key, reason: String(e?.message ?? e) });
+        this.#drop(peer, 'error');
+      }
+      if (peer.gone) return;
+      this.#readKept(peer);
+      // (What it holds in the open is asked for when all it gave is read.)
+      this.#askHeld(peer);
+    });
+    return undefined;
+  }
+
 
   // A share of this node's own miner.
   submitShare(share) {
@@ -2812,7 +4064,8 @@ export class QPeers {
     return this.#stemIn('share', wire, wire, null);
   }
 
-  #check(kind, value) {
+  // sees: what the asker it is checked for is shown (null: everything).
+  #check(kind, value, sees = null) {
     if (this.node.halted) return { ok: false, reason: 'node_halted' };
     if (kind === 'tx') {
       const r = this.node.mempool.checkOffered(value);
@@ -2821,8 +4074,85 @@ export class QPeers {
     // What the share pool holds is read where it is, not copied (a full pool shows some
     // 16,000 marks); the marks of the share itself are kept apart, and dropped.
     const own = new Set();
-    const r = this.node.dag.checkShares([value], this.node.dag.tip.bits, { has: (m) => this.node.shares.marks.has(m), add: (m) => own.add(m) });
+    const marks = this.node.shares.marksTo(sees);
+    const r = this.node.dag.checkShares([value], this.node.dag.tip.bits, { has: (m) => marks.has(m), add: (m) => own.add(m) }, null, true);
     return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+  }
+
+  // The check of what is to be held on the stem, of a payment with the mempool's count of its
+  // copies after it: a copy past the third replacement is refused, by the copies this node took
+  // in the open and shows the asker, whatever became of them. (Asked of a copy of a held stem
+  // too: it is answered as a new one.)
+  #stemable(kind, value, keys, sees) {
+    const r = this.#check(kind, value, sees);
+    if (!r.ok || keys.length === 0 || this.node.mempool.copyNumber(value, keys, sees) <= REPLACE_MAX) return r;
+    return { ok: false, reason: 'replace_limit' };
+  }
+
+  // Check what is handed in here (`fn`), with nothing kept of the check. What an asker hands in
+  // (`sees`, submitTx) is checked anew, whatever verdict this node has from the open; this node's
+  // own goes by what is kept.
+  // told: the verdict on its proof (submitTx); CHECK_LATER: every rule but the proof is asked, and
+  // that is the answer where the proof is what is left to check.
+  #handInCheck(sees, fn, told) {
+    if (sees === null) return this.ownCheck(() => this.node.unkept(fn));
+    if (told === CHECK_LATER && this.node.checksLater) {
+      const r = this.node.unproven(fn);
+      // (The mempool's count of copies is answered after the check: #stemable.)
+      return r.ok || r.reason === 'replace_limit' ? { ok: false, reason: CHECK_LATER } : r;
+    }
+    const anew = () => this.node.verifyAnew(fn, false);
+    return this.ownCheck(() => (told === null || told === CHECK_LATER ? anew() : this.node.withVerdict(told, anew)));
+  }
+
+  // The mempool's rule for a payment that shows these keys, as its giver may be answered: the
+  // reason it is refused before any proof is checked, or null.
+  #refusedTo(sees, value, keys) {
+    const { mempool } = this.node;
+    if (keys.length === 0 || (!keys.some((k) => mempool.keys.has(k)) && (sees === null || mempool.aside.length === 0))) return null;
+    const r = mempool.replaceable(value, keys, sees);
+    return typeof r === 'string' ? r : null;
+  }
+
+  // Is what is in the open here under this hash of its bytes shown to the asker? (Yes, too, where
+  // the pool holds no entry of it: then there is nothing its wait could be for.)
+  #openShown(sees, id) {
+    const key = sees === null ? undefined : this.openKeys.get(id);
+    if (key === undefined) return true;
+    const share = this.node.shares.held.get(key);
+    const e = share ? { id: key, since: share.since } : this.node.mempool.entries.find((x) => x.id === key);
+    return e === undefined || sees(e);
+  }
+
+  // Does this node hold these very bytes in the open, as far as the asker is shown?
+  #knownTo(sees, kind, value, id) {
+    if (this.#heldOpen(kind, value, id) || this.seen.get(id) === 'open') return this.#openShown(sees, id);
+    // (Or the asker is shown a replaced copy still, and this is it.)
+    if (sees === null || this.#shown(kind, value).length === 0) return false;
+    const { aside } = this.node.mempool;
+    if (aside.length === 0) return false;
+    const digest = hex(itemDigest(value, this.node.ledger.book));
+    return aside.some((e) => e.id === digest && sees(e) && !e.by.some((x) => sees(x)) && this.#sameProof(e.tx, value));
+  }
+
+  // What stands in the way of taking this in the open that the asker is not shown yet, so that it
+  // must not be told by it: { check, r }: r, what comes of it; check: is it to be checked first,
+  // as at a node where nothing stands in its way? null: nothing does, or nothing that is hidden.
+  #hiddenBar(sees, kind, value) {
+    if (sees === null) return null;
+    if (kind === 'share') {
+      const r = this.node.shareBefore(value);
+      return r.ok || !this.node.shareBefore(value, sees).ok ? null : { check: true, r };
+    }
+    const keys = this.#shown(kind, value);
+    if (keys.length === 0) return null;
+    const { mempool } = this.node;
+    const digest = hex(itemDigest(value, this.node.ledger.book));
+    const same = mempool.entries.find((e) => e.id === digest && this.#sameProof(e.tx, value));
+    if (same) return sees(same) ? null : { check: true, r: { ok: true } };
+    const [here, there] = [this.#refusedTo(null, value, keys), this.#refusedTo(sees, value, keys)];
+    if (there !== null) return here !== null ? null : { check: false, r: { ok: false, reason: there } };
+    return here === null ? null : { check: true, r: { ok: false, reason: here } };
   }
 
   // A wait drawn from an exponential with this mean.
@@ -2841,8 +4171,8 @@ export class QPeers {
 
   #startEpoch() {
     if (this.epoch) this.timers.clear(this.epoch.timer);
+    // (self: the slot of the node's own. routes: peer -> { slot, opens }, #routeOf.)
     this.epoch = {
-      opens: this.random() < this.limits.fluffProb,
       slots: new Array(this.limits.stemEdges).fill(null),
       self: Math.floor(this.random() * this.limits.stemEdges),
       routes: new Map(),
@@ -2853,6 +4183,147 @@ export class QPeers {
       }, this.limits.epochMs + this.random() * this.limits.epochJitterMs),
     };
     this.epoch.timer?.unref?.();
+  }
+
+  // Was a node chosen for this one, and is none of them up by a dial of its own? (A payment
+  // of its own waits for one, #ownWaits.)
+  firstHopless() {
+    return this.chosen() && this.#ownEdge(new Set()) === null;
+  }
+
+  // Is this stem a payment of this node's own at a node for which a node was chosen? Such a one
+  // goes to a chosen node alone (#ownEdge), and is not opened by this node while it has none,
+  // until its wait for one is over (#ownWaits). A share of this node's own is not under the rule: it names its miner's key in
+  // any case, and goes as any stem does. Nor is a payment a peer gave a copy of (`s.avoid`):
+  // another has it, and from then on it waits, moves and is opened as one passed on, so that
+  // nothing this node does with it later tells the giver whose it is. Nor one whose wait for a
+  // first hop ended with none (`s.unled`): it is this node's own as at a node for which no node
+  // was chosen, from then on.
+  #ownRule(s) {
+    return s.kind === 'tx' && s.own && s.avoid.size === 0 && !s.unled && !this.#foundHas(s) && this.chosen();
+  }
+
+  // Is this stem this node's own, with no peer sent it, or a payment that no peer but a
+  // chosen one was sent? Such a one takes
+  // its place anew among the held at a peer's first copy (#stemRead): to the found peers it
+  // was not held before. One a found peer was sent keeps its place, as one passed on does:
+  // that peer knows the node held it, and the order in which held stems go on must not tell
+  // that peer, or one that works with it, whose it is.
+  // (Room on a full stem is made by another rule, #stemIn: there every stem of the node's own
+  // that no peer gave a copy of is spared, sent or not. Were one that a found peer was sent
+  // opened to make room, any peer could make this node show its own payments first by filling
+  // its stem; as it is, that takes the found peer as well.)
+  #ownKept(s) {
+    return s.own && s.avoid.size === 0 && (s.sent.size === 0 || (s.kind === 'tx' && !this.#foundHas(s)));
+  }
+
+  // The first hop of this node's own payments: a peer it dialled that was chosen, not found
+  // (a seed dialled by its name is found unless it is at the shipped address, `connect`),
+  // and not of a group that gave the stem. One of them for the epoch, so that the node's own
+  // take one path; when that one is gone or will not do (`not`: its link has no room for the
+  // stem), another. null: none is up.
+  #ownEdge(avoid, not = null) {
+    const live = [...this.peers].filter((p) => p.hello && !p.gone && p.outbound && !p.noStem && !p.found && p !== not && !avoid.has(this.#stemGroup(p)));
+    if (live.length === 0) return null;
+    if (!this.epoch) this.#startEpoch();
+    if (!live.includes(this.epoch.own)) this.epoch.own = live[Math.floor(this.random() * live.length)];
+    return this.epoch.own;
+  }
+
+  // The edge of a stem: by the rule of this node's own where it holds, else by its slot.
+  #edgeOf(s, avoid, slot) {
+    return this.#ownRule(s) ? this.#ownEdge(avoid) : this.#edgeFor(avoid, slot);
+  }
+
+  // A payment of this node's own under the rule that has no first hop when it would be opened:
+  // is it held on? Shown in the open here, it would be seen to come from this node first by
+  // whoever is linked to it. So it goes to a chosen node that is up by now, with the wait of
+  // one newly sent on; or it waits for one (#retryHeld gives it to one that comes up); and when
+  // none came in `ownHopWaitMs` (counted from the hand-in, #route, or from here where a chosen
+  // node was sent it and went: once, `s.went`) the rule is over for it: no payment stays behind
+  // for want of a chosen node, or for one that comes and goes. It goes along the stem to a
+  // peer the node found, by the node's own slot, with the wait of one newly sent on, as at a
+  // node for which no node was chosen; and with no peer dialled at all it is opened, as
+  // there. false: it is opened as any stem.
+  #ownWaits(s) {
+    if (this.stem.get(s.id) !== s) return false;
+    // (It waited, and no node is chosen for this one any more, its only seed being found to be
+    // itself: its wait is over.)
+    if (this.#wasRuled(s) && !s.unled && s.avoid.size === 0 && !(s.edge && s.sent.has(s.edge)) && !this.chosen()) return this.#unled(s);
+    // (An edge that was sent it: opened as any stem. One that was not sent it yet, its link
+    // having no room, is no first hop so far: another chosen peer is, where one is up, and
+    // else the payment waits for the send, #stemsAgain.)
+    if (!this.#ownRule(s) || (s.edge && s.sent.has(s.edge))) return false;
+    // (A chosen peer was sent it and is not its edge any more. The wait for a first hop is
+    // counted once from here, whatever chosen peer comes and goes after: one that takes the
+    // payment and closes its link each time would else be sent it anew with a new wait each
+    // time, and the payment would stay behind for as long as that peer went on so.)
+    if (s.sent.size > 0) {
+      s.went ??= this.now();
+      if (this.now() - s.went >= this.limits.ownHopWaitMs) return this.#unled(s);
+    }
+    const again = (ms) => { s.timer = this.#later(() => this.#embargoOver(s), ms); };
+    const edge = this.#ownEdge(s.avoid, s.edge);
+    // (One that no peer was sent keeps the start of its first wait, `s.began`: #toEdge ends
+    // the wait also where the chosen peer's link then has no room, and a chosen peer that
+    // keeps its link full, closes it and comes again would else start the wait anew each time.)
+    s.hopless ??= (s.sent.size === 0 ? s.began : undefined) ?? this.now();
+    s.began ??= s.hopless;
+    // (Under the rule again: `given` is over, and a later time it is given counts anew.)
+    s.given = false;
+    if (edge) {
+      // (#toEdge ends the wait for a first hop and sets the stem's wait anew. Where that
+      // peer's link has no room either, the wait goes on from when it began: with every
+      // chosen link full it ends as with none up.)
+      const since = s.hopless;
+      this.#toEdge(s.id, s, edge);
+      if (s.sent.has(edge)) return true;
+      s.hopless = since;
+      if (this.now() - since < this.limits.ownHopWaitMs) return true;
+    }
+    const left = this.limits.ownHopWaitMs - (this.now() - s.hopless);
+    if (left <= 0) return this.#unled(s);
+    this.onEvent({ type: 'stem', kind: s.kind, id: s.id, own: true, to: null, waits: true });
+    again(Math.min(left, Math.max(1_000, this.#wait(this.limits.embargoMeanMs, this.limits.embargoMaxMs))));
+    return true;
+  }
+
+  // The stem waits or waited for a first hop, or went by the rule of the node's own to a chosen
+  // peer (`ruled`, #toEdge) and to no other: at a node that then has no chosen node any more
+  // it goes on as at the end of its wait (#ownWaits, #retryHeld), and is not opened here.
+  #wasRuled(s) {
+    return !this.#foundHas(s) && (s.hopless !== undefined || (s.ruled === true && s.avoid.size === 0));
+  }
+
+  // A peer that was not chosen was sent the stem: to such a peer it has its place among the
+  // held from then, and keeps it.
+  #foundHas(s) {
+    return [...s.sent].some((p) => p.found);
+  }
+
+  // A stem of this node's own that no found peer was sent takes its place among the held as
+  // one given now, when it first goes to a peer that was not chosen: to that peer it was not
+  // held before, and the order in which held stems go on when an edge closes must not tell
+  // that it was (#ownKept, #stemRead). (A chosen peer may have been sent it, and gone.)
+  #heldAnew(s) {
+    if (this.stem.get(s.id) !== s || !s.own || s.avoid.size > 0 || this.#foundHas(s)) return;
+    this.stem.delete(s.id);
+    this.stem.set(s.id, s);
+  }
+
+  // The wait of a payment of this node's own for a first hop is over with none (#ownWaits): it
+  // goes on by the node's own slot. false: there is no edge for it, and it is opened.
+  #unled(s) {
+    s.unled = true;
+    // (Counted as one that waited, whatever brought it here: #toEdge then sets its embargo
+    // anew, so that it is opened here if the peer it goes to passes nothing on.)
+    s.hopless ??= this.now();
+    s.slot ??= this.#slotFor(null);
+    this.#heldAnew(s);
+    const next = this.#edgeFor(s.avoid, s.slot);
+    if (next) this.#toEdge(s.id, s, next);
+    else s.hopless = undefined;
+    return next !== null;
   }
 
   // Give each empty slot a dialled peer that is not an edge already.
@@ -2866,14 +4337,31 @@ export class QPeers {
     }
   }
 
-  // The slot for what came from this peer (null: this node's own). One source, one slot,
-  // for the epoch.
-  #slotFor(from) {
+  // The way of what came from this peer (null: this node's own), for the epoch: its slot, and
+  // whether it is opened here in place of being sent on. Drawn for each peer when it first gives
+  // a stem. This node's own, and what an own peer gives, have the own slot and are never opened
+  // by the epoch.
+  #routeOf(from) {
     if (!this.epoch) this.#startEpoch();
-    const { slots, routes } = this.epoch;
-    if (!from) return this.epoch.self;
-    if (!routes.has(from)) routes.set(from, Math.floor(this.random() * slots.length));
+    const { slots, self, routes } = this.epoch;
+    if (this.#isOwn(from)) return { slot: self, opens: false };
+    if (!routes.has(from)) routes.set(from, { slot: Math.floor(this.random() * slots.length), opens: this.random() < this.limits.fluffProb });
     return routes.get(from);
+  }
+
+  #slotFor(from) {
+    return this.#routeOf(from).slot;
+  }
+
+  // Is what this source gives this node's own, for the way it goes?
+  #isOwn(from) {
+    return from === null || from.own;
+  }
+
+  // The groups a stem from this source does not go to: its giver's. None for this node's own nor
+  // for an own peer's (never an edge itself: own peers came, and edges are dialled).
+  #avoidFor(from) {
+    return this.#isOwn(from) ? [] : [this.#stemGroup(from)];
   }
 
   // Whose a peer is, for the way a stem goes: its address group, whatever its address, a
@@ -2893,7 +4381,7 @@ export class QPeers {
   // its own is empty or is of the source's group. `from` is the peer that gave the stem,
   // or, for a stem held from before, the group of that peer (all that is kept of it), or
   // null for the node's own, or a Set of such groups (a held stem's `avoid`: the groups of
-  // every peer that gave it a copy, C-934 item 1). No edge of those groups is its edge: one
+  // every peer that gave it a copy, C-935 item 1). No edge of those groups is its edge: one
   // rule, when a stem first goes on and when it goes on again (C-884 item 6: at first only
   // the giver itself was left out, so a stem could go to another connection of the one who
   // gave it).
@@ -2906,6 +4394,67 @@ export class QPeers {
       if (edge && !avoid.has(this.#stemGroup(edge))) return edge;
     }
     return null;
+  }
+
+  // The mempool holds a transaction no more: it is seen no more.
+  #out(tx) {
+    // (Room may have come with it: what was noted as finding none is read again, #noRoom.)
+    this.outs += 1;
+    const digest = itemDigest(tx, this.node.ledger.book).toString('hex');
+    const id = this.opened.get(digest);
+    if (id === undefined) return;
+    this.opened.delete(digest);
+    this.openKeys.delete(id);
+    if (this.seen.get(id) === 'open') this.seen.delete(id);
+    // (Nor is any peer taken to have it still: taken again, it is told again.)
+    for (const p of this.peers) p.known?.delete(id);
+  }
+
+  // A transaction the mempool holds that is not among those seen: one a reorg gave back
+  // from a block that was left (it was seen no more when it was mined). It is seen again.
+  // Only the very bytes: the same transaction with its own proof. (A digest leaves the proof
+  // out, and a copy with another proof is not what the node holds: it is refused as any
+  // second spend of a coin the mempool holds a spend of, below.)
+  #heldOpen(kind, value, id) {
+    if (kind !== 'tx' || typeof this.node.mempool?.held !== 'function') return false;
+    let digest;
+    try {
+      digest = itemDigest(value, this.node.ledger.book).toString('hex');
+      const held = this.node.mempool.held(digest);
+      if (held === null || !this.#sameProof(held, value)) return false;
+    } catch {
+      return false;
+    }
+    this.#remember(id, 'open');
+    this.#opened(digest, id);
+    return true;
+  }
+
+  // Two transactions of one digest: are their proofs the same bytes?
+  #sameProof(x, y) {
+    try {
+      const a = this.node.proofWire(x.proof);
+      const b = this.node.proofWire(y.proof);
+      return Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
+    } catch {
+      return false;
+    }
+  }
+
+  // (The digest of a transaction in the open, for the day the mempool lets it go: #out. No
+  // more of them than are seen.)
+  #opened(digest, id) {
+    this.opened.delete(digest);
+    if (this.opened.size >= this.limits.seenMax) this.opened.delete(this.opened.keys().next().value);
+    this.opened.set(digest, id);
+    this.#openKey(id, digest);
+  }
+
+  // (The entry of what is in the open under this hash of its bytes: #openShown.)
+  #openKey(id, key) {
+    this.openKeys.delete(id);
+    if (this.openKeys.size >= this.limits.seenMax) this.openKeys.delete(this.openKeys.keys().next().value);
+    this.openKeys.set(id, key);
   }
 
   #remember(id, state) {
@@ -2925,151 +4474,263 @@ export class QPeers {
   }
 
   // Into the stem. `from`: the peer that passed it on, or null for this node's own.
-  #stemIn(kind, wire, value, from) {
+  // notTaken: whom to tell if it is refused when it is opened (submitTx), or null.
+  // sees: what its giver is shown of the pools (#seesOf), or null for this node's own wallet and
+  // miner. What is in the open here and not shown to it yet counts here as not held.
+  // told: the verdict on the proof of what is handed in, where it was checked before (#handInCheck).
+  #stemIn(kind, wire, value, from, notTaken = null, sees = from === null ? null : this.#seesOf(from), told = null) {
     const fail = (reason) => ({ ok: false, reason });
     const id = wireId(wire);
-    if (this.seen.has(id)) return fail('known');
+    // (A hand-in of this node's own, of bytes its stem holds, whoever gave them to the
+    // stem: known, whatever the list of what was seen still says (it is bounded). The wallet
+    // that hands its send in again while the stem holds it is told ok.)
+    // (That hand-in is checked all the same, with nothing kept of the check: it costs what
+    // it costs a node that does not hold the bytes.)
+    // (After the mempool's rule below, which every node answers by, and before anything
+    // else: `mine`.)
+    const known = this.#knownTo(sees, kind, value, id);
+    const mine = from === null && this.stem.has(id) && !known;
+    if (!mine && (known || this.seen.get(id) === 'stem')) return fail('known');
     // A spend of a coin the mempool holds a spend of: refused from its public half, before
-    // any proof is checked. (The mempool is what every node shows: nothing is told by it.)
-    const keys = this.#shown(kind, value);
+    // any proof is checked. (By what its giver is shown of the mempool: nothing is told by it.)
     // A valid replacement of a send the mempool holds (R99) is let through to its check: the
     // rule is the mempool's, from public halves alone, and it counts the copies.
-    if (keys.some((k) => this.node.mempool.keys.has(k))) {
-      const r = this.node.mempool.replaceable(value, keys);
-      if (typeof r === 'string') return fail(r);
+    const keys = this.#shown(kind, value);
+    const refused = this.#refusedTo(sees, value, keys);
+    if (refused !== null) return fail(refused);
+    if (mine) {
+      const again = this.#handInCheck(sees, () => this.#stemable(kind, value, keys, sees), told);
+      // (And it goes where a first hand-in goes at a node that never saw it: to the edge of
+      // the node's own slot, or a chosen peer, whatever gave the held copy. An edge is sent a stem once,
+      // #stemSend; the held stem keeps its slot, its edge and its embargo.)
+      if (again.ok && this.stem.has(id)) {
+        const s = this.stem.get(id);
+        // (One that waits for a first hop at a node with no chosen node any more: its wait is
+        // over here, #unled, so that the peer it goes to is its edge. Left with none, it would
+        // go to a second found peer at the next look at the held stems, an epoch later.)
+        // (By the own slot of now, the one a hand-in goes by. With no peer for it the wait
+        // goes on: nobody is sent it, and a node chosen again in that time is its first hop.)
+        if (s.own && !s.edge && !s.unled && s.avoid.size === 0 && !this.chosen() && !s.given && this.#wasRuled(s)) {
+          s.slot = this.#slotFor(null);
+          if (this.#edgeFor(s.avoid, s.slot)) this.#unled(s);
+          // (Its place and its slot are those of one given now all the same, `given`: a
+          // peer dialled later is sent it and one handed in after it in that order.)
+          else { this.#heldAnew(s); s.given = true; }
+        }
+        // (A hand-in of this node's own goes by the rule of its own, whoever gave the held copy.)
+        // (One whose wait for a first hop ended with none is sent to no other peer by a hand-in
+        // while a node is chosen: it stays on the way it has. A found peer sent it then would
+        // learn, with the one that has it, that it was handed in here before, as no other
+        // hand-in at this node goes to a found peer; and a chosen peer given it now could
+        // tell with the found one.)
+        // (Not the edge the stem has, where the own slot leads to another by now, an epoch
+        // later: a hand-in goes where a first one goes, whatever the node holds, so that one
+        // who hands a payment in and holds that edge does not learn that it was handed in
+        // here before.)
+        const edge = s.kind === 'tx' && this.chosen() ? (s.unled ? null : this.#ownEdge(new Set())) : this.#edgeFor(new Set(), this.#slotFor(null));
+        // (Each link that hands it in is told once if it is not taken. How many there are is
+        // bounded by the counted checks the hand-ins cost while its embargo lasts.)
+        if (notTaken !== null) s.notTaken.add(notTaken);
+        // (Never to a group that gave this node a copy, `avoid`: a held stem does not go
+        // back where it came from, on a hand-in either: that peer knows already that the node
+        // holds it, and is told no more.)
+        // (One of the node's own that no peer was sent yet and that has no edge, where no node
+        // is chosen, or a share, which is not under the rule of the chosen: the peer it goes to is its edge, as for one first handed in now. Left
+        // without, the next look at the held would send it to a second found peer.)
+        if (edge && s.own && !s.edge && s.sent.size === 0 && s.avoid.size === 0 && (s.kind !== 'tx' || !this.chosen())) {
+          s.slot = this.#slotFor(null);
+          this.#toEdge(id, s, edge);
+        } else if (edge && !s.avoid.has(this.#stemGroup(edge))) {
+          this.onEvent({ type: 'stem', kind: s.kind, id, own: s.own, to: edge.key });
+          // (With no room on that edge's link now it waits for it, as a first hand-in
+          // does: #stemsAgain sends it to the edges kept here as well as to the stem's own.)
+          (s.again ??= new Set()).add(edge);
+          this.#stemSend(id, s, edge);
+        }
+      }
+      return again.ok ? fail('known') : again;
     }
-    const checked = this.#check(kind, value);
+    // (This node's own is checked with nothing kept of the check, as a stem given by a peer
+    // is, #stemCheck: what a node kept of a send that is on its stem would be its alone.)
+    const checked = from === null ? this.#handInCheck(sees, () => this.#stemable(kind, value, keys, sees), told) : this.#stemable(kind, value, keys, sees);
     if (!checked.ok) return checked;
-    // A spend of a coin a held stem spends: the first keeps it, as in the mempool, unless it is
-    // a valid replacement of that stem (R99), which takes its place. This is found only after
-    // the check, never in place of it. What a node holds on its stem is not to be told, and a
-    // rival dropped unchecked would tell it: a prober that knows a transaction sends a rival
-    // with no proof, and the node that does not drop that peer for it is a node that holds the
-    // transaction.
-    if (keys.some((k) => this.stemKeys.has(k))) return this.#replaceHeld(kind, wire, value, keys, id, from);
-    // A copy past the third is refused whatever became of the copies before it (C-933 item
-    // 4): the count is the mempool's, which counts the copies held here on the stem too.
-    const replaced = this.node.mempool.copyNumber(value, keys);
-    if (replaced > REPLACE_MAX) return fail('replace_limit');
+    // (Whatever else of its coin is held on the stem here, it is held as well, a stem of its
+    // own: no stem is compared with another, and what is held is not to be told.)
     if (this.stem.size >= this.limits.stemPoolMax) {
       // Room is made with what was passed on, the oldest first, by opening it. Where all is
       // this node's own, a stem passed on is opened at once and one of its own takes the
-      // place of the oldest: no peer makes a node open its own before their time.
+      // place of the oldest: no other peer makes a node open its own before their time. (An own
+      // peer's are the node's own here too; one a peer gave a copy of counts as passed on.)
       let out = null;
       for (const [k, s] of this.stem) {
-        if (s.own) continue;
+        if (s.own && s.avoid.size === 0) continue;
         out = k;
         break;
       }
-      if (out === null && from) {
+      if (out === null && !this.#isOwn(from)) {
         this.onEvent({ type: 'stem', kind, id, own: false, to: null });
-        return this.#openIn(kind, wire, value, null, id);
+        return this.#openIn(kind, wire, value, null, id, sees);
       }
-      this.#open(out ?? this.stem.keys().next().value);
+      this.#open(out ?? this.stem.keys().next().value, null, null, true);
     }
-    this.#remember(id, 'stem');
+    // (What is in the open here already, and its giver is not shown yet, goes along the stem as
+    // it would from a node without it, until it is shown to all: #route, #open.)
+    if (this.seen.get(id) !== 'open') this.#remember(id, 'stem');
     // Held aside, out of the mempool and the share pool, until it is in the open. Of the
-    // peer that gave it only its group is kept (`from`, #stemGroup; `own`: no one gave
-    // it), not the connection: the stem never goes to an edge of it (#edgeFor). And a
-    // copy from its address group is not answered: the group is not one of those that
-    // are (#copier).
-    const group = from === null ? null : peerCopyGroup(from.host);
-    const held = { id, kind, wire, value, keys, replaced, own: from === null, from: from === null ? null : this.#stemGroup(from), avoid: new Set(from === null ? [] : [this.#stemGroup(from)]), slot: null, edge: null, timer: null, sent: new Set(), groups: new Remembered(this.limits.heldGroupsMax) };
-    // The group that gave it has had its one answer: this check.
-    if (group !== null) held.groups.add(group);
-    this.stem.set(id, held);
-    keys.forEach((k) => this.stemKeys.set(k, id));
-    this.node.mempool.noteCopy(value, keys);
-    this.rejects.delete(id);
+    // peer that gave it only its group is kept (`from`, #stemGroup), not the connection: the
+    // stem never goes to an edge of it (#edgeFor). Nothing is kept of who was answered: every
+    // copy is read (#stemRead).
+    const held = { id, kind, wire, value, keys, notTaken: new Set(notTaken === null ? [] : [notTaken]), own: this.#isOwn(from), from: from === null ? null : this.#stemGroup(from), avoid: new Set(this.#avoidFor(from)), slot: null, edge: null, timer: null, sent: new Set() };
+    this.#hold(held);
+    if (from !== null) this.rejects.delete(this.#givenBy(from, id));
     this.#route(id, from);
     return { ok: true };
   }
 
-  // A held stem leaves the pool.
+  // The node took a block: a held payment that shows a coin or a mark the chain now has as spent
+  // (every one of that coin that is held), and a held share the chain has or that is too old for
+  // it, are over. They are held no more: sent to no other edge, and not opened. (Read from
+  // public halves and the chain alone, one look for each held share and each coin or mark a held
+  // payment shows. A block that is left again gives back what it held: QNode.)
+  #stemOver() {
+    if (this.stem.size === 0 || this.node.halted) return;
+    // (A read that fails here is no part of the block's taking: the stems stay held, and
+    // are looked at again after the next block.)
+    try {
+      const { spent, claimed, lockSpent } = this.node.ledger;
+      const seated = new Set(this.node.seatList().map((w) => hex(headerId(w.header))));
+      const over = new Set();
+      for (const [k, ids] of this.stemKeys) {
+        if (spent.has(k) || claimed.has(k) || lockSpent.has(k)) ids.forEach((id) => over.add(id));
+      }
+      for (const [id, s] of this.stem) {
+        if (s.kind === 'share' && (seated.has(hex(headerId(s.value.header))) || SHARE_OVER.has(this.node.shareBefore(s.value).reason))) over.add(id);
+      }
+      over.forEach((id) => this.#unhold(id));
+    } catch {
+      // held on
+    }
+  }
+
+  // A stem in the pool, by its id and by the coins and marks it shows.
+  #hold(s) {
+    this.stem.set(s.id, s);
+    for (const k of s.keys) {
+      if (!this.stemKeys.has(k)) this.stemKeys.set(k, new Set());
+      this.stemKeys.get(k).add(s.id);
+    }
+  }
+
+  // A held stem leaves the pool. It is not seen as on the stem any more: what is seen as that
+  // is held, whatever comes after (#openIn says what it is then).
   #unhold(id) {
     const s = this.stem.get(id);
     this.timers.clear(s.timer);
     this.waits.delete(s.timer);
     this.stem.delete(id);
-    s.keys.forEach((k) => this.stemKeys.delete(k));
+    if (this.seen.get(id) === 'stem') this.seen.delete(id);
+    for (const k of s.keys) {
+      const ids = this.stemKeys.get(k);
+      ids?.delete(id);
+      if (ids?.size === 0) this.stemKeys.delete(k);
+    }
     return s;
   }
 
-  // A checked stem that spends what a held stem spends: a valid replacement of it (R99:
-  // mempool.js replacementFault, the held copy's count carried) takes its place in the stem,
-  // with the held copy's slot, edge, giver and embargo, so it goes the way the original went
-  // and is opened when the original would have been; it is sent down that edge at once.
-  // Anything else is refused, and the held copy stays. `from`: the peer that gave this copy,
-  // or null for this node's own. Its group has had its answer, as the giver of any stem has
-  // (#copier); and the copy never goes back to it (C-933 item 3): where the held edge is of
-  // the giver's group, the copy goes to another edge, as a stem from that peer would, and
-  // with none it waits here for its embargo.
-  #replaceHeld(kind, wire, value, keys, id, from = null) {
-    const ids = new Set(keys.map((k) => this.stemKeys.get(k)).filter((x) => x !== undefined));
-    const s = ids.size === 1 ? this.stem.get([...ids][0]) : null;
-    const number = this.node.mempool.copyNumber(value, keys);
-    const fault = s ? replacementFault(value, keys, { tx: s.value, keys: s.keys, replaced: number - 1 }, this.node.ledger.book) : 'conflict';
-    if (fault !== null) return { ok: false, reason: fault === 'conflict' ? 'stem_conflict' : fault };
-    this.stem.delete(s.id);
-    s.keys.forEach((k) => this.stemKeys.delete(k));
-    Object.assign(s, { id, wire, value, keys, replaced: number, sent: new Set() });
-    this.node.mempool.noteCopy(value, keys);
-    this.#remember(id, 'stem');
-    this.stem.set(id, s);
-    keys.forEach((k) => this.stemKeys.set(k, id));
-    this.rejects.delete(id);
-    // The groups answered are those of this copy: it is a new transaction, which no group
-    // has had an answer for but the one that gave it (C-934 item 2: the original's were
-    // carried, so a copy from the original's giver went unread where any other node reads it).
-    s.groups = new Remembered(this.limits.heldGroupsMax);
-    if (from !== null) s.groups.add(peerCopyGroup(from.host));
-    // Every group that gave the stem a copy is left out of where it goes, now and when its
-    // edge goes (#retryHeld): an edge of one of them is given up for another, or for none,
-    // and then the copy waits for its embargo (C-934 item 1).
-    // (At most limits.heldGroupsMax groups are kept; this giver's is left out all the same.)
-    if (from !== null && s.avoid.size < this.limits.heldGroupsMax) s.avoid.add(this.#stemGroup(from));
-    const avoid = new Set(s.avoid);
-    if (from !== null) avoid.add(this.#stemGroup(from));
-    let edge = s.edge;
-    if (edge && avoid.has(this.#stemGroup(edge))) {
-      edge = this.#edgeFor(avoid, s.slot);
-      s.edge = edge;
+  // The stem `s` has ended and the open did not take what it held (`r`): each wallet link that
+  // handed it in here, and was answered ok, is told why (submitTx notTaken), and nobody else is. Not
+  // told where the mempool holds that transaction already. With the reason go the entries in the
+  // open that stood in its way ({ id, since } of each): the reason says that they are here.
+  #notTaken(s, r) {
+    if (r.ok || s.notTaken.size === 0) return;
+    const digest = itemDigest(s.value, this.node.ledger.book);
+    if (this.node.mempool.held(digest.toString('hex')) !== null) return;
+    const by = this.node.mempool.against(s.keys);
+    for (const tell of s.notTaken) {
+      try {
+        tell(digest, String(r.reason), by);
+      } catch {
+        // (A listener that fails changes nothing here.)
+      }
     }
-    this.onEvent({ type: 'stem', kind, id, own: s.own, to: edge ? edge.key : null });
-    if (edge) this.#stemSend(id, s, edge);
-    return { ok: true };
   }
 
-  // A stem this node refused is remembered for a short while with the reason, and answered
-  // from that without being read again, whoever sends it. The reason was for the chain as it
-  // stood: when the tip has moved it counts no more. What had no verdict is not remembered.
-  #reject(id, reason) {
+  // A stem this node refused for a fault of its sender's (txFault, shareFault: a proof that does
+  // not hold, a malformed item), which is the same at every node, is remembered for a short
+  // while with the reason, and answered from that without being read again, whoever of the
+  // sender's address group sends it (#givenBy).
+  // The reason was for the chain as it stood: when the tip has moved it counts no more. Any
+  // other refusal (no room, a coin spent in the open, a limit) is this node's own state: it is not
+  // remembered (#stemRead), and the next copy is checked as at a node that never had one.
+  #reject(peer, wireOf, reason) {
     if (noVerdict(reason)) return;
+    const id = this.#givenBy(peer, wireOf);
     if (!this.rejects.has(id) && this.rejects.size >= this.limits.stemRejectMax) this.rejects.delete(this.rejects.keys().next().value);
     this.rejects.delete(id);
     this.rejects.set(id, { reason, until: this.now() + this.limits.stemRejectMs, tip: this.node.tip.id });
   }
 
-  #rejected(id) {
+  // A transaction a peer sent in the open and the mempool had no room for: remembered for as
+  // long as a refused stem is, and no longer than the tip stands and nothing has left the
+  // mempool. Room comes when something leaves it: with a block, or when a richer
+  // transaction puts out more than it needs or a held one is replaced (`outs`). So each
+  // transaction that leaves lets a noted one be checked once more: within the peers' check
+  // time, as a first copy is. (One narrow case more gives room and is not looked for: a
+  // transaction that comes in can free one the mempool kept for the next block, which a
+  // richer one may then put out. A copy that comes after the 30 s is read as ever.) It is
+  // remembered for the address group that gave it (#givenBy): another finds it as at a node
+  // that never had it, or a node reached at two addresses would show that both are one.
+  #noRoom(peer, wireOf) {
+    const id = this.#givenBy(peer, wireOf);
+    if (!this.full.has(id) && this.full.size >= this.limits.stemRejectMax) this.full.delete(this.full.keys().next().value);
+    this.full.delete(id);
+    this.full.set(id, { until: this.now() + this.limits.stemRejectMs, tip: this.node.tip.id, outs: this.outs });
+  }
+
+  // A share that showed its work and came before its time is remembered until its time comes, so many
+  // at the most, by its header, and no copy of it that the same address group gives is read or kept until
+  // then: the answer is the same for every copy, and its hash has been paid for once. And for a while more,
+  // drawn at random: a copy that costs a hash the moment its time comes would tell the node's clock.
+  #aheadOfTime(peer, share) {
+    const id = this.#givenBy(peer, hex(headerId(share.header)));
+    const now = this.node.now();
+    if (this.ahead.size >= this.limits.stemRejectMax) for (const [k, until] of this.ahead) if (until <= now) this.ahead.delete(k);
+    if (!this.ahead.has(id) && this.ahead.size >= this.limits.stemRejectMax) this.ahead.delete(this.ahead.keys().next().value);
+    this.ahead.set(id, decodeHeader(share.header).timeMs - HEADER_AHEAD_MS + BigInt(Math.floor(this.random() * this.limits.aheadMoreMs)));
+  }
+
+  #aheadStill(peer, share) {
+    if (this.ahead.size === 0) return false;
+    let id;
+    try {
+      id = this.#givenBy(peer, hex(headerId(share.header)));
+    } catch {
+      // A header that does not read is no early one: what reads the share next says what is wrong with it.
+      return false;
+    }
+    const until = this.ahead.get(id);
+    if (until === undefined) return false;
+    if (until > this.node.now()) return true;
+    this.ahead.delete(id);
+    return false;
+  }
+
+  #noRoomStill(peer, wireOf) {
+    const id = this.#givenBy(peer, wireOf);
+    const r = this.full.get(id);
+    if (!r) return false;
+    if (r.until > this.now() && r.outs === this.outs && r.tip.equals(this.node.tip.id)) return true;
+    this.full.delete(id);
+    return false;
+  }
+
+  #rejected(peer, wireOf) {
+    const id = this.#givenBy(peer, wireOf);
     const r = this.rejects.get(id);
     if (!r) return null;
     if (r.until > this.now() && r.tip.equals(this.node.tip.id)) return r.reason;
     this.rejects.delete(id);
     return null;
-  }
-
-  // May this peer's stem copy of a held stem be answered? Once for each address group, however
-  // many peers and connections the group has, and for every group that comes (owner ruling,
-  // C-864: "every node answers each group once"): the time for checks bounds the work, not
-  // a count. The group that gave the node the stem has had its answer (#hold puts it in), so
-  // a node that was given a stem and one whose own stem it is remember the same groups after
-  // the same copies, and answer the same ones. No more than limits.heldGroupsMax groups are
-  // remembered for a stem; the oldest is forgotten first, and would be answered once more.
-  #copier(held, peer) {
-    const group = peerCopyGroup(peer.host);
-    if (held.groups.has(group)) return false;
-    held.groups.add(group);
-    return true;
   }
 
   // Is there time left for a check this peer asks of the node? A check is dear (a proof, or
@@ -3154,12 +4815,27 @@ export class QPeers {
     return Math.min(this.limits.checkBurstMs / 2, Math.max(c.cur, c.prev));
   }
 
+  // Make a check of this node's own (`fn`): what its wallet or its miner hands in, or a stem that
+  // is opened. It counts in what a new connection owes, as a check made for a peer does, and is
+  // charged to no peer: what is owed does not tell whose the check was. (Not private: the miner
+  // port hashes a share before it hands it in, sentinel/src/miner_service.js.)
+  ownCheck(fn) {
+    const from = this.now();
+    try {
+      return fn();
+    } finally {
+      this.#checkCost(Math.max(0, this.now() - from));
+    }
+  }
+
   // Make a check for this peer (`fn`) and take the time it took: from its side, and from the
   // peer's own part when it was read from that. What the node asked for itself (`left` is
   // null: the headers of a sync) is read whatever time is left, and taken from the peer's
   // part. Neither is ever owed more than what may be spent at once, so one long answer
   // does not shut a peer or a side out for long.
   #timed(peer, left, fn) {
+    // (What it had made up by now counts first.)
+    this.#checkPart(peer);
     const from = this.now();
     try {
       return fn();
@@ -3201,13 +4877,23 @@ export class QPeers {
   // Check a stem of this peer (`fn`), every proof and hash made anew. (A share's hash made
   // anew costs what a share in the open costs, one key set-up and one hash, so the time
   // for checks, sized for that (limits.shareCheckMs), gives a node that is handed shares
-  // as stems twice the honest rate as well: owner ruling, C-885; pow.js.)
-  #stemCheck(peer, left, fn) {
-    return this.#timed(peer, left, () => this.node.verifyAnew(fn));
+  // as stems twice the honest rate as well: owner ruling, C-885; pow.js. While the node does
+  // a sync's work beside its thread such a hash, of a stem or of a share in the open, costs
+  // two set-ups and two hashes, pow.js hashAnew, and the rate is about the honest one for as
+  // long as that work runs.)
+  // `keep`: whether what the check makes is kept (a verdict, a hash). Not for what stays on
+  // the stem; only for what this check itself takes into the open.
+  // told: the verdict on its proof, where it was checked before (#checkBeside).
+  #stemCheck(peer, left, fn, keep = false, told = null) {
+    return this.#timed(peer, left, () => this.#told(told, () => this.node.verifyAnew(fn, keep)));
+  }
+
+  #told(told, fn) {
+    return told === null ? fn() : this.node.withVerdict(told, fn);
   }
 
   // Send a held stem down its edge, or hold it. (What was passed on is held only where there
-  // is an edge for it: #onRelayed opens the rest at once.)
+  // is an edge for it: #stemRead opens the rest at once.)
   #route(id, from) {
     const s = this.stem.get(id);
     // The slot a stem is first sent by is kept with it: when its edge goes, it goes on by
@@ -3219,20 +4905,56 @@ export class QPeers {
     // No edge of a group that gave it a copy (s.avoid), nor of this giver's (C-935 item 1: a
     // copy went by its own giver's group alone, so it could go to the group of the first).
     const slot = this.#slotFor(from);
-    if (s.slot === null) s.slot = slot;
-    const avoid = new Set(s.avoid);
-    if (from !== null) avoid.add(this.#stemGroup(from));
-    const edge = this.#edgeFor(avoid, slot);
-    if (edge) this.#toEdge(id, s, edge);
+    // (What goes by the rule of the node's own goes by no slot and keeps none: the first copy
+    // a peer gives sets the slot, as for a stem that peer gave first.)
+    const byRule = this.#isOwn(from) && s.kind === 'tx' && !s.unled && this.chosen();
+    if (s.slot === null && !byRule) s.slot = slot;
+    // (One that waited for a first hop, given again by the node's own pool where no node is
+    // chosen any more: it goes to a found peer now, and takes its place as one given now.)
+    if (this.#isOwn(from) && !this.chosen() && !s.given && this.#wasRuled(s) && s.avoid.size === 0) { this.#heldAnew(s); s.slot = slot; s.given = true; }
+    const avoid = new Set([...s.avoid, ...this.#avoidFor(from)]);
+    // (A copy a peer gave goes that peer's way, whoever's the held stem is: another has the
+    // payment already, and the way a copy goes must not tell its giver whose it is.)
+    // (What this node's own wallet or pool gives goes by the rule of its own, also where the
+    // stem is held as a peer's.)
+    // (One that went on after its wait stays on the way it has while a node is chosen, given
+    // again by the node's own pool as handed in again, #stemIn: no other peer is sent it.)
+    const stays = this.#isOwn(from) && s.kind === 'tx' && s.unled && this.chosen();
+    const edge = byRule ? this.#ownEdge(avoid) : stays ? null : this.#edgeFor(avoid, slot);
+    // (The wait of this node's own for a first hop is counted from here: #ownWaits.)
+    const hopless = !edge && this.#ownRule(s);
+    if (hopless) { s.hopless ??= this.now(); s.given = false; }
+    if (edge && byRule && (s.avoid.size > 0 || this.#foundHas(s)) && s.edge !== edge) {
+      // (A stem a peer gave a copy of stays on that peer's way, with an edge or waiting for
+      // one: the chosen peer is sent it beside, as on a hand-in of a held stem, #stemIn.)
+      this.onEvent({ type: 'stem', kind: s.kind, id, own: s.own, to: edge.key });
+      (s.again ??= new Set()).add(edge);
+      this.#stemSend(id, s, edge);
+    } else if (edge) this.#toEdge(id, s, edge);
     else this.onEvent({ type: 'stem', kind: s.kind, id, own: s.own, to: null });
-    // This node's own waits for an edge or for its embargo: it is never the first to tell it
-    // widely by choice.
-    if (!s.timer) s.timer = this.#later(() => this.#open(s.id), this.#wait(this.limits.embargoMeanMs, this.limits.embargoMaxMs));
+    // This node's own waits for an edge or for its embargo. (One that is in the open here
+    // already is held no longer than until it is shown to all.)
+    const e = this.#openEntry(id);
+    const most = e === null ? this.limits.embargoMaxMs : Math.max(0, e.since + this.limits.fluffMaxMs - Number(this.node.now()));
+    if (!s.timer) s.timer = this.#later(() => this.#embargoOver(s), Math.min(most, hopless ? this.limits.ownHopWaitMs : Infinity, this.#wait(this.limits.embargoMeanMs, this.limits.embargoMaxMs)));
   }
 
   // A peer is sent a stem once.
   #toEdge(id, s, edge) {
+    // (Also one that was held before a node was chosen and goes to a chosen peer now: #wasRuled.)
+    if (this.#ownRule(s)) { s.ruled = true; s.given = false; }
     s.edge = edge;
+    // (A first hop that came while this node's own payment waited for one: it is held for it
+    // as long as one newly sent on, and its wait for a first hop is over. #ownWaits.)
+    if (s.hopless !== undefined) {
+      s.hopless = undefined;
+      this.timers.clear(s.timer);
+      this.waits.delete(s.timer);
+      s.timer = this.#later(() => this.#embargoOver(s), this.#wait(this.limits.embargoMeanMs, this.limits.embargoMaxMs));
+    }
+    // (What still waited for another edge's link waits no more, as when the stem's own edge
+    // changes: #stemsAgain.)
+    s.again = undefined;
     this.onEvent({ type: 'stem', kind: s.kind, id, own: s.own, to: edge.key });
     this.#stemSend(id, s, edge);
   }
@@ -3241,20 +4963,24 @@ export class QPeers {
   // that edge, here where it is held already, and is sent when the edge's socket next
   // takes something (C-884 item 5: it was left out as what a node tells all is, and
   // went nowhere until its embargo). The edge is not hung up on for it.
+  // (Nor is it sent what is in the open here and shown to it by now: it is told that so.)
   #stemSend(id, s, edge) {
     if (s.sent.has(edge)) return;
+    const e = this.#openEntry(id);
+    if (e !== null && this.#seesOf(edge)(e)) return;
     if (this.#send(edge, peerSay.relay(s.kind, s.wire, true), true)) s.sent.add(edge);
     else edge.stemsWait.add(id);
   }
 
   // The edge's socket took something: the stems that waited for room on its link are
-  // sent now, those that have room; the rest wait on.
+  // sent now, those that have room; the rest wait on. (Not one that a peer of the edge's group
+  // gave a copy of meanwhile, where it waited only for a copy's way.)
   #stemsAgain(edge) {
     const ids = [...edge.stemsWait];
     edge.stemsWait.clear();
     for (const id of ids) {
       const s = this.stem.get(id);
-      if (s?.edge === edge) this.#stemSend(id, s, edge);
+      if (s && (s.edge === edge || (s.again?.has(edge) && !s.avoid.has(this.#stemGroup(edge))))) this.#stemSend(id, s, edge);
     }
   }
 
@@ -3265,26 +4991,119 @@ export class QPeers {
   // embargo. (Were those passed on opened when their edge goes, a peer that is the edge
   // could close its link and see which stems stay back: the node's own.)
   #retryHeld() {
-    for (const [id, s] of this.stem) {
-      if (s.edge) continue;
+    // (One that waited for a first hop, at a node that has no chosen node any more, goes as at
+    // the end of its wait: with its place among the held anew, and so after the others, that
+    // the order in which they are sent is the order in which they are held.)
+    const waited = (s) => this.#wasRuled(s) && !this.#ownRule(s) && !s.given;
+    const send = (s) => {
+      if (this.stem.get(s.id) !== s || s.edge) return;
       if (!this.epoch) this.#startEpoch();
-      const edge = this.#edgeFor(s.avoid, s.slot);
-      if (edge) this.#toEdge(id, s, edge);
+      const edge = this.#edgeOf(s, s.avoid, s.slot ?? this.#slotFor(null));
+      if (!edge) return;
+      if (waited(s)) this.#heldAnew(s);
+      this.#toEdge(s.id, s, edge);
+    };
+    const held = [...this.stem.values()].filter((s) => !s.edge);
+    for (const s of held) if (!waited(s)) send(s);
+    for (const s of held) if (waited(s)) send(s);
+  }
+
+  // A payment that was to be opened is refused by a rule that needs no proof (#early). Its stem here,
+  // if there was one, is over all the same.
+  #openRefused(id, early) {
+    this.#ends(this.stem.has(id) ? this.#unhold(id) : null, () => early);
+    this.onEvent({ type: 'open', kind: 'tx', id, ok: false, reason: early.reason });
+    if (this.seen.get(id) !== 'open' && !this.stem.has(id)) this.seen.delete(id);
+  }
+
+  // The embargo of a held stem has ended: it is opened, a payment once its proof is checked off the
+  // thread. It is held until then, and may be over before (opened by a peer's copy, or mined).
+  #embargoOver(s) {
+    const held = () => this.stem.get(s.id) === s;
+    if (!held()) return undefined;
+    if (this.#knownTo(null, s.kind, s.value, s.id)) return this.#open(s.id);
+    if (this.#ownWaits(s)) return undefined;
+    if (!this.#beside(s.kind)) return this.#open(s.id);
+    // (Where the node itself fails here the stem is held on, for another wait.)
+    const again = (e) => {
+      this.onEvent({ type: 'error', reason: String(e?.message ?? e) });
+      if (held() && !this.closed) s.timer = this.#later(() => this.#embargoOver(s), this.#wait(this.limits.embargoMeanMs, this.limits.embargoMaxMs));
+    };
+    let early;
+    try {
+      early = this.#early(null, s.value, s.id);
+    } catch (e) {
+      return again(e);
+    }
+    if (early !== null) return this.#openRefused(s.id, early);
+    this.#inTurn('stem', { group: 'stem', refused: 0, over: () => !held(), idle: () => this.#early(null, s.value, s.id) !== null }, s.value).then((told) => {
+      if (told === null || !held() || this.closed) return;
+      // (The first hop may have gone while the proof was checked: asked again.)
+      if (told === LOOK_AGAIN) this.#embargoOver(s);
+      else if (!this.#ownWaits(s)) this.#open(s.id, null, told);
+    }).catch(again);
+    return undefined;
+  }
+
+  // End a stem here: into the open. sees: what the peer whose copy ends it is shown (#openIn).
+  // told: the verdict on its proof, where it was checked before. room: its place is needed (#ends).
+  #open(id, sees = null, told = null, room = false) {
+    if (!this.stem.has(id)) return undefined;
+    const s = this.#unhold(id);
+    // (In the open here already: nothing is left to do.)
+    if (sees === null && this.#knownTo(null, s.kind, s.value, id)) return { ok: true };
+    return this.#ends(s, () => this.ownCheck(() => this.#told(told, () => this.#openIn(s.kind, s.wire, s.value, null, id, sees))), room);
+  }
+
+  // What became of the stem `s`, held no more, as it is opened (`fn`): told to the links that
+  // handed it in (#notTaken), also where the node itself fails in the opening. But where no verdict on it
+  // could be had (noVerdict) nothing became of it: it is held on, for another wait, whoever's copy or
+  // whichever way ended it. room: not then, for its place is needed.
+  #ends(s, fn, room = false) {
+    let r = { ok: false, reason: 'node_fault' };
+    try {
+      r = fn();
+      return r;
+    } finally {
+      if (s !== null && !room && !this.closed && !r.ok && noVerdict(r.reason)) this.#holdOn(s, r.reason);
+      else if (s !== null) this.#notTaken(s, r);
     }
   }
 
-  // End a stem here: into the open.
-  #open(id) {
-    if (!this.stem.has(id)) return undefined;
-    const s = this.#unhold(id);
-    return this.#openIn(s.kind, s.wire, s.value, null, id);
+  // Hold the stem `s` again, as it was.
+  #holdOn(s, reason) {
+    this.onEvent({ type: 'error', reason: String(reason) });
+    if (this.seen.get(s.id) !== 'open') this.#remember(s.id, 'stem');
+    this.#hold(s);
+    s.timer = this.#later(() => this.#embargoOver(s), this.#wait(this.limits.embargoMeanMs, this.limits.embargoMaxMs));
   }
 
-  // Take a transaction or share in the open and tell every peer but its sender, each after a
-  // wait of its own. Every node does the same for its own and for others': nothing in what is
-  // sent tells them apart.
-  #openIn(kind, wire, value, from, id) {
-    const r = kind === 'tx' ? this.node.submitTx(value) : this.node.submitShare(value);
+  // The entry of what is in the open here under this hash of its bytes ({ id, since }), or null.
+  #openEntry(id) {
+    if (this.seen.get(id) !== 'open') return null;
+    const key = this.openKeys.get(id);
+    const share = this.node.shares.held.get(key);
+    if (share) return { id: key, since: share.since };
+    return this.node.mempool.entries.find((x) => x.id === key) ?? null;
+  }
+
+  // Take a transaction or share in the open and tell every peer but its sender, each after the
+  // wait of its address group. Every node does the same for its own and for others': nothing in
+  // what is sent tells them apart.
+  // sees: what the peer that gave it is shown of the pools, or null where none did. What stands
+  // in its way here and is not shown to that peer yet is not to be told by the time it takes: it
+  // is checked first, once, and then goes the way of what stands there (#hiddenBar).
+  #openIn(kind, wire, value, from, id, sees = null) {
+    const bar = this.#hiddenBar(sees, kind, value);
+    if (bar !== null) {
+      const checked = bar.check ? this.node.unkept(() => this.#check(kind, value, sees)) : { ok: true };
+      const r = checked.ok ? bar.r : checked;
+      if (!r.ok) this.onEvent({ type: 'open', kind, id, ok: false, reason: r.reason });
+      return r;
+    }
+    // (What is taken into the open is checked and kept as every node keeps it, also inside
+    // a stem's check, which keeps nothing; of what is not taken nothing is kept.)
+    const r = this.node.keeping(() => (kind === 'tx' ? this.node.submitTx(value) : this.node.submitShare(value)), (res) => res?.ok === true);
     this.onEvent({ type: 'open', kind, id, ok: r.ok, reason: r.reason });
     // What the node holds in the open is remembered as seen, and no copy of it is looked at
     // again. What it could not take is not: it may be offered again, when the node can take
@@ -3293,28 +5112,36 @@ export class QPeers {
     if (r.ok || r.reason === 'share_known') this.#remember(id, 'open');
     else this.seen.delete(id);
     if (!r.ok) return r;
-    // A copy of the send held here on its stem is held no more when this one, now in the
-    // open, is a valid replacement of it (R99): its stem is over, and it is not opened after
-    // this one. A copy this one does not replace (an older one, or one that pays no more:
-    // C-933 item 2) stays held on its own embargo, and when that ends it is opened and
-    // replaces this one in the mempool if it is a valid replacement of it.
+    // (The entry as the pool that took it holds it: its waits are drawn from the pool's id, as
+    // for a list that is asked for, not from `id`, which is of the bytes on the wire.)
+    let e;
     if (kind === 'tx') {
-      const shown = this.#shown(kind, value);
-      const others = new Set(shown.map((k) => this.stemKeys.get(k)).filter((other) => other !== undefined && other !== id));
-      for (const other of others) {
-        const s = this.stem.get(other);
-        if (s && replacementFault(value, shown, { tx: s.value, keys: s.keys, replaced: this.node.mempool.copyNumber(value, shown) - 1 }, this.node.ledger.book) === null) this.#unhold(other);
-      }
+      const digest = itemDigest(value, this.node.ledger.book).toString('hex');
+      this.#opened(digest, id);
+      e = this.node.mempool.entries.find((x) => x.id === digest);
+    } else {
+      const key = hex(r.id);
+      this.#openKey(id, key);
+      e = { id: key, since: this.node.shares.held.get(key).since };
     }
+    // (Another payment of the same coin that is held on the stem here stays held, on its own
+    // embargo: when that ends it is opened, and the mempool's rules say which stands.)
     const msg = peerSay.relay(kind, wire, false);
     for (const p of this.peers) {
       if (!p.hello || p === from || p.known.has(id)) continue;
       p.known.add(id);
-      const wait = this.#wait(this.limits.fluffMeanMs, this.limits.fluffMaxMs);
-      if (wait === 0) this.#send(p, msg, true);
-      else this.#later(() => this.#send(p, msg, true), wait);
+      // One place, one wait (#shownIn), whoever dialled: all the connections of an address
+      // group are told together, at the moment its links are shown the entry when they ask.
+      this.#tellIn(p, kind, e, { msg: () => msg, sure: false });
     }
     return r;
+  }
+
+  // This peer has these bytes: it is not told of them.
+  #hasIt(peer, id) {
+    peer.known.add(id);
+    const key = this.openKeys.get(id);
+    if (key !== undefined) peer.tells.delete(key);
   }
 
   #onRelayed(peer, kind, wire, stem) {
@@ -3324,15 +5151,22 @@ export class QPeers {
       // after its embargo.)
       if (peer.tokens.stems < 1) return undefined;
       peer.tokens.stems -= 1;
+    } else if (this.#beside(kind)) {
+      // (Payments in the open are counted the same way, by themselves: the time for checks is not
+      // asked for them.)
+      if (peer.tokens.opens < 1) return this.#unread(peer, kind);
+      peer.tokens.opens -= 1;
     }
     const id = wireId(wire);
-    // What is in the open here is known to be: no copy of it is looked at again.
-    if (this.seen.get(id) === 'open') {
-      if (!stem) peer.known.add(id);
+    // What is in the open here is known to be: no copy of it is looked at again. (Once it is
+    // shown to this peer: until then a copy is read and checked as at a node without it, but
+    // for a share told in the open, for its cost; see above.)
+    if (this.seen.get(id) === 'open' && ((kind === 'share' && !stem) || this.#openShown(this.#seesOf(peer), id))) {
+      if (!stem) this.#hasIt(peer, id);
       return undefined;
     }
     if (stem) {
-      const reason = this.#rejected(id);
+      const reason = this.#rejected(peer, id);
       if (reason !== null) return isFault(reason) ? this.#fault(peer, `${kind}:${reason}`) : undefined;
     }
     let value = wire;
@@ -3351,15 +5185,19 @@ export class QPeers {
   // which there is still no time stays where it is: null.)
   // (One that came into the open, or was refused, while it was kept is checked like any
   // stem when its turn comes, from this peer's time: the check finds what it is.)
-  #stemRead(peer, x, first) {
+  // told: the verdict on a payment's proof, checked off the thread (#checkBeside): its time is not
+  // the thread's, and none of the time for checks is asked for it or taken.
+  #stemRead(peer, x, first, told = null) {
     const { kind, wire, value, id } = x;
     const isFault = kind === 'tx' ? txFault : shareFault;
     if (!this.epoch) this.#startEpoch();
-    // A stem copy of what is held on the stem here (a loop, a probe, a resend) is answered
-    // as a new stem of it is by a node that does not hold it: read, checked once, and
-    // passed on or opened. Dropped unread, the time this node took and what it did not
-    // pass on would tell a prober that knows a transaction which nodes hold it, and so the
-    // way back to its wallet. (The current node's rule; C-852, C-853 item 3.)
+    if (kind === 'share' && this.#aheadStill(peer, value)) return undefined;
+    // Every stem copy of what is held on the stem here (a loop, a resend) is answered as a new
+    // stem of it is by a node that does not hold it: read, checked once, and passed on or
+    // opened, whoever gives it and however often it came (C-852, C-853 item 3).
+    // What is held
+    // here, and who gave it, is not to be told. The time for checks bounds the work for a share, the
+    // turns for a payment (#inTurn), and the stems one peer may hand over both (#onRelayed).
     // With no time left for checking this peer's stems, a stem is not read, held here or
     // not. The node says so (to itself: an event and a count), and the peer stays.
     // While the connection still owes what it started with (#checkTimeLeft), that is the
@@ -3368,14 +5206,26 @@ export class QPeers {
     // gives it once: a node hands the stems that waited for an edge to the peer it has
     // just dialled, whose connection is new there. (C-873: dropped, each waited at its
     // giver for its embargo and was opened there.)
-    const left = this.#checkTimeLeft(peer);
+    const sees = this.#seesOf(peer);
+    const beside = this.#beside(kind);
+    // (What any rule but the proof refuses is answered with no proof checked.)
+    // (One of a peer's at a time: the next is not looked at before.)
+    if (beside && told === null) {
+      if (peer.checking) return first ? this.#keep(peer, x) : null;
+      const early = this.#early(sees, value, id);
+      if (early === null) return this.#checkBeside(peer, x, first, (r) => this.#stemRead(peer, x, true, r));
+      if (!isFault(early.reason)) return undefined;
+      this.#reject(peer, id, early.reason);
+      return this.#fault(peer, `${kind}:${early.reason}`);
+    }
+    const left = beside ? 'own' : this.#checkTimeLeft(peer);
     if (left === null) {
       if (!first) return null;
       if (peer.checkTime.owes) return this.#keep(peer, x);
       return this.#stemUnread(peer, kind);
     }
     const held = this.stem.get(id);
-    if (held && !this.#copier(held, peer)) return undefined;
+    const { opens } = this.#routeOf(peer);
     // Every check of a stem is made anew, of one this node never saw as well: a share's
     // hash then costs the same whatever was hashed before it (pow.js).
     let r;
@@ -3386,30 +5236,39 @@ export class QPeers {
     // node that held it did that). A valid replacement of the mempool's copy is checked
     // anew and goes the held way, as such a node checks it (C-933 item 1: refused unread
     // here, the time it did not take told that this node held it).
-    const shown = held ? this.#shown(kind, value) : null;
-    const refused = shown?.some((k) => this.node.mempool.keys.has(k)) ? this.node.mempool.replaceable(value, shown) : null;
-    if (typeof refused === 'string') {
+    // (All of it by what this peer is shown of the mempool, `sees`, as in #stemIn.)
+    const keys = held ? this.#shown(kind, value) : [];
+    const refused = this.#refusedTo(sees, value, keys);
+    if (refused !== null) {
       r = this.#stemCheck(peer, left, () => ({ ok: false, reason: refused }));
-    } else if (this.epoch.opens || !this.#edgeFor(peer)) {
-      // What this node opens at once (an epoch that opens, or no edge for this peer) is
-      // taken in the open in the first place: one check, whether it was held or not. It is
-      // told to every peer, the one that gave it included.
+    } else if (opens || (!this.#isOwn(peer) && !this.#edgeFor(peer))) {
+      // What this node opens at once (this peer's stems are opened for the epoch, or there is no
+      // edge for them) is taken in the open in the first place: one check, whether it was held
+      // or not. It is told to every peer, the one that gave it included. (An own peer's waits
+      // for an edge or its embargo, as this node's own does.)
       // A held one is verified anew: a verdict this node remembers would make it quicker
       // than a node that never saw the proof.
       this.onEvent({ type: 'stem', kind, id, own: false, to: null });
-      r = this.#stemCheck(peer, left, () => (held ? this.#open(id) : this.#openIn(kind, wire, value, null, id)));
+      r = this.#stemCheck(peer, left, () => (held ? this.#open(id, sees) : this.#openIn(kind, wire, value, null, id, sees)), true, told);
     } else if (held) {
       // Checked as a new stem is (anew), then it goes this peer's way (never back to it).
-      r = this.#stemCheck(peer, left, () => this.#check(kind, value));
+      r = this.#stemCheck(peer, left, () => this.#stemable(kind, value, keys, sees), false, told);
       if (r.ok) {
         // Its giver's group is one the stem leaves out from now on, when its edge goes too
-        // (#retryHeld), as the group of a replacement's giver is (C-935 item 1). At most
-        // limits.heldGroupsMax groups are kept; #route leaves this giver's out all the same.
-        if (held.avoid.size < this.limits.heldGroupsMax) held.avoid.add(this.#stemGroup(peer));
+        // (#retryHeld; C-935 item 1). Every one is kept, as long as the stem is held: each cost
+        // a check, and those are bounded.
+        // (At a peer's first copy the stem takes its place among the held as one given now:
+        // the order in which held stems go on, and make room, tells nothing of an earlier hold.)
+        if (this.#ownKept(held) && !this.#isOwn(peer)) {
+          this.stem.delete(id);
+          this.stem.set(id, held);
+        }
+        for (const g of this.#avoidFor(peer)) held.avoid.add(g);
         this.#route(id, peer);
       }
-    } else r = this.#stemCheck(peer, left, () => this.#stemIn(kind, wire, value, peer));
-    if (!r.ok) this.#reject(id, r.reason);
+    } else r = this.#stemCheck(peer, left, () => this.#stemIn(kind, wire, value, peer), false, told);
+    if (!r.ok && isFault(r.reason)) this.#reject(peer, id, r.reason);
+    if (r.reason === 'share_time_ahead') this.#aheadOfTime(peer, value);
     return !r.ok && isFault(r.reason) ? this.#fault(peer, `${kind}:${r.reason}`) : undefined;
   }
 
@@ -3431,11 +5290,28 @@ export class QPeers {
   // as the headers of a sync are: kept, it could be past what is kept and dropped, and it
   // is never asked for again (CA P3-4). The asking bounds it: one at a time, no more than a
   // fresh block counts, each at a place the block's list names.
-  #openRead(peer, x, first, asked = false) {
+  // told: as in #stemRead. (What a block waits for is checked here at once; `asked` 'held', the
+  // answer to getHeld, is not.)
+  #openRead(peer, x, first, asked = false, told = null) {
     const { kind, wire, value, id } = x;
-    if (this.seen.get(id) === 'open') return undefined;
+    // (sees: what this peer is shown of the pools: #openIn, #onRelayed.)
+    const sees = this.#seesOf(peer);
+    if (this.seen.get(id) === 'open' && (kind === 'share' || this.#openShown(sees, id))) return undefined;
+    // A transaction a peer sent in the open that the mempool had no room for is not read
+    // again for a short while from the same address group, asked for or not, while
+    // the tip stands and nothing has left the mempool (#noRoom): the answer is the same for
+    // every copy. Held on the stem here or not, the same, so that the time it takes says
+    // nothing of what the node holds.
+    if (kind === 'tx' && this.#noRoomStill(peer, id)) {
+      peer.known.add(id);
+      return undefined;
+    }
     if (kind === 'share') {
-      const early = this.node.shareBefore(value);
+      if (this.#aheadStill(peer, value)) {
+        peer.known.add(id);
+        return undefined;
+      }
+      const early = this.node.shareBefore(value, sees);
       if (!early.ok && early.reason !== 'node_halted') {
         peer.known.add(id);
         if (this.stem.has(id)) this.#unhold(id);
@@ -3445,13 +5321,21 @@ export class QPeers {
         return shareFault(early.reason) ? this.#fault(peer, `share:${early.reason}`) : undefined;
       }
     }
-    const left = this.#checkTimeLeft(peer);
+    const beside = this.#beside(kind) && asked !== true;
+    if (beside && told === null) {
+      if (peer.checking) return first ? this.#keep(peer, x) : null;
+      const early = this.#early(sees, value, id);
+      this.#hasIt(peer, id);
+      if (early === null) return this.#checkBeside(peer, x, first, (r) => this.#openRead(peer, x, true, asked, r));
+      this.#openRefused(id, early);
+      return txFault(early.reason) ? this.#fault(peer, `${kind}:${early.reason}`) : undefined;
+    }
+    const left = beside ? 'own' : this.#checkTimeLeft(peer);
     if (left === null && !asked) return first ? this.#keep(peer, x) : null;
-    peer.known.add(id);
+    this.#hasIt(peer, id);
     // If it was in its stem here, the stem is over. And it is checked anew then, every
-    // proof and hash, as a stem copy of it is: this node has its hash and its proofs'
-    // verdicts kept from the stem, and answered from those it would be sooner than a
-    // node that never saw it, which would tell that it held it (owner ruling, C-893:
+    // proof and hash, as a stem copy of it is: a node that answered sooner than one that
+    // never saw it would tell that it held it (owner ruling, C-893:
     // "while a share is held, its open copy is checked anew (no memo shortcut) so
     // holders time the same as non-holders"; a held transaction's proofs alike).
     // And what was not held is checked the same way, by every node (owner ruling, C-898:
@@ -3460,8 +5344,10 @@ export class QPeers {
     // made anew, a hash whose key is in place waits a set-up out, and the plain way does
     // not, and gives a hash it keeps at none; so a node that held a share was told from
     // one that did not wherever the share's key or hash was there already.
-    if (this.stem.has(id)) this.#unhold(id);
-    const r = this.#timed(peer, left, () => this.node.verifyAnew(() => this.#openIn(kind, wire, value, peer, id)));
+    const s = this.stem.has(id) ? this.#unhold(id) : null;
+    const r = this.#ends(s, () => this.#timed(peer, left, () => this.#told(told, () => this.node.verifyAnew(() => this.#openIn(kind, wire, value, peer, id, sees)))));
+    if (kind === 'tx' && !r.ok && r.reason === 'mempool_full') this.#noRoom(peer, id);
+    if (r.reason === 'share_time_ahead') this.#aheadOfTime(peer, value);
     const isFault = kind === 'tx' ? txFault : shareFault;
     return !r.ok && isFault(r.reason) ? this.#fault(peer, `${kind}:${r.reason}`) : undefined;
   }
@@ -3485,7 +5371,7 @@ export class QPeers {
 
   // Look at what is kept for this peer when it has time for a check again.
   #readLater(peer) {
-    if (peer.gone || peer.laterTimer !== null || peer.later.length === 0) return undefined;
+    if (peer.gone || peer.laterTimer !== null || this.#nextKept(peer) < 0) return undefined;
     peer.laterTimer = this.#later(() => {
       peer.laterTimer = null;
       this.#readKept(peer);
@@ -3493,12 +5379,18 @@ export class QPeers {
     return undefined;
   }
 
+  // The place of the next that may be read of what is kept for this peer, or -1: the first, or the
+  // first that is no payment while one of its payments is checked beside the thread (#checkBeside).
+  #nextKept(peer) {
+    return peer.checking && this.node.checksLater ? peer.later.findIndex((y) => y.kind !== 'tx') : (peer.later.length === 0 ? -1 : 0);
+  }
+
   #readKept(peer) {
     try {
-      while (!peer.gone && peer.later.length > 0) {
-        const x = peer.later[0];
+      for (let at = this.#nextKept(peer); !peer.gone && at >= 0; at = this.#nextKept(peer)) {
+        const x = peer.later[at];
         if ((x.stem ? this.#stemRead(peer, x, false) : this.#openRead(peer, x, false)) === null) break;
-        const done = peer.later.shift();
+        const [done] = peer.later.splice(at, 1);
         if (done) peer.laterBytes -= done.size;
       }
     } catch (e) {

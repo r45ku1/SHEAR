@@ -51,8 +51,11 @@ test('example.sh, edited, starts the node on mainnet and its ports, with a line 
   const r = run({ DATADIR: (dir) => join(dir, 'my chain') });
   assert.equal(r.status, 0, r.err);
   const datadir = join(r.dir, 'my chain');
-  assert.deepEqual(r.args, ['--datadir', datadir, '--listen', '0.0.0.0:30303', '--wallet-listen', '127.0.0.1:44044']);
+  // (No --listen: where the node listens is the node's own default, which with a proxy is this
+  // machine only. A line that named the address would switch that off for whoever adds --proxy.)
+  assert.deepEqual(r.args, ['--datadir', datadir, '--wallet-listen', '127.0.0.1:44044']);
   const c = sentinelConfig(r.args);
+  assert.deepEqual({ ...sentinelConfig([...r.args, '--proxy', '127.0.0.1:9050']).listen }, { host: '127.0.0.1', port: NETWORKS.mainnet.port }, 'with a proxy added to the line: this machine only');
   assert.equal(c.network, 'mainnet');
   assert.equal(c.book, 'shear-mainnet-q1');
   assert.equal(c.datadir, resolve(datadir), 'a folder with a space is one argument');
@@ -86,10 +89,10 @@ test('example.bat holds the same values and options as example.sh, refuses the p
   }
   const shVars = [...sh.matchAll(/^([A-Z_]+)="([^"]*)"$/gm)].map((m) => [m[1], m[2]]);
   const batVars = [...bat.matchAll(/^set "([A-Z_]+)=([^"]*)"$/gm)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(shVars, [['DATADIR', 'paste-your-data-folder-here'], ['LISTEN', '0.0.0.0:30303'], ['WALLET_LISTEN', '127.0.0.1:44044']]);
+  assert.deepEqual(shVars, [['DATADIR', 'paste-your-data-folder-here'], ['WALLET_LISTEN', '127.0.0.1:44044']]);
   assert.deepEqual(batVars, shVars);
   const calls = bat.split('\n').filter((l) => l.startsWith('call '));
-  assert.deepEqual(calls, ['call "%~dp0shear-sentinel.cmd" --datadir "%DATADIR%" --listen %LISTEN% --wallet-listen %WALLET_LISTEN%']);
+  assert.deepEqual(calls, ['call "%~dp0shear-sentinel.cmd" --datadir "%DATADIR%" --wallet-listen %WALLET_LISTEN%']);
   const execs = sh.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('exec '));
   assert.deepEqual(execs.map(shFlags), calls.map(batFlags));
   const at = bat.indexOf('if "%DATADIR:~0,10%"=="paste-your" goto :editdatadir');

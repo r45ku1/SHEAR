@@ -774,7 +774,8 @@ the verifier, and verifying every proof. Two runs each; the slower is shown.
 
 Every case is inside the 90-second block time: the slowest full block takes 52.4 s on one
 thread, 58% of the block time. Setup is 0.7 s (spend), 1.9 s (claim) and 3.8 s (batch of 8) of
-those figures; a node pays it once at start, not per block. The rule checks outside the proofs
+those figures; a verifier process pays it once for the list it is given (a node that syncs
+gives it a stretch of blocks at a time: "In the node" below). The rule checks outside the proofs
 (transaction digests, the nullifier set, tree appends) take 5 to 47 ms for a full block.
 
 On this server threads 0 and 1 are the two halves of one physical core, so two threads there
@@ -784,6 +785,106 @@ give only 1.3 to 1.4 times the speed. For comparison, the same blocks on two phy
 
 A proof above 8 spends does not exist (section 16), so the batch of 8 is the densest block:
 800 spends per block is 8.9 spends a second.
+
+**In the node.** A node that catches up with its tip uses this mode for the
+blocks it takes whole (the last 1,000 of a chain): the proofs of a stretch of served blocks (16
+blocks at most, 4,096 proofs at most) are handed to one `verify-block` process for each 64 MiB of
+proofs, off the node's one thread (`biniusVerifiers().ahead` in `crypto/qr/binius.js`,
+`QNode.workAhead` in `crypto/qr/node.js`, `#proofsAhead` in `crypto/qr/peer.js`), so the
+node keeps serving its wallets and peers while they are checked. What a block must pass is
+unchanged. Only the proofs of a block whose checked header names them are handed over, and only
+for a chain that shows the work the node asks of a chain; a proof that verified there is given
+to the ledger's check when the block is taken, in place of a run of `verify`; any other proof,
+one that did not verify above all, is judged by `verify` itself as before; and a verdict no
+check asked for is dropped when the stretch has been taken or refused. The public inputs of a
+Reserve proof carry what the chain mints for it: it is checked ahead with what the chain would
+mint as the ledger stands. An action the chain would not take yet, one after a period or an
+epoch that ends inside the stretch, is not checked ahead, and `verify` runs for it when its
+block is taken; so it does where the check then has other public inputs.
+
+The ShearHash of a sync's headers and of the shares its blocks seat is made the same way, off
+the node's thread, before the check that reads it (section 29: `shearHashPowLater` in
+`crypto/qr/pow.js`, `QNode.hashesAhead`): the headers of a run 32 at a time, the seats with
+the proofs of their stretch. The node then takes the blocks 4 at a time and lets whatever else
+waits on its thread (a wallet's read, a peer) run in between. A header that is, byte for
+byte, the block of the node's own chain at its height is not hashed at all, ahead or in the
+check: its work was shown when the block was taken.
+
+The machine is left room: the node has one queue for this work, so hashes and proofs are made
+one piece at a time however many peers answer, and headers that several peers send are hashed
+once. Proofs are checked on one thread fewer than the machine has cores and 8 at most (the
+Sentinel's `--sync-threads`), hashes on that many and no more than the addon's 4 threads, fewer
+where the memory for their caches is not free; the verifier process runs at a lower priority
+than the node, one process at a time, and each process builds its circuits once for its list
+(the set-up is paid for every stretch, not for every proof); a check that is let go (the sync
+ended, the node stopped) is stopped. Headers are hashed ahead only where they join their chain
+by what they show without a hash and state enough work in all (section 34), the first slice of
+a run is one header, its heaviest, and each next one twice the last up to 32, and a stretch is
+no more blocks than seat 256 shares among them (one block at least, with all its seats), so
+what is hashed ahead for any giver is bounded.
+No seat is hashed ahead and no proof is checked ahead before every part given for the block,
+its body too, is seen to be what its header names; none where a
+share or seat is dated ahead of the clock. A block so read that the sync then refuses by a
+verdict gets no work ahead again, whoever gives it (the node remembers the last 1,024 such
+blocks, in memory only: a node started again has none). A refusal that is no verdict (a
+check that could not be made, the clock), or one of something a peer gave that is not what
+the header names, is not remembered. And a remembered block that is given again, and is
+again read as what its header names, is not judged again: the sync answers with the reason
+it was refused for, at no hash and no proof check, on the node's thread or off it (22 Dec
+2026). A block refused by a verdict on what its header names can never
+hold on that parent, so a node with this memory answers as a node without it does; to keep
+that so, only a reason the judging of the block itself gave is said again: not one the sync
+gives before it judges (the work a chain must show for bodies without proofs), not one
+that can also name a fault of this node (`malformed`, public inputs that could not be
+written, a verifier it does not have), and what a whole body was refused for is not said
+of a body without proofs, nor the other way round. Such a block is judged again each
+time, without work ahead. So a block really mined costs a node its work once; given again
+it costs its reading, which is charged to its giver's connection like any check's time.
+The same memory is asked and filled where no work was done ahead: the node reads what was
+given for a block it remembers, or has just refused, when it comes to it in a sync, and a
+block that comes fresh on its tip likewise. A block is held to its header before it is judged, in a sync and fresh
+on the tip, as a block on a branch is before it is held: every part given for it is read
+as what the header names (its own coinbase and template, its shares and seats by their
+roots and each whole, its body by the template's roots, count and bytes), at no hash and
+no proof check, and a copy with a part that is not is refused for that part.
+So a peer that changes something under an honest block's header costs
+the node the reading alone, and only the block a header names is ever judged.
+A block refused because a share or a seat it names is dated ahead of the clock is no
+verdict on the block and is not kept as one; but it is not judged again while a copy that
+names such a share or seat is still ahead: the clock is asked each time, and the entry
+ends when the time has come. A block on a branch is held only when every share
+and seat given with it is whole (`block_parts` otherwise), so that what the branch is
+refused for is the header's own before its id is kept in `bad`; and no id is kept there
+for a reason that can also name a fault of this node (such a branch is tried again when
+it is given again, but not on the same tip within `REORG_AGAIN_MS`, 30 seconds: section 31). What the share DAG refuses before it looks at a seat is remembered also
+where a share or seat the block names is dated ahead. A copy with a part that is not the
+header's is refused for that part, before the memory is asked. And the seats given for a
+block are held to the template's seat root before one of them is hashed, in a sync and
+fresh: a list that is not the template's costs the node no hash. A block whose template counts more bytes than a fresh block may is never judged:
+the reading refuses it (`block_bytes`). Tests:
+crypto/qr_node_reorg.test.js, crypto/qr_node_refused_memory.test.js, qr_node_work_ahead.test.js,
+qr_peer_proofs_ahead.test.js.
+
+What stays on the node's thread, and what waits. Before a stretch's work is handed over the
+node reads its blocks (16 at most) in one step, to bind each to its header. A piece of work
+waits for the one before it: the headers of a heavier chain wait for the proof list being
+checked (one stretch's). While any of this work runs, a hash the stem times (`hashAnew`) is
+made after a header of a key drawn there: the header then needs its key set-up at every node,
+under the same load, whether its key was in place or not, so the time tells nothing of a share
+the node holds. That costs one more set-up and hash (about twice the time) for each such hash
+while the work runs, on every platform; nothing is paused. The time for the checks of shares,
+stems and those in the open, is sized for one set-up and one hash at twice the honest share
+rate (sections 29 and 34, C-885): while a sync's work runs it gives somewhat less than the
+honest rate, 64 to 83% of it as timed with the interpreter, and so while a
+payment's proof is checked. So while shares wait for their check no check of a payment begins
+beside another, nor for six seconds after one. A share that shows its work and comes before its
+time is remembered until that time (4,096 of them at most), and no copy of it is read until then. With less than about 640 MiB free
+(130 MiB for one hash thread and 512 MiB left over), where no hash thread holds its memory
+yet, none is used and the hashes are made on the node's thread. Tests: `crypto/qr_binius_ahead.test.js`,
+`crypto/qr_node_work_ahead.test.js`, `crypto/qr_pow_later.test.js`,
+`crypto/qr_peer_proofs_ahead.test.js`, `crypto/qr_peer_headers_ahead.test.js`,
+`crypto/qr_peer_headers_stated.test.js`,
+`sentinel/tests/test_sentinel_sync_wiring.js`.
 
 ## 25. Private Reserve, hash-only (rulings C-830, C-831 card A, C-832)
 
@@ -1144,31 +1245,33 @@ each spend (one spend may carry the raise of another, C-957; the cap per spend a
 are the ledger's, checked after); its copies count toward the same three. The wallet builds it
 with `honestQBatchReplace`. The same body again, a partial overlap, a send for a batch or a
 batch for a send, and a mining claim, lock or Reserve transaction are conflicts as before.
-On the stem (`peer.js`): a replacement of a send held on this node's stem takes the held copy's
-place with its slot and embargo. It goes down the held edge, unless that edge is of the group of
-a peer that gave the stem a copy. The stem keeps the group of every peer that gave it a copy
-(the stem itself, a replacement, or a plain copy that was checked; up to `heldGroupsMax` groups,
-and the present giver's always), and no edge of them is its edge: not where a copy goes, not
-where a replacement goes, and not where it goes when its edge goes later. With no other edge it
-waits for an edge or for its embargo (C-933 item 3, C-934 item 1, C-935 item 1). The groups a held copy has answered
-start afresh with the replacement, which is a new transaction (C-934 item 2). A replacement of a
-send the mempool holds goes on the stem by the same slot rule as any stem (its own node's slot
-for the epoch, or its giver's), which is the original's route within the epoch. A copy taken in
-the open ends the held copy's stem only when it is a valid replacement of it; an older copy in
-the open leaves a newer held copy to open at its embargo and replace it (C-933 item 2).
+On the stem (`peer.js`) payments do not compete. Each payment
+handed in, or given by a peer, is a stem of its own: it goes by its giver's slot (or the node's
+own, for a hand-in), on its own embargo. No stem is compared with
+another, so a node that holds a payment of a coin answers another payment of that coin as a node
+that holds none does: one check, ok, sent on. Which payment of a coin stands is decided only in
+the open, by the rules above, as each is opened: the first in the open keeps the coin, a
+replacement must pay more, and what the rules refuse is held no more. So a speed-up stands
+whether it opens before or after the payment it replaces, and one that raises the levy by too
+little is answered ok and refused as it is opened: a wallet checks the raise before it hands it
+in. A payee is shown only what is in the open, so never a payment that is refused as it is opened;
+it may be shown one that its replacement then takes the place of. A wallet that raises the levy
+only once its payment is in the open adds no such case. A block that spends a coin ends every
+held payment of that coin. The stem keeps the group of every peer that gave it a copy (all of
+them, each at the cost of a check), and no edge of them is its edge: not
+where a copy goes, not where a copy still waits for room, and not where it goes when its edge
+goes later. With no other edge it waits
+for an edge or for its embargo (C-935 item 1).
 
 The count of copies is each node's own, kept in memory (mempool policy, not consensus: each
-spend tag is still spent once on chain). The mempool records each send's copies by the tags it
+spend tag is still spent once on chain). It counts the copies the node took in the open, into its
+mempool, and nothing else: what was only ever on a stem uses up none of the
+three, and leaves no trace in the count. The mempool records each send's copies by the tags it
 shows: each copy's digest and its number, 0 for the first. The record outlives the copy (mined,
-out to make room, given back by a reorg, opened from the stem) and holds the copies on this
-node's stem too, so a copy is always counted as the copy it is (C-933 item 4). It holds 4,096
-sends (`MEMPOOL_COPIES_MAX`) plus the sends still waiting: when full it forgets the oldest send
-that waits nowhere, and a send still waiting in the mempool or on the stem is never forgotten
-(C-934 item 4). A restart clears it. A node that saw only later copies counts from there; a send out to make room and built again
-by its wallet is a new copy and counts as the next. Before a copy's proof is checked only the
-open count may refuse it: the copies this node took in the open (into its mempool), numbered
-from the first of them, as at a node that never held the send on its stem. The whole count,
-stem copies included, is applied after the check (C-934 item 3, C-935 item 2).
+out to make room, given back by a reorg). It holds 4,096 sends (`MEMPOOL_COPIES_MAX`) plus the
+sends still waiting: when full it forgets the oldest send that does not wait in the mempool. A
+restart clears it. A node that saw only later copies counts from there; a send out to make room
+and built again by its wallet is a new copy and counts as the next.
 
 A selection for a block is ordered by levy per byte, kept within the size median unless the
 miner asks for more, and passed by the ledger as one block; a transaction the ledger will not
@@ -1190,7 +1293,9 @@ Hardening (C-845):
   the transaction fixes it (nothing for a vote, the lock's unit for a withdrawal, a period's
   return at the rate set once for the epoch a claim names).
 - The node remembers a verifier's verdict for the same public inputs and the same proof bytes,
-  so a proof is verified once across mempool, template and block. Only a verdict is kept: the
+  so a proof taken into the open is verified once across mempool, template and block. (One
+  that was on the node's stem is verified there with nothing kept, and once more when it is
+  opened or a block brings it: section 34.) Only a verdict is kept: the
   proof verifies, or the verifier refused it. A verifier that could not give one
   (`verifier_error`, `public_inputs`) is asked again the next time. Each verifier's memo holds
   4,096 verdicts and drops the one used longest ago, one at a time. Its key is a hash over a
@@ -1308,7 +1413,7 @@ interpreter while the key stays; a new key costs about 140 ms more. A node check
 with its own key, so a share costs about 0.16 s (JIT) or 0.23 s (interpreter) to check: about
 20 to 30 seconds of one core for a block that commits the expected 128 floor shares, and up to
 4 minutes for one that commits the most a block may (1,023). The 140 ms is RandomX light mode
-making its 256 MiB cache for a new key, and every share has its own key (above), so a cache
+making its 128 MiB cache for a new key, and every share has its own key (above), so a cache
 of keys would save nothing: no two shares share one.
 
 What is bounded (C-847 item 6):
@@ -1332,7 +1437,7 @@ What is bounded (C-847 item 6):
   share pays one key set-up and one hash for it: every share has its own key, and the
   ShearHash addon keeps only the RandomX key it used last (a header of that key is hashed
   without the set-up, which is most of the cost). So that is what the hash made anew
-  costs, whatever came before (owner ruling, C-885: "size the budget for the stem-route
+  costs, whatever came before (but two of each while a sync's work runs: section 24) (owner ruling, C-885: "size the budget for the stem-route
   cost so those nodes also get 2x, and skip re-checking a share that was already checked
   privately"; `pow.js` `hashAnew`). The header is hashed itself, kept or not, so that
   the key in place after it is the header's own, as at a node that never saw it (C-897
@@ -1350,7 +1455,11 @@ What is bounded (C-847 item 6):
   none, on the safe side: waited out as well, and not timed. So that the wait still
   follows a host that grows quicker, a header of a key drawn at random (a cover: a
   set-up for certain, and no one else's) is hashed and timed once a minute, before the
-  header that comes then: 228 ms of each minute. How long a set-up takes is timed on
+  header that comes then: 228 ms of each minute. That cover is made by the hashes made
+  anew (what a peer sends, and every check that keeps nothing), never in the judging of
+  a block; and five set-ups in a row that were made and were quicker than that make the
+  next hash take the times anew, so a wait learnt in a slow moment does not stay through
+  a sync of headers that are hashed on the thread. How long a set-up takes is timed on
   every hash made anew that is taken to have needed one, and on those covers, and the
   wait is the middle one of the last five such times on the backend: one slow one, a pause of the runtime, does not move it, and on
   a host where a set-up is slow the wait is as long as a set-up is there. It is never
@@ -1378,6 +1487,14 @@ What is bounded (C-847 item 6):
   prints one line for each backend and, given a path, adds the lines to a log there (a
   run on the test host is kept as `time_hash_anew.log` in its work folder,
   `QUILL_WORK_DIR`).
+  **Every hash a node's check makes on its thread is made that way.** The
+  node's hash (`hashOnce`, which asks `shearHashPow` for a timed hash), where nothing is
+  kept for a header, makes it as one made anew; a miner's search, which asks for the plain
+  hash, does not: a header whose key the addon has in place waits the set-up out. The key in
+  place is that of the header hashed last, whatever became of that hash, and with the wait
+  the cost of a header does not depend on what the node hashed before it. A header's
+  key is its own, so a block's seats and a sync's headers wait for nothing; what waits is
+  a header hashed twice in a row with nothing kept between.
   Two costs that grew with the square of a size are gone as well (C-854 item 5). The share
   pool no longer copies the marks of everything it holds (some 16,000 in a full pool) for
   each share it takes or judges again: the DAG reads them where they are. And a sync in
@@ -1415,7 +1532,13 @@ What is bounded (C-847 item 6):
   hash keeps no longer those it made ahead and was never asked for. Kept, the same seats
   would be answered sooner when they came again, and the time would tell a peer that this
   node had seen them. A hash that was asked for stays, as it would have.
-- A check made anew (`QNode.verifyAnew`, the open copies of section 33) offers nothing: it is
+  One case keeps them: a sync given up for a heavier run (peer.js `#lead`). The blocks of
+  the run given up are mined blocks that may be given again, by the peer that led it or
+  another, and their seats would be hashed again each time a run takes over; so the
+  hashes made ahead for it stay where the hash keeps them, under its own bound (22 Dec
+  2026). What they tell is that this node was syncing that run, which the peers that
+  gave it know.
+- A check made anew (`QNode.verifyAnew`, the open copies of section 34) offers nothing: it is
   to cost what one hash at a time costs. The workers' caches are apart from the one the
   one-at-a-time hash uses, so the key in place there is not moved.
 - A worker's cache is allocated without the JIT flag and set up outside the addon's JIT
@@ -1541,7 +1664,9 @@ Code: `crypto/qr/node.js` (`acceptBlock`, the held blocks, the reorg), `crypto/q
   held block costs its maker a block's work. Then every part of it must be the one that header
   names (C-847 item 1), told from the block and its parent alone: the template and coinbase
   are under the header's body root (`share_coinbase`); the shares, each under its own header,
-  give the template's DAG root on the parent's (`dag_root`); the transactions give the
+  give the template's DAG root on the parent's (`dag_root`); the seats, by their ids, give its
+  seat root (`seat_root`); every share and seat, and the block's own coinbase and template, is
+  whole, with nothing beside its parts (`block_parts`); the transactions give the
   template's three body roots, item count and counted bytes (`block_template`), and that is no
   more than the 48 MiB a fresh block may count (`block_bytes`). A block that fails any of these
   is not held and nothing is remembered against its header, so a changed or padded copy of a
@@ -1565,10 +1690,26 @@ Code: `crypto/qr/node.js` (`acceptBlock`, the held blocks, the reorg), `crypto/q
 - **A branch that does not hold.** If a block of the branch is refused, the node is put back
   exactly where it was (state byte for byte, tip, store, mempool), the block and everything on
   it are dropped, and its id is remembered (`block_known_bad`): a held block is the one its
-  header names, so the fault is the header's and no other body mends it. The answer is
+  header names, so the fault is the header's and no other body mends it. That holds because
+  a block is held only when every part given with it is its header's: the lists by their
+  roots, and each share and seat whole, its own coinbase and template under its own header
+  and nothing beside them (`block_parts` otherwise).
+  And the id is not remembered where the reason can also name a fault
+  of this node (`malformed`, public inputs that could not be written, a verifier it does not
+  have): that branch is tried again when it is given again. The answer is
   `reorg_refused:<reason>`.
-- **A fault of the node is no verdict (C-847 item 3).** Three refusals say nothing about the
-  block: the node could not make a hash (`pow_error`), a verifier gave no verdict
+  A branch that was tried and not taken for a reason that is no verdict on it (those, and
+  the faults of the moment below, a part dated ahead of the clock among them) is not tried
+  again on the same tip before `REORG_AGAIN_MS` (30 seconds) have passed: given again
+  sooner, its block is answered `reorg_tried`, at no work, which names no fault of the
+  block or of its giver. Each try is the way back to the fork and the branch judged, on
+  the node's one thread. (The time of a try is charged to no connection: a branch may be
+  most of it other peers' blocks.) The note is no verdict: the tip moving or the
+  time passing ends it, it is bounded (1,024) and not kept past a restart.
+- **A fault of the node is no verdict (C-847 item 3).** Beside the reasons just named, which
+  can name a fault of either and for which the branch is dropped, three refusals never say
+  anything about the block, and the branch stays held: the node could
+  not make a hash (`pow_error`), a verifier gave no verdict
   (`...:verifier_error`: its process could not run or ran out of time), or a header is ahead
   of the node's clock (`block_time_ahead`, `share_time_ahead`). When one of them stops a
   reorg, in a block of the branch or in one of the node's own stored blocks on the way back to
@@ -1605,7 +1746,10 @@ everything else, and takes a body without proofs only under 1,000 blocks of chec
   names its parent, its time is after its parent's and not ahead of the clock, its bits are the
   ones its parent gives, and its work is done. No body is asked for until all of them hold.
 - **Then every block, in order.** A block comes as a peer serves it (`serve`): coinbase,
-  template, shares and its body. A body that still has its proofs goes
+  template, shares, seats, the list of the next block's transactions and its body. It is held
+  to its header before it is judged: every part given is read as what the header names, at no
+  hash and no proof check, and a copy with a part that is not is refused for that part
+  (section 24). Then a body that still has its proofs goes
   through the same path as a new block, at any depth: every proof is checked.
 - **A body without proofs** is taken only when its block is 1,000 or more below the last
   checked header (`proofs_pruned_early` otherwise), and never without its ciphertexts
@@ -2040,18 +2184,33 @@ and its store only after it was read strictly and has the shape of its kind.
   answer that builds on a place of the locator the node has since left, because it took
   another chain while it waited, is of no use and no fault: the peer is asked again, with
   the locator of the chain the node is on now.) Each
-  header is judged as it arrives (`QNode.checkHeaders`): it builds on the one before it, is
-  not from the node's future, has the difficulty the rule gives after its parent, and shows
-  its work. A header that fails is a fault and none is held without that, so what a peer makes
-  a node hold costs it a block's work for each 128 bytes. The node takes no more headers than
-  the height the peer named, nor than the clock allows a chain (twice the blocks that the
-  time since genesis gives at one a block interval, and 2,880 more: `headers_too_many`), and
-  the headers held count against the bound on what one sync may hold (256 MiB): one total
-  over the runs of all its peers, with the blocks that wait where a chain is taken in
+  header is judged as it arrives by what it shows without a hash (`QNode.stateHeaders`): it
+  builds on the one before it, is not from the node's future, has the difficulty the rule
+  gives after its parent, and is not another block at the pinned height. A header that fails is
+  a fault. The work the headers state is summed, and none of them is hashed before the run is
+  whole and states at least the work its peer named and more than the node's own chain has.
+  A run begins where it leaves the node's own chain: blocks of its own at the start of an
+  answer, up to the tip the node named when it asked, are no part of it. Then the work is
+  looked at (`QNode.showWork`), the heaviest headers first, one at first and each time twice
+  as many up to 32: the first that does not show its work ends it (`block_work`), and none
+  after its slice is hashed. The node's own blocks among them are not hashed. Headers whose
+  work is not all shown are no run: no block is asked for by them, and nothing that takes
+  checked headers takes them. This is the order of the checks. Which chain is followed does
+  not depend on it: every run whose headers all hold is weighed. Where the node takes another
+  chain before all the work is shown, and the block the headers build on is
+  its own no more, the peer is asked again, with no fault. The work is looked at for 50 ms at a
+  time on the node's thread, and whatever else waits runs in between. A peer that connected
+  to the node is asked for more headers when it has time for checks. The node takes no more
+  headers than the height the peer named, nor than their own times allow a chain (twice the blocks that the
+  time since genesis gives at one a block interval, and 2,880 more: `headers_too_many`). A run of more than 524,288 from a peer that came is followed no further, at no fault of the peer's, which is left alone until its tip moves. A run with a header dated ahead of the node's clock is followed no further once its first header has shown its work (`block_time_ahead`, no fault): the rest of it is not hashed. And
+  the headers held count, 128 bytes each, against the bound on what one
+  sync may hold (256 MiB): one total over the runs of all its peers, with the blocks that wait where a chain is taken in
   place of the node's own (C-867 item 5; before, each peer's run was counted alone, so a
-  node could hold as many times the bound as it had peers). The run that would take the
-  total past the bound is let go, with no fault, and its peer is left alone until its tip
-  moves; the sync goes on with the runs it has. The checked
+  node could hold as many times the bound as it had peers). They count from when they come.
+  When the total passes the bound, runs whose work is not all shown are let go until it does
+  not: first the runs of peers that connected to this node, then those of peers it dialled; of
+  each, the longest first, and of two as long the one of the peer asked last. There is no
+  fault, and the peer is left alone until its tip moves; the sync goes on with the runs it has. The checked
   headers are kept as a run and the blocks are taken from the run, so each header is hashed
   once however many parts the sync has (and once whoever sends it: the node remembers the
   work it has seen). Which run the sync follows (C-867 item 1): a whole run is weighed
@@ -2078,10 +2237,12 @@ and its store only after it was read strictly and has the shape of its kind.
     part checked like a whole sync (section 32) with all the headers to the peer's tip above
     it, so a part's old blocks may come without proofs;
   - *they fork below the tip, within the node's reach* (1,000 blocks, section 31): each block
-    comes whole and goes to the node's own fork choice, which moves only to more work;
-  - *they fork deeper, or the peer holds the fork's blocks without proofs*: the peer's chain
-    is asked for from genesis and taken whole or not at all in place of the node's own, only
-    if it has more work. It is held in memory first (bound: 256 MiB as sent).
+    comes whole and goes to the node's own fork choice, which moves only to more work. A block
+    of it without its proofs is otherwise refused (`proofs_pruned_early`), with no fault;
+  - *they fork deeper, or a block of the branch is so far below the top of the run that its
+    proofs may be gone, and the peer whose headers are followed holds it without them*: that
+    peer's chain is asked for from genesis and taken whole or not at all in place of the
+    node's own, only if it has more work. It is held in memory first (bound: 256 MiB as sent).
   A peer that named more work than it then shows (no headers, headers that do not join, a
   chain that ends short, no answer) is hung up on. So a peer that only claims work cannot
   hold a node back from the chain that has it.
@@ -2234,19 +2395,83 @@ and its store only after it was read strictly and has the shape of its kind.
   node's wallet, and a share from its own miner, is checked and then held aside: not in the
   mempool or the share pool, so not in a candidate, a short form, an answer to `getParts`, or
   anything else the node serves. It is sent as a stem to one peer. Time is cut in epochs of
-  10 minutes plus up to 30 seconds. For an epoch a node either passes on the stems it is
-  given or (with chance 0.2) opens them; its own always go on the stem. A stem goes only to
+  10 minutes plus up to 30 seconds. A stem goes only to
   a peer the node dialled, one of two kept for the epoch, and each source (each peer, and the
-  node itself) uses one of the two for the whole epoch. A stem that was passed on and has no
+  node itself) uses one of the two for the whole epoch. For each peer that gives it stems a
+  node also draws, once an epoch, whether it passes that peer's stems on or (with chance 0.2)
+  opens them. The node's own are never opened by the epoch: they go to the edge of the node's own
+  slot, or wait for an edge or for their embargo.
+  *An own peer's stems are the node's own.* A peer the settings name as the node's own
+  (`ownPeers`, `--own-peer`: a pool beside its node) gives what is the operator's own, and it
+  goes as the node's own does: by the own slot, never opened by the epoch, waiting for an edge
+  where there is none, to an edge of any address group, and out of a full stem pool only after
+  what other peers gave. Its check is that of any peer's stem.
+  *One rule for every node*: whatever peers a node has, and whether or not
+  any came to it, its own go down the stem at once. When an edge closes, the node's own and what it
+  passes on go to another edge by one rule, and a new epoch moves neither from an edge that is
+  still there. A node with no peer port is a pool's, whose one stem edge is its own Sentinel node:
+  it hands its own to that node at once, and they go on from there as that node's own. What a node
+  holds on its stem is in its memory alone: a node that stops drops it, tells nobody, and writes
+  nothing of it. A wallet hands its payment in again, to the same node when it is back on it.
+  A stem that was passed on and has no
   edge to go to is opened. The node's own with no edge waits for one, or for its embargo: it
   is not the first to tell its own by choice, and a newly dialled peer gets it only after a
   wait, not with the greeting. Every node that holds a stem opens it itself if it has not
   seen it in the open within its embargo (an exponential wait, mean 39 s). Opened means:
   taken into the mempool or share pool, and told to every peer but its sender, each after
-  its own exponential wait (mean 2.5 s, at most 15 s). Only what the node took (or a share
+  an exponential wait (mean 2.5 s, at most 15 s), counted from when it came into the open:
+  one wait for each address group, for the peers the node dialled and those that came alike,
+  so that all connections from one place are told together. It is the wait after which that
+  group is shown the entry when it asks (below): one place, one wait. Only what the node took (or a share
   it holds already) is remembered as seen; what it could not take is forgotten, so that it
   is taken when it can be, and no peer keeps a transaction out of a node by sending it too
-  early. A share whose difficulty is not the rule's after its parent, or whose time is not
+  early. A transaction is remembered as seen only while the node holds it:
+  one the mempool lets go (out to make room, replaced, left out after a reorg, mined) is
+  seen no more, and so is a stem copy that ended without being opened.
+  Handed in again by a wallet, or sent again by a peer, it is read like a new one: taken
+  and told to the peers again, or refused with the reason that is true then; so a wallet
+  is told ok only for a send the node holds. A send that is already public, that the node holds no more and that is handed
+  in again starts on the stem like a new one: the edge it goes to learns that someone
+  before it sent it again, as it does after a restart of the node. A send started on the
+  stem while the mempool is full is answered ok (it is held); if there is still no room
+  when its stem ends (its embargo is over, or a peer's open copy of it comes first) it
+  is held no more, and handed in again it is read again. The same holds for a payment the
+  mempool refuses then for any other reason. The wallet link it was handed in on is told,
+  with the reason, when it next asks (`getRefused`, `refused`: `wallet_service.js`);
+  no other link and no peer is, and what a link was not told goes with it. It is
+  told also where the node itself fails as it opens the payment (`node_fault`). It is told only
+  once each entry in the open that stood in the payment's way is shown to it (below), and it is
+  said of this node's copy alone. The same payment can be handed in
+  again, to the same node, where the reason may pass. A
+  send handed in again while it is on the node's stem is checked again, with nothing
+  kept of the check, and answered ok as before: a hand-in costs the node the same
+  whether it holds the bytes on its stem or not, and
+  it goes where a first hand-in goes (the edge of the node's own slot, or a chosen peer
+  where a node was chosen; an edge is sent
+  a stem once). **The proof of a
+  payment is checked beside the node's thread**, by a verifier process for each
+  (`biniusVerifiers().later`, `QPeers` `#inTurn`): of what a wallet hands in, of what a peer gives
+  along the stem, in the open or in answer to `getHeld`, and at the end of a stem, all in one way.
+  Every rule but the proof is asked first, and again when the turn comes: what one of them refuses,
+  or its giver is shown already, has no check. Two run at once, one on fewer than four cores or where
+  little memory is free. Hand-ins, what peers give and the ends of stems each have a line; whose
+  turn it is is drawn, and one passed over ten times running is next. In a line the
+  address group whose checks took the least time of late is next, and one payment of a peer's is
+  checked at a time. When the verdict is there the payment is looked at again by the chain and the
+  pools as they stand then. That time is not the thread's and is not taken from `checkMsPerSec`,
+  which is for shares and headers. A payment that a block waits for, and a block's own proofs, are
+  checked with the block. What a link may hand in is counted for it alone: a few
+  with its first request, then one every ten seconds; the first of a link that came when there was none to
+  give is held until its own ten seconds are over. A hand-in whose check has not begun 40 s after it came is
+  told to come later (`wallet_submit_rate`), whatever the node holds: a wallet waits a minute for its answer.
+  A check that could not be made says nothing of a payment: one held on its stem stays held. An
+  open copy the mempool had no room for is not read again for 30 s from the address group it came from,
+  and whether the node holds it on its stem or not, while the tip stands and nothing
+  has left the mempool (room comes when something leaves it; one narrow case more, a
+  transaction that comes in and frees one kept for the next block, is not looked for:
+  a copy that comes after the 30 s is read as ever); a stem of it that a node holds meanwhile is opened by each node that
+  holds it at its own embargo's end, as it is where no open copy comes.
+  A share whose difficulty is not the rule's after its parent, or whose time is not
   after its parent's, is a fault of its sender: every node says the same of it.
   **Nothing on the wire counts hops or names a node:** the stem message is the transaction
   (or share) and one flag, and the bytes a node sends for its own are the bytes it sends for
@@ -2254,31 +2479,59 @@ and its store only after it was read strictly and has the shape of its kind.
   together: it asks, as a node that had never seen it would. (The older rule of "three hops"
   put a hop count on the wire, which names the origin to its first peer; the current node
   dropped it and so does this one.)
+  **When what is in the open is shown to one that asks** (`crypto/qr/shown.js`): a payment that came into the open at a node is in the node's answer to
+  an asker (a peer's `getHeld` or `getNamed`, a wallet's `getWaiting`) only once that asker's
+  own random wait for it is over, the same wait after which its peers are told of it; from 15 s
+  on it is shown to all. An asker is an address group (an IPv4 /24, an IPv6 /48; all links of the
+  node's own machine are one), and its waits come from a secret the node keeps for the group, so
+  every link of the group, on the peer port and the wallet port, is told of or shown a payment at
+  the same moment and asking often shows it no sooner. What the node itself says it holds when it asks a
+  peer keeps to the same wait, and a peer whose `getHeld` was answered before its wait was over
+  is told of the payment when it is, or as soon after as its link has room. A payment put out of
+  the mempool and taken again is told once, by the wait of the later taking. A copy that was
+  replaced stays in the answers to an asker that was shown it until the replacement is shown to
+  it, and is gone from then on, so every list an asker reads holds one copy of a send. The node
+  keeps replaced copies for that for 15 s at the most and within 48 MiB
+  (`MEMPOOL_ASIDE_MAX_BYTES`), the oldest going first; no block of its own holds one. A
+  wallet's link is shown a payment it handed in itself no sooner than any other.
+  What an asker hands in or gives is answered by the same rule: the same payment, or another
+  payment of its coin, is read, checked once, charged and answered as by a node that holds only
+  what is shown to that asker by now, and from then on by what the mempool holds. The mempool
+  itself goes by all it holds: it takes nothing twice, and what the rules refuse is not taken. A
+  share given along the stem, and another share that shows a mark of one held, are read the same
+  way. Three things go by all the node holds. A share told in the open is checked once at a
+  node. A block in short form is put together from all the node holds in the open, so that no block
+  waits. A payment refused for one its giver is not shown yet is refused without notice to its
+  giver. The checks of a payment that several peers tell are of each giver's time for checks, within
+  `checkMsPerSec` for all of them. A job on the miner port for a machine other than the node's own is built only from
+  payments and shares that have been in the open for 15 s (a copy replaced since then in place of
+  its replacement); the node's own mining, and miners on its
+  machine, use all of them at once. Confirmed payments wait for nothing.
   **A stem copy of what a node holds on its stem** (a loop, a resend, or a prober that knows
   a transaction and asks which nodes hold it) is answered as a new stem of it is by a node
   that does not hold it (the current node's rule, C-853 item 3): it is read and checked once,
   with its proofs verified anew whatever verdict the node remembers (`QNode.verifyAnew`), and
   it then goes the way of the peer that gave the copy (never back to it), or is opened where
-  that peer's stems are opened. A copy is answered once for each address group it comes from
-  (an IPv4 /24, an IPv6 /48), however many peers and connections the group has, and for
-  every group that comes: there is no bound on the groups (owner ruling, C-864 item 2:
-  "every node answers each group once"; the C-861 bound of 8 is gone). The work is bounded
-  by the time a node spends on its peers' checks (below), not by a count. The group of the
-  peer that gave the node the stem has had its one answer (that check), and is remembered
-  with the others. So a node that held a stem and a node that was given it by the first
-  copy have, after the same copies, answered the same groups and remember the same groups:
-  nothing in which groups are answered tells the two apart. A node remembers 64 groups for
-  one stem, the oldest forgotten first (a group forgotten would be answered once more; the
-  two kinds of node forget alike). A stem that is opened at once (an
-  epoch that opens, no edge) is taken in the open in the first place, so that it costs one
+  that peer's stems are opened. Every copy is read, whoever gives it and however often it came:
+  the peer that gave the stem, its address group and any other are answered alike, each copy
+  at one check. Nothing is kept of who was answered, so nothing held or given before changes
+  whether a copy is read, what it costs or what its giver is told. A copy does not begin the
+  wait of a held stem again, and an edge is sent a stem once. The work is bounded by the time a
+  node spends on its peers' checks and by the stems one peer may hand over (both below), not by
+  a count of copies. A stem that is opened at once (that
+  peer's stems are opened, no edge) is taken in the open in the first place, so that it costs one
   check whether it was held or not. Every check of a stem, of one the node never saw as
   well, is made anew, so a share's hash costs the same in both cases (section 29): one
-  key set-up and one hash, which is also what a share in the open costs (C-885).
+  key set-up and one hash, which is also what a share in the open costs (C-885; two of
+  each while a sync's work runs: section 24).
   **The time a node spends on the checks its peers ask of it is bounded and shared out
   (C-854 item 3, C-861 item 2, C-864 item 1).** The one bound holds for every dear check a
   peer can make a node do unasked: a stem (below), a transaction or a share in the open,
   and the proof of work of a block in short form; and the headers of a sync are taken from
-  the same time. A check is dear (a proof, or a ShearHash with its key set up) and a node makes
+  the same time. One check is outside it: when a stem's wait ends at a node, the node opens it
+  and checks it as what it takes into the open. That check is the node's own, at a time the
+  node drew, and is charged to no connection; there is one at the most for each stem held.
+  A check is dear (a proof, or a ShearHash with its key set up) and a node makes
   it on its one thread. A stem share's hash made anew was two key set-ups and two hashes
   until C-885: 295 ms with the light JIT and 436 ms with the interpreter, as timed on the
   pool machine then. The time below was sized for a share in the open (218 ms), so a
@@ -2288,16 +2541,26 @@ and its store only after it was read strictly and has the shape of its kind.
   hash, held or new (owner ruling, C-885; section 29: 228 ms with the interpreter, timed
   the same way): the cost on the stem route is the cost in the open, and the time below
   gives a node that is handed shares as stems twice the honest rate as well, whether it
-  passes them on or opens them.
+  passes them on or opens them (about the honest rate while a sync's work runs: section 24).
   **The open copy of what a node holds on its stem is checked anew too (owner ruling,
   C-893: "while a share is held, its open copy is checked anew (no memo shortcut) so
   holders time the same as non-holders"; C-894 item 1).** A node that holds a share or a
-  transaction on its stem has its hash, or its proofs' verdicts, kept from the stem's
-  check. Taken from those when a peer sends it in the open, it would be answered sooner
-  than by a node that never saw it, and the time would tell which nodes hold it. So the
+  transaction on its stem has checked it once. Were its answer to an open copy taken from
+  that check, it would answer sooner than a node that never saw it, and the time would
+  tell which nodes hold it. So the
   open copy of what is held is checked like a stem copy, every proof and hash anew: one
   key set-up and one hash for a share, as at a node that never saw it. Once it is in the
   open at a node, a copy costs nothing there, as at any node.
+  (One open copy is not checked at all, by holder and non-holder alike: a transaction's
+  that the mempool had no room for a moment ago, above.)
+  **What the check of something on the stem makes is not kept.**
+  A verdict or a hash made while a transaction or a share stays on a node's stem
+  (the check of a stem a peer gave, and of the node's own before its stem begins) serves
+  that check and is dropped (`QNode.verifyAnew` with `keep` false, `QNode.unkept`). What a
+  node keeps it uses when it judges a block, so it keeps only what every node given the
+  same in the open keeps: what it takes into the open, there or later, it checks and
+  keeps as every node does (`QNode.keeping`). A node on a stem so checks that proof once
+  more when the open copy or a block brings it.
   **And every open copy is checked that way, held or not (owner ruling, C-898: "every
   node checks every share's open copy the same private way (anew with the wait), so
   holders and non-holders time the same (C-893), keeping ordinary nodes at 2x").** The
@@ -2309,7 +2572,7 @@ and its store only after it was read strictly and has the shape of its kind.
   every node. For an ordinary node the cost is what it was, one set-up and one hash a
   share, since every share has its own key: with the cover that is timed once a
   minute, twice the honest rate needs 658 ms of checking in each second, and the node
-  has 684 (below).
+  has 684 (below; about the honest rate while a sync's work runs: section 24).
   **How much time (owner rulings, C-874: "Size the share-intake check budget from the
   measured single-share check cost times at least 2x the 128-per-block rate, so every
   honest share is checked; junk still only gets each connection's fair share"; C-882:
@@ -2333,7 +2596,9 @@ and its store only after it was read strictly and has the shape of its kind.
   sends its stems to, for an epoch) and is sent each in the open while it holds it pays
   two: at the honest rate that is 668 ms a second at 235 ms a check, which it has; at
   twice the rate it would be 1.34 seconds of hashing in each second, which one thread
-  does not have. Such a node reads the honest rate twice over, and not twice the rate;
+  does not have. (Where no open copy comes first, the second check is the node's own, when the
+  stem's wait ends, and is charged to no connection.)
+  Such a node reads the honest rate twice over, and not twice the rate;
   a node that passes on a part of the shares is in between. That is accepted (owner
   ruling, C-896: "accept about 1x for nodes that check a held share twice and document
   it; ordinary nodes keep 2x; revisit a second-thread checker before mainnet only if
@@ -2371,7 +2636,8 @@ and its store only after it was read strictly and has the shape of its kind.
   connection is new there; dropped, each waited for its embargo and was opened where it
   came from. So a peer that hands over stem after
   stem takes its own part and what is spare, never another peer's part. A new connection
-  starts owing the dearest check the node has made of late (at most a second), and makes
+  starts owing the dearest check the node has made of late (at most a second), for a peer
+  or for itself (a hand-in, its own miner's share, a stem it opens), and makes
   that up from its own part alone: until it has, nothing of what is spare is for it (C-867
   item 6; before, a new connection was read from the spare at once, whatever it owed, so a
   peer that came again and again had all that the others left unused, check after check).
@@ -2426,18 +2692,21 @@ and its store only after it was read strictly and has the shape of its kind.
   the mempool since (C-867 item 10): it is refused as a new stem of it is by a node that
   does not hold it, and no proof is checked for it. (Before, a held one was checked in
   full first, a proof for every copy, which only a node that held it did.)
-  A stem that spends a coin a held stem spends is not held either (the first keeps the coin,
-  as in the mempool), but that is found only after the full check, never in place of it: a
-  rival dropped unchecked would tell a prober, who sends one with no proof and sees whether
-  it is hung up on for it, which nodes hold the transaction. A stem a node refused is
-  remembered with its reason for 30 seconds (at most 4,096 of them) and answered from that
-  without being read again, whoever sends it; the memory counts only while the tip is the
-  one it was made at, and only for stems. The pool holds 2,048 stems. When it is full, room
+  A stem that spends a coin a held stem spends is held beside it, a stem of its own (the mempool section says which of them stands). Each takes a place of the
+  pool and a check from its giver's time, as payments of different coins do, and there is
+  no count for a coin. A stem a node refused for a
+  fault of its sender's (a proof that does not hold, a malformed item: the same at every
+  node) is remembered with its reason for 30 seconds (at most 4,096 of them) and answered
+  from that without being read again, for the address group that gave it; the memory counts only while the tip
+  is the one it was made at, and only for stems. Any other refusal is the node's own state: it is
+  not remembered, and every copy is checked, as at a node that holds the stem. After each block a node takes, a held payment whose coin
+  or mark the chain has as spent, and a held share the chain has or that is stale, are held
+  no more: sent to no edge, and not opened. The pool holds 2,048 stems. When it is full, room
   is made by opening the oldest stem that was passed on; where all are the node's own, a
   stem passed on is opened at once, and only one of its own displaces the oldest of its own.
   Of the peer that gave a node a stem, the node keeps only its address group with the
-  stem, not the connection (C-867 item 11): enough to answer no copy from that group, and
-  to send the stem to no edge of that group. That is one rule, for when a stem first
+  stem, not the connection (C-867 item 11): enough to send the stem to no edge of that
+  group, and used for nothing else. That is one rule, for when a stem first
   goes on and for when it goes on again (C-884 item 6: at first only the giver itself
   was left out, so a stem could go to another connection of the one who gave it, and
   to the whole group only later). That holds for every peer, one on the node's own
@@ -2451,8 +2720,49 @@ and its store only after it was read strictly and has the shape of its kind.
   start with it set): the nodes of a developer network on one machine are told apart
   by the ports they listen on and are all of one address group, and by address alone a
   stem from one of them would have no edge among the others and be opened at once by
-  each. The copies of a held stem are answered by address group on every network, with
-  the setting or without.
+  each.
+  Where a node was chosen for this one (a peer the operator named; where none was named, a
+  seed that is not the node itself, shipped or the operator's), the edge of a payment of the
+  node's own is such a chosen peer of its own dialling, one of them for the epoch, and not a
+  peer it only found by peer exchange, nor a seed where a peer was named. A seed dialled by
+  its name (tried when its address does not answer) is such a chosen peer only where its
+  socket is joined to the seed's shipped address: at any other address the name service
+  names, and through a proxy, it is a found peer, and the seed's address is dialled on.
+  While none is up the payment is not opened by the node itself either: it waits for one, the
+  status line says so, for 60 s from the hand-in (`ownHopWaitMs`). With none by then the rule
+  is over for that payment: it goes on as the node's own does where no node was chosen, by
+  the node's own slot to a found peer, with the embargo of one newly sent on, and with no
+  peer dialled at all it is opened. Once a chosen peer was sent
+  it, it is opened at the end of its embargo as any stem is; where that peer's link has gone
+  by then and no other chosen peer is up, it waits 60 s from then in the same way. Those
+  60 s are counted once for a payment: a chosen peer that is sent it and closes its link,
+  and is there again when it is next dialled, is sent it again, but 60 s after the payment
+  first came to its embargo's end with no edge the wait is over, whoever is up: at the next
+  look at the payment after that, which is the end of an embargo or of a wait, so at most one
+  of those later (an embargo is 39 s in the mean and ten minutes at the most). A payment no chosen peer was sent, its link having no room, keeps the start
+  of the first wait it began with no edge in the same way, whatever chosen peer comes and goes. From the
+  end of that wait the payment is no more under the rule. Handed in again, or given again by
+  the node's own pool, it is sent to no other peer while a node is chosen: it stays on the way
+  it has. Here a hand-in does not go where a first one goes: only the chosen peer could tell
+  by it that the payment was handed in here before, and that is what the operator chose it to
+  see; sent to a found peer, two found peers could tell. As it goes to
+  the found peer it takes its place among the held
+  anew, as one given then. Among the held it keeps its place when a peer then
+  gives a copy of it, as one passed on does; one that no found peer was sent takes its place
+  anew at that copy, as one given then.
+  A copy a peer gives of it goes that peer's way, as a copy of any held stem does, and from then
+  on the payment is held as one passed on. A found peer is an edge for what
+  others gave along the stem, and for the node's own where no node was chosen or none came up
+  in that time. A payment a found peer was sent before a node was chosen is held as one
+  passed on: it is opened at the end of its embargo, and handed in again it goes to a chosen
+  peer beside. Where the node has no chosen node any more while a payment waits, its wait
+  ends at the next look at it; a hand-in that finds no peer for it leaves the wait as it is,
+  and the payment has its place and its slot from the first such hand-in. The node's own shares are not under this rule and, once sent
+  to a peer, keep their place among the held as a share passed on does.
+  A node keeps 24 places for peers that come, and its operator may set up to 120 (`--places`,
+  for a seed): the 8 places for its own dials stay, and what the node may hold for its peers
+  of answers it serves and of what it puts together grows with the places, so that a link's
+  part of each is what it is by default.
   When a stem edge is gone, the stems sent to it go to another edge after the wait a newly
   dialled peer has, the node's own and those passed on by one rule: each goes on by the
   slot it was first sent by, which is kept with it, so to the edge that takes the place
@@ -2468,10 +2778,10 @@ and its store only after it was read strictly and has the shape of its kind.
   itself, so peers that come take at most 24, and no crowd of them can cut a node off from
   the peers it chose. One address group (an IPv4 /24, an IPv6 /64) takes at most 8 of the
   24, greeted or not. (The two groupings of IPv6 addresses differ, as they stand: for
-  places a group is a /64, `peerNetGroup`, and for stem copies it is a /48,
+  places a group is a /64, `peerNetGroup`, and for the way a stem goes it is a /48,
   `peerCopyGroup`, section 34. A /64 is one network; a /48 is what one site is commonly
-  given, so one site of many networks has 8 places for each of its networks and one answer
-  to a stem copy for all of them. For IPv4 both are a /24.) A socket costs its holder nothing until it has greeted, so one address
+  given, so one site of many networks has 8 places for each of its networks, and a stem that
+  one of them gave goes back to none of them. For IPv4 both are a /24.) A socket costs its holder nothing until it has greeted, so one address
   holds at most 4 that have not, and when all 24 are taken the oldest socket that has not
   greeted is closed to make room for a newcomer; where all have greeted the newcomer is
   turned away. (All of a machine's own addresses are one group: a node that is reached
@@ -2673,7 +2983,9 @@ but what to leave out: its parent chose the rest, before the block was mined, in
   after the last block of a sync run, it asks that peer for the places in the list it does not
   hold in its mempool. The peer answers with those it holds in the open, in place order, never
   from its stem, and with no more than a fresh block may count; each comes in as a transaction
-  told in the open. A transaction a node holds only on its stem is asked for as by a node that
+  told in the open. Asking and answer keep to the waits of section 34 (when what is in the open
+  is shown): a transaction not yet shown to the peer is asked for as one not held, and is left
+  out of an answer. A transaction a node holds only on its stem is asked for as by a node that
   never saw it, so the asking shows nothing of the stem. One ask at a time with each peer, only
   with room for the answer; not asking is no one's fault. An answer out of place order, or with
   a transaction not asked for, is a fault (`named`); an answer to no asking is `unasked_named`.

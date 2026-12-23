@@ -10,14 +10,18 @@ export const SHARE_POOL_MAX = 4 * MAX_BLOCK_SHARES;
 const hex = (b) => b.toString('hex');
 
 export class SharePool {
-  constructor({ dag, max = SHARE_POOL_MAX } = {}) {
-    if (!dag || typeof dag.checkShares !== 'function' || !Number.isSafeInteger(max) || max < 1) throw new Error('qr_share_pool');
+  // now(): the node's clock, ms.
+  constructor({ dag, max = SHARE_POOL_MAX, now = Date.now } = {}) {
+    if (!dag || typeof dag.checkShares !== 'function' || !Number.isSafeInteger(max) || max < 1 || typeof now !== 'function') throw new Error('qr_share_pool');
     this.dag = dag;
     this.max = max;
-    // What is held, by share id, oldest first: { share, id, marks, work }.
+    this.now = now;
+    // What is held, by share id, oldest first: { share, id, marks, work, since }. `since`:
+    // when it came into the open here, ms; 0 for one a block held.
     this.held = new Map();
-    // What the held shares show: ids, hashes and commitments, as the DAG marks them.
-    this.marks = new Set();
+    // What the held shares show: ids, hashes and commitments, as the DAG marks them, each with
+    // the entry that shows it, as an asker's rule reads it: { id, since }, the id in hex.
+    this.marks = new Map();
   }
 
   get size() {
@@ -45,7 +49,7 @@ export class SharePool {
   }
 
   // Take a share ({ header, coinbase, template }): { ok: true, id } or { ok: false, reason }.
-  add(share) {
+  add(share, since = this.now()) {
     const fail = (reason) => ({ ok: false, reason });
     if (share === null || typeof share !== 'object' || Array.isArray(share)) return fail('malformed:share');
     let id;
@@ -60,19 +64,22 @@ export class SharePool {
     // full pool shows some 16,000 marks), and the share's marks are kept apart until it is in.
     const own = new Set();
     const fresh = { has: (m) => this.marks.has(m), add: (m) => own.add(m) };
-    const checked = this.dag.checkShares([share], this.dag.tip.bits, fresh);
+    const checked = this.dag.checkShares([share], this.dag.tip.bits, fresh, null, true);
     if (!checked.ok) return fail(checked.reason);
     const marks = [...own];
     while (this.held.size >= this.max) this.#drop(this.held.keys().next().value);
-    this.held.set(hex(id), { share, id, marks, work: tierWork(share.coinbase.tier) });
-    marks.forEach((m) => this.marks.add(m));
+    this.held.set(hex(id), { share, id, marks, work: tierWork(share.coinbase.tier), since });
+    const shows = { id: hex(id), since };
+    marks.forEach((m) => this.marks.set(m, shows));
     return { ok: true, id };
   }
 
   // What add() would say of a share before its hash is made: 'share_known', or what the DAG
   // sees in it without the hash (stale, a mark that is taken, a malformed or mis-set
   // share). { ok: true } when only the hash is left to check. Nothing is changed.
-  before(share) {
+  // sees(e): is the entry `e` ({ id, since }) shown to the asker by now (shown.js)? Given, what
+  // is held and not shown to it yet counts as not held.
+  before(share, sees = null) {
     const fail = (reason) => ({ ok: false, reason });
     if (share === null || typeof share !== 'object' || Array.isArray(share)) return fail('malformed:share');
     let id;
@@ -81,9 +88,24 @@ export class SharePool {
     } catch (e) {
       return fail(`malformed:${e.message}`);
     }
-    if (this.held.has(hex(id))) return fail('share_known');
-    const checked = this.dag.shareBefore(share, { has: (m) => this.marks.has(m), add: () => {} });
+    const e = this.held.get(hex(id));
+    if (e && (sees === null || sees({ id: hex(id), since: e.since }))) return fail('share_known');
+    const marks = this.marksTo(sees);
+    const checked = this.dag.shareBefore(share, { has: (m) => marks.has(m), add: () => {} }, true);
     return checked.ok ? { ok: true } : fail(checked.reason);
+  }
+
+  // The marks of what is held, as one asker is shown it (`sees`, as in before); all of them
+  // where none is given. (No two held shares show one mark. A mark asked for is one lookup,
+  // however many shares are held.)
+  marksTo(sees = null) {
+    if (sees === null) return this.marks;
+    return {
+      has: (m) => {
+        const e = this.marks.get(m);
+        return e !== undefined && sees(e);
+      },
+    };
   }
 
   // After the chain moved: keep what the DAG still takes (not yet committed, its parent still
@@ -91,9 +113,9 @@ export class SharePool {
   refresh() {
     const was = [...this.held.values()];
     this.held = new Map();
-    this.marks = new Set();
+    this.marks = new Map();
     let dropped = 0;
-    for (const e of was) if (!this.add(e.share).ok) dropped += 1;
+    for (const e of was) if (!this.add(e.share, e.since).ok) dropped += 1;
     return dropped;
   }
 
@@ -107,8 +129,9 @@ export class SharePool {
   // oldest parent, then by id (C-1005, SY-28 A item 4: a share left out now may be too old for
   // a later block, and would go unpaid). Never a share that claims a commitment of `coinbase`,
   // the block's own, when given (C-1005, SY-28 A item 5: it would make the block invalid). Not
-  // consensus: a block may seat any shares the DAG passes.
-  selectSeats(bits, committed, coinbase = null, nextBits = bits) {
+  // consensus: a block may seat any shares the DAG passes. openBy: only shares in the open here
+  // since then or before (ms; QNode.candidate); every held one unless given.
+  selectSeats(bits, committed, coinbase = null, nextBits = bits, openBy = Infinity) {
     const own = new Set(coinbase === null ? [] : coinbaseCommitments(coinbase));
     const [mine, next] = [blockWork(bits), blockWork(nextBits)];
     const window = WINDOW_BLOCKS * (next < mine ? next : mine);
@@ -118,7 +141,7 @@ export class SharePool {
     // Each recent block by its age: 0 the oldest a seat may still build on.
     const age = new Map(this.dag.blocks.slice(-(SHARE_VALID_BLOCKS - 1)).map((b, i) => [hex(b.id), i]));
     const parentOf = (e) => hex(e.share.header.subarray(4, 52));
-    const byAge = [...this.held.values()].filter((e) => age.has(parentOf(e)) && !coinbaseCommitments(e.share.coinbase).some((c) => own.has(c))).sort((a, b) => age.get(parentOf(a)) - age.get(parentOf(b)) || Buffer.compare(a.id, b.id));
+    const byAge = [...this.held.values()].filter((e) => e.since <= openBy && age.has(parentOf(e)) && !coinbaseCommitments(e.share.coinbase).some((c) => own.has(c))).sort((a, b) => age.get(parentOf(a)) - age.get(parentOf(b)) || Buffer.compare(a.id, b.id));
     const picked = [];
     let work = 0n;
     for (const e of byAge) {

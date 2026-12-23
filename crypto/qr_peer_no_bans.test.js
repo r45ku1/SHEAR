@@ -149,9 +149,11 @@ test('a peer that answered the asking in time stays when the host was too loaded
   const there = (r) => n.peers.list().some((p) => p.key === r.key);
   const quiet = await rogue(n);
   const silent = await rogue(n);
-  // What the node sent these rogues has come to them (their ends have read every byte).
+  // What the node sent these rogues has come to them (their ends have read every byte), and what
+  // their ends sent has come to the node: a link says by itself that bytes came, and that word
+  // is word of a peer. Read after the asking, it would keep the silent one, and rightly.
   const sockets = [quiet, silent].map((r) => [r, [...n.peers.peers].find((p) => p.key.endsWith(`:${r.port}`)).socket]);
-  const heard = () => settled(() => sockets.every(([r, s]) => r.socket.bytesRead === s.bytesWritten), 'read by the rogues');
+  const heard = () => settled(() => sockets.every(([r, s]) => r.socket.bytesRead === s.bytesWritten && s.bytesRead === r.socket.bytesWritten), 'read by the rogues and the node');
   // The clock moves a due time at a time until both have been asked.
   const asked = () => quiet.asked(T.ping).length === 1 && silent.asked(T.ping).length === 1;
   await timeUntil(time, asked, 2000, heard, 'both asked');

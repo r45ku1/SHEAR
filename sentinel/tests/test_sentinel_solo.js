@@ -166,6 +166,129 @@ test('mining stops, and nothing is sent, when a share\'s secret cannot be kept',
   assert.deepEqual(events, [{ type: 'stopped', reason: 'ENOSPC' }]);
 });
 
+// ---- The time in a job's header ----
+//
+// It is public for good in every share and block, so it says the minute and no more: the start of
+// the minute of the node's clock, or a millisecond after the parent's time where that is later.
+
+const MINUTE = 60_000;
+const HOUR = 1_800_003_600_000;
+
+// The time in every header the miner searches, and in what it sends, when it mines one share or
+// block on a parent of time `parentMs` with a clock that reads `wallMs`.
+function stamp(wallMs, parentMs) {
+  const { node } = devNode({ genesisTimeMs: BigInt(parentMs), clock: { ms: BigInt(wallMs) } });
+  const queue = [];
+  const sent = [];
+  const times = new Set();
+  const refused = [];
+  let ticks = 0;
+  const take = (accept) => (wire) => {
+    sent.push(decodeHeader(wire.header).timeMs);
+    const r = accept(wire);
+    if (!r.ok) refused.push(r.reason);
+    return r;
+  };
+  const miner = soloMiner({
+    node, claimKey: claimKeyTag(claimKeySecret(walletKeys().sk, 0)), keep: () => true,
+    peers: { acceptBlock: take((b) => node.acceptBlock(b)), submitShare: take((s) => node.submitShare(s)) },
+    hash: (header) => {
+      times.add(decodeHeader(header).timeMs);
+      return devShareHash(header);
+    },
+    now: () => wallMs, clock: () => (ticks += 1), later: (fn) => queue.push(fn), soon: (fn) => queue.push(fn),
+  });
+  miner.start();
+  for (let i = 0; sent.length === 0 && i < 10_000 && queue.length > 0; i++) queue.shift()();
+  miner.stop();
+  assert.equal(sent.length, 1, 'the miner found one');
+  assert.deepEqual(refused, [], 'and its node took it');
+  assert.deepEqual([...times], sent, 'every header of the search has the one time');
+  return Number(sent[0]);
+}
+
+test('a solo job is timed at the start of the minute of the node\'s clock', () => {
+  const parent = HOUR - 90_000;
+  for (const into of [0, 1, 17_123, 29_999, 30_000, 30_001, 59_999]) assert.equal(stamp(HOUR + into, parent), HOUR, `${into} ms into the minute`);
+  assert.equal(stamp(HOUR + MINUTE, parent), HOUR + MINUTE, 'the next minute');
+  assert.equal(stamp(HOUR - 1, parent), HOUR - MINUTE, 'the minute before');
+});
+
+test('three machines whose clocks differ by seconds inside one minute time their solo jobs alike', () => {
+  const at = HOUR + 20_456;
+  assert.deepEqual([0, 3_100, -7_700].map((off) => stamp(at + off, HOUR - 90_000)), [HOUR, HOUR, HOUR]);
+});
+
+test('a solo job on a parent at or after the minute\'s start is timed a millisecond after the parent', () => {
+  for (const parent of [HOUR, HOUR + 1, HOUR + 41_000]) assert.equal(stamp(HOUR + 45_678, parent), parent + 1);
+  // A parent just before the minute's start is not later than it.
+  assert.equal(stamp(HOUR + 45_678, HOUR - 1), HOUR);
+  // A parent ahead of this node's clock.
+  assert.equal(stamp(HOUR + 45_678, HOUR + 50_000), HOUR + 50_001);
+});
+
+test('several solo blocks in one minute count up by a millisecond from its start, whatever the clock reads', () => {
+  const { node, clock } = devNode({ genesisTimeMs: BigInt(HOUR - 90_000), clock: { ms: BigInt(HOUR + 5_000) } });
+  const queue = [];
+  const blocks = [];
+  let ticks = 0;
+  const miner = soloMiner({
+    node, claimKey: claimKeyTag(claimKeySecret(walletKeys().sk, 0)), keep: () => true, hash: devShareHash,
+    peers: {
+      submitShare: (s) => node.submitShare(s),
+      acceptBlock: (b) => {
+        const r = node.acceptBlock(b);
+        assert.equal(r.ok, true, r.reason);
+        blocks.push(Number(decodeHeader(b.header).timeMs));
+        clock.ms += 7_321n;
+        return r;
+      },
+    },
+    now: () => Number(clock.ms), clock: () => (ticks += 1), later: (fn) => queue.push(fn), soon: (fn) => queue.push(fn),
+  });
+  miner.start();
+  for (let i = 0; blocks.length < 9; i++) {
+    assert.ok(i < 100_000 && queue.length > 0, 'the miner goes on');
+    queue.shift()();
+  }
+  miner.stop();
+  // At 5, 12.3, ... 56.2 seconds: one minute. The ninth, at 63.6 seconds, is in the next.
+  assert.deepEqual(blocks, [0, 1, 2, 3, 4, 5, 6, 7, MINUTE].map((ms) => HOUR + ms));
+});
+
+test('a solo search made again on the same tip is timed by the minute it is made in', () => {
+  const { node, clock } = devNode({ genesisTimeMs: BigInt(HOUR - 90_000), clock: { ms: BigInt(HOUR + 5_000) } });
+  const queue = [];
+  const events = [];
+  let steady = 0;
+  let last = null;
+  const miner = soloMiner({
+    node, claimKey: claimKeyTag(claimKeySecret(walletKeys().sk, 0)), keep: () => true,
+    // (A developer chain takes any hash for a share: none is kept, so the tip stands.)
+    peers: { acceptBlock: () => ({ ok: false, reason: 'not_kept' }), submitShare: () => ({ ok: false, reason: 'not_kept' }) },
+    hash: (header) => {
+      last = Number(decodeHeader(header).timeMs) - HOUR;
+      return Buffer.alloc(32, 0xff);
+    },
+    now: () => Number(clock.ms), clock: () => (steady += 1), later: (fn) => queue.push(fn), soon: (fn) => queue.push(fn),
+    onEvent: (e) => events.push(e),
+  });
+  miner.start();
+  const times = [];
+  for (let i = 0; i < 9; i++) {
+    last = null;
+    queue.shift()();
+    assert.deepEqual(events.filter((e) => e.type === 'stopped'), []);
+    times.push(last);
+    // The next turn makes the search again: this one is over, and is past CANDIDATE_MAX_MS.
+    clock.ms += 15_001n;
+    steady += 15_001;
+  }
+  miner.stop();
+  // At 5, 20, 35, 50, 65, 80, 95, 110 and 125 seconds.
+  assert.deepEqual(times, [0, 0, 0, 0, MINUTE, MINUTE, MINUTE, MINUTE, 2 * MINUTE]);
+});
+
 test('a hash that fails is never taken for a share', () => {
   const { node } = devNode({});
   const sent = [];
@@ -236,5 +359,41 @@ test('the shares file: one line a share, the wallet\'s to read, this user\'s alo
     assert.equal(readFileSync(path, 'utf8').split('\n').length, 4);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('nothing is kept of the check of a found block that is not taken, and one that is taken is kept as any block is', () => {
+  for (const taken of [false, true]) {
+    let made = 0;
+    const { node } = devNode({ shareHash: (header) => {
+      made += 1;
+      return devShareHash(header);
+    } });
+    const queue = [];
+    let ticks = 0;
+    let found = null;
+    const miner = soloMiner({
+      node, claimKey: claimKeyTag(claimKeySecret(walletKeys().sk, 0)), hash: devShareHash, keep: () => true,
+      peers: {
+        submitShare: (share) => node.submitShare(share),
+        acceptBlock: (block) => {
+          found = block;
+          // (Not taken: its header is checked, and then it is refused.)
+          if (taken) return node.acceptBlock(block);
+          assert.equal(node.checkHeader(block.header).ok, true);
+          return { ok: false, reason: 'refused_after_its_check' };
+        },
+      },
+      now: () => Number(node.now()), clock: () => (ticks += 1), later: (fn) => queue.push(fn), soon: (fn) => queue.push(fn),
+    });
+    miner.start();
+    for (let i = 0; found === null; i++) {
+      assert.ok(i < 100_000 && queue.length > 0, 'the miner goes on');
+      queue.shift()();
+    }
+    miner.stop();
+    made = 0;
+    node.dag.shareHash(found.header);
+    assert.equal(made, taken ? 0 : 1, taken ? 'taken' : 'not taken');
   }
 });

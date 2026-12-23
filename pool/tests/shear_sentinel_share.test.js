@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimKeySecret, claimKeyTag } from '../../crypto/qr/dins.js';
 import { QR_REGTEST_NAME } from '../../crypto/qr/params.js';
-import { headerId } from '../../crypto/qr/block.js';
+import { decodeHeader, headerId } from '../../crypto/qr/block.js';
 import { devShareHash } from '../../crypto/qr/dev_kit.js';
 import { blockWork, meetsWork, shareFloorTier } from '../../crypto/qr/share_dag.js';
 import { walletKeys } from '../../crypto/qr/tx_build.js';
@@ -59,6 +59,20 @@ async function poolBehind(up, clock) {
   return live;
 }
 
+// A mined share that is not the block as well, its bytes given to `send`. On this book a share's
+// work meets the block's one time in sixty-four, and such a share is the header of the block:
+// what is asked of a share below is asked of one that is a share only. `mine(send)` mines one.
+function shareOnly(hash, mine, send = () => {}) {
+  for (;;) {
+    let bytes = null;
+    const share = mine((b) => { bytes = b; });
+    if (!meetsWork(hash(share.header), blockWork(decodeHeader(share.header).bits))) {
+      send(bytes);
+      return share;
+    }
+  }
+}
+
 async function rig(live) {
   const { mineShearShare } = await import('../../sheark-miner/shear_mine.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'shear-sentinel-share-'));
@@ -68,10 +82,12 @@ async function rig(live) {
   const login = await w.line();
   assert.equal(login.ok, true, login.reason);
   const tag = claimKeyTag(claimKeySecret(walletKeys().sk, 0));
-  const mine = (send) => mineShearShare({
+  // (mineAny: one that may be the block as well, for the test that looks for such a one.)
+  const mineAny = (send) => mineShearShare({
     job: login.job, tag, tier: shareFloorTier(login.job.bits), feeBps: 0, poolCommitment: Buffer.alloc(48), dir, send,
   });
-  return { w, login, mine };
+  const mine = (send) => shareOnly(devShareHash, mineAny, send);
+  return { w, login, mine, mineAny };
 }
 
 const stemmedShares = (x) => x.events.filter((e) => e.type === 'stem' && e.kind === 'share' && e.own === false);
@@ -123,10 +139,10 @@ test('a share that meets the block\'s work is given to the Sentinel node as a bl
   const up = await peerNode(clock);
   for (let i = 0; i < 3; i++) up.mine();
   const live = await poolBehind(up, clock);
-  const { w, login, mine } = await rig(live);
+  const { w, login, mineAny } = await rig(live);
   const height = up.node.height;
   let found;
-  do found = mine(() => {}); while (!meetsWork(devShareHash(found.header), blockWork(login.job.bits)));
+  do found = mineAny(() => {}); while (!meetsWork(devShareHash(found.header), blockWork(login.job.bits)));
   w.sock.write(Buffer.concat([found.header, (await import('../../crypto/qr/share_dag.js')).encodeCoinbase(found.coinbase)]));
   const reply = await w.line();
   assert.equal(reply.ok, true, reply.reason);

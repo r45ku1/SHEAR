@@ -121,6 +121,19 @@ export function hashBatchNowBytes() {
   return native.hashWorkers * native.hashWorkerBytes;
 }
 
+/** The memory `threads` of the addon's batch threads hold once each has hashed (a batch of
+ * that many headers uses no more threads than that), in bytes; null where the addon has no
+ * batch off the caller's thread. */
+export function hashBatchBytesFor(threads) {
+  if (!native?.hashBatch || !Number.isSafeInteger(native.hashWorkers) || !Number.isFinite(native.hashWorkerBytes) || !Number.isSafeInteger(threads) || threads < 1) return null;
+  return Math.min(threads, native.hashWorkers) * native.hashWorkerBytes;
+}
+
+/** How many threads the addon hashes a batch on at the most; null where it has no batch. */
+export function hashBatchWorkers() {
+  return native?.hashBatch && Number.isSafeInteger(native.hashWorkers) && native.hashWorkers >= 1 ? native.hashWorkers : null;
+}
+
 export function shearKey(header) {
   const h = Buffer.isBuffer(header) ? header : Buffer.from(header);
   if (h.length !== HEADER_LEN) throw new Error(`header must be ${HEADER_LEN} bytes`);

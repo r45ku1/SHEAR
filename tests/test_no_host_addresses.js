@@ -1,7 +1,7 @@
 /**
  * No real host address in the repo (Raskul, 3 Nov 2026: "Mask now, history later", then the
  * host address rule).
- * - The four public hosts kept for mainnet (shear-pool, p2p-a, p2p-b, p2p-c) are listed once, in
+ * - The one public host kept by address for mainnet (shear-netcup) is listed once, in
  *   config/public_hosts.json. Their addresses may appear where wallets or nodes need them to
  *   connect, and in tests of that public list. That file is the only exemption.
  * - Every other host is named by alias, never by address. Tests use loopback, documentation
@@ -66,13 +66,14 @@ describe('no real host address in the repo', () => {
     assert.deepEqual(hostAddressLines(`seed ${pub}:30303`, new Set()), [1]);
   });
 
-  it('the allow-list names only the four public hosts, each once, with a stated reason', () => {
+  it('the allow-list names only the one public host, once, with a stated reason', () => {
     const text = fs.readFileSync(path.join(root, PUBLIC_HOSTS_FILE), 'utf8');
     const list = JSON.parse(text);
     assert.match(String(list._comment), /[Pp]ublic on purpose/);
     assert.deepEqual(list.hosts.map((h) => h.alias).sort(), PUBLIC_ALIASES);
     const addrs = publicHostAddresses(text);
-    assert.equal(addrs.size, 4);
+    assert.equal(addrs.size, 1);
+    assert.equal(list.hosts[0].name, 'pool.shear.digital', 'the seed is also found by its name');
     for (const a of addrs) assert.deepEqual(hostAddressLines(a), [1], `${PUBLIC_HOSTS_FILE} holds a public address`);
     assert.throws(() => publicHostAddresses(JSON.stringify({ hosts: [{ alias: 'devnet-core', address: pub }] })));
   });

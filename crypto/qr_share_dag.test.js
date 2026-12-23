@@ -18,6 +18,7 @@ import {
   ShareDag, WINDOW_BLOCKS, FLOOR_SHARES, SHARE_VALID_BLOCKS, POOL_FEE_RATES_BPS, COINBASE_LEN,
   blockWork, tierWork, shareFloorTier, shareTopTier, meetsWork, encodeCoinbase, decodeCoinbase, dagRootAfter,
 } from './qr/share_dag.js';
+import * as shareRules from './qr/share_dag.js';
 import {
   walletKeys, honestDagShare, honestDagBlock, attackDagShare, attackDagBlock, attackDagWire, attackPay, honestMinedShare,
   referenceVerifySpend, referenceVerifyClaim, referenceProofBytes, devShareHash,
@@ -65,6 +66,31 @@ test('the ruled numbers: window 8 blocks of work, floor from 128 shares a block,
   assert.equal(FLOOR_SHARES, 128n);
   assert.equal(SHARE_VALID_BLOCKS, 8);
   assert.deepEqual([...POOL_FEE_RATES_BPS], [50, 100, 150, 200]);
+});
+
+test('shares are whole when each one\'s coinbase and template are under its own header, told from the shares alone', () => {
+  const { sharesWhole } = shareRules;
+  const s = scene();
+  const one = s.share().wire;
+  const two = s.share({ template: { ...s.body, dagRoot: H('emptyLeaf') } }).wire;
+  for (const honest of [[], [one], [one, two], [two, one]]) assert.equal(sharesWhole(honest), true);
+  // One share broken, whichever it is: a coinbase or a template that is another share's, a part
+  // no share has, or a part missing.
+  const broken = [
+    attackDagWire(one, 'coinbase', () => two.coinbase),
+    attackDagWire(one, 'template', () => two.template),
+    attackDagWire(one, 'more', () => 1n),
+    attackDagWire(one, 'coinbase', () => undefined),
+    attackDagWire(one, 'header', (header) => header.subarray(1)),
+    null, 5,
+  ];
+  for (const [i, bad] of broken.entries()) {
+    assert.equal(sharesWhole([bad]), false, `broken ${i}`);
+    assert.equal(sharesWhole([two, bad]), false, `broken ${i}, after a whole one`);
+  }
+  for (const not of [undefined, null, {}, 'x', 5, one]) assert.equal(sharesWhole(not), false);
+  // Whether a share shows its work is not asked here: that is its hash's to say.
+  assert.equal(sharesWhole([s.share({ tier: 3 }), attackDagShare({ dag: s.dag, keys: s.bob, tier: 3, template: { ...s.body, dagRoot: s.dag.root } }, 'work', 'unmet')].map((x) => x.wire)), true);
 });
 
 test('work is 2^bits in whole units, a tier is 2^tier, the floor follows the block target alone', () => {
@@ -491,6 +517,42 @@ test('with a DAG the payout takes no pay statement, and a refused block changes 
   assert.equal(r.ok, false);
   assert.deepEqual(state(), before);
   assert.equal(payout.applyBlock([], made.block).ok, true);
+});
+
+// (QNode.syncChain goes by it: which refusals are of the parts the share DAG judges.)
+test('the payout says whether it was the share DAG that refused the last block it was given', () => {
+  const s = scene();
+  const payout = new QPayout({ ledger: s.ledger, dag: s.dag });
+  const own = { dag: s.dag, payout, keys: s.alice, tier: 0, shares: s.seated };
+  const unnamed = attackDagShare({ dag: s.dag, keys: s.bob, tier: 0, template: { ...s.body, dagRoot: s.dag.root } }, 'commitment', ZERO);
+  const good = s.payBlock(payout, [s.share()]).block;
+  const given = (block, txs = []) => {
+    const r = payout.applyBlock(txs, block);
+    return [r.ok ? null : r.reason, payout.refusedAt];
+  };
+  // A seat, the block's own header share, and its DAG root: each a verdict of the DAG.
+  const byDag = [
+    [s.blockOf([unnamed]).block, 'seat:share_commitment'],
+    [attackDagBlock(own, 'commitment', ZERO).block, 'share_commitment'],
+    [attackDagBlock(own, 'dagRoot', Buffer.alloc(48, 7)).block, 'dag_root'],
+  ];
+  // Its form, its list, its transactions, its template: none is.
+  const after = [
+    [() => given(attackDagWire(good, 'next', () => [Buffer.alloc(48, 7)])), 'next_list'],
+    [() => given(good, [{ kind: 'nothing' }]), 'tx_kind'],
+    [() => given(attackDagBlock(own, 'template', (t) => ({ ...t, items: t.items + 1n })).block), 'block_template'],
+  ];
+  for (const [block, reason] of byDag) {
+    for (const [other, why] of after) {
+      assert.deepEqual(given(block), [reason, 'dag']);
+      assert.deepEqual(other(), [why, null], `${why} after ${reason}`);
+    }
+  }
+  assert.deepEqual(given(byDag[0][0]), ['seat:share_commitment', 'dag']);
+  assert.throws(() => payout.applyBlock(null, good, { body: { items: [] } }), /qr_body_whole/);
+  assert.equal(payout.refusedAt, null, 'a body that cannot be read');
+  assert.deepEqual(given(byDag[0][0]), ['seat:share_commitment', 'dag']);
+  assert.deepEqual(given(good), [null, null], 'a block it takes');
 });
 
 test('the payout and its DAG are of one book, and the developer proof of work is for regtest only', () => {

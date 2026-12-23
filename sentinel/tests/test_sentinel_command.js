@@ -110,10 +110,10 @@ test('a node that is up stops on a signal once, as before', async () => {
 });
 
 // The release a Sentinel ships in is the one it names (sentinel/package.json, which the packs
-// are named by too): 11.2.1, the release of the mainnet pin at block 224.
-test('--version names the release this Sentinel ships in, 11.2.1', async () => {
+// are named by too): 11.3.1.
+test('--version names the release this Sentinel ships in, 11.3.1', async () => {
   const said = [];
   const code = await runCommand(['--version'], { proc: fakeProcess(), start: () => { throw new Error('no start for --version'); }, say: (t) => { said.push(t); }, stamp: () => {}, sayError: () => {} });
   assert.equal(code, 0);
-  assert.deepEqual(said, ['shear-sentinel 11.2.1']);
+  assert.deepEqual(said, ['shear-sentinel 11.3.1']);
 });

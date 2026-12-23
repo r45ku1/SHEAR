@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { seedsFrom, toDial, ownAddresses, SEED_NETWORKS } from '../src/seeds.js';
+import { seedsFrom, ownAddresses, SEED_NETWORKS } from '../src/seeds.js';
 import { NETWORKS, sentinelConfig } from '../src/config.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -69,24 +69,6 @@ test('a public file that is not what it should be gives no seeds, and says why',
   bad(doc([{ address: '192.0.2.4' }, { address: '192.0.2.4' }]), 'listed twice');
   bad(doc(Array.from({ length: 17 }, (_, i) => ({ address: `192.0.2.${i}` }))), 'more than 16');
   assert.deepEqual(seedsFrom(doc([{ address: '2001:db8::1' }]), 'testnet'), [{ host: '2001:db8::1', port: NETWORKS.testnet.port }]);
-});
-
-test('what to dial: named peers always, seeds only while too few dialled peers are up, never this machine', () => {
-  const named = [{ host: 'n.example', port: 1 }];
-  const seeds = [{ host: '192.0.2.4', port: 30403 }, { host: '198.51.100.8', port: 30403 }, { host: '203.0.113.9', port: 30403 }];
-  const own = new Set(['203.0.113.9']);
-  // At start: nothing up, every named peer and every seed but this machine's own address.
-  assert.deepEqual(toDial({ named, seeds, up: [], outbound: 0, want: 8, own }), [named[0], seeds[0], seeds[1]]);
-  // What is up already is not dialled again.
-  assert.deepEqual(toDial({ named, seeds, up: ['n.example:1', '192.0.2.4:30403'], outbound: 2, want: 8, own }), [seeds[1]]);
-  // Enough dialled peers: the seeds are left alone, a named peer that is down is still dialled.
-  assert.deepEqual(toDial({ named, seeds, up: [], outbound: 8, want: 8, own }), [named[0]]);
-  // A named peer that is also a seed is dialled once.
-  assert.deepEqual(toDial({ named: [seeds[0]], seeds, up: [], outbound: 0, want: 8, own }), [seeds[0], seeds[1]]);
-  // A peer the operator names on this machine (a second node beside this one) is dialled: only
-  // the seeds are kept from dialling this machine.
-  const local = [{ host: '127.0.0.1', port: 30604 }, { host: '203.0.113.9', port: 30404 }];
-  assert.deepEqual(toDial({ named: local, seeds: [], up: [], outbound: 0, want: 8, own: new Set(['127.0.0.1', '203.0.113.9']) }), local);
 });
 
 test('this machine\'s own addresses are found, so a seed never dials itself', () => {

@@ -152,38 +152,25 @@ test('a peer may hand a node only so many stems in a stretch of time: the rest a
   assert.deepEqual([holds(h, txs[5]), opened(h).length], [false, 0]);
 });
 
-test('a stem a node refused is not read again for a short while, from any peer, and is read again when the chain has moved', async () => {
+test('a stem a node refused for its sender\'s fault is not read again for a short while, from any peer; one refused for anything else is read each time it is given, and taken when the chain has moved', async () => {
   const clock = newClock();
-  const a = await peerNode(clock, { name: 'a' });
+  const a = await peerNode(clock, { name: 'a', limits: { stemRejectMax: 2 } });
   const txs = a.fund(4).map((c) => a.spend(c));
   // A node that has not the chain these spend on: it refuses them, with no fault of the
   // sender. It dialled no one, so a stem is opened at once: each reading is an event.
-  const n = await peerNode(clock, { name: 'n', limits: { stemRejectMs: 400, stemRejectMax: 2 } });
+  const n = await peerNode(clock, { name: 'n' });
   const g = await rogue(n);
-  const g2 = await rogue(n);
+  const g2 = await rogue(n, { from: '127.0.2.1' });
+  const g3 = await rogue(n, { from: '127.0.3.1' });
   g.send(asStem(a, txs[0]));
   await settled(() => opened(n).length === 1, 'read');
-  g.send(asStem(a, txs[0]));
   g2.send(asStem(a, txs[0]));
-  await pause(80);
-  assert.deepEqual([opened(n).length, n.peers.rejects.size, g.closed, g2.closed, n.faults()], [1, 1, null, null, []]);
-  // Only stems are held back: in the open it is read.
-  g.send(peerSay.relay('tx', item(a, txs[0]), false));
-  await settled(() => opened(n).length === 2, 'read in the open');
-  // After the while it is read again.
-  await pause(450);
+  g3.send(asStem(a, txs[0]));
   g.send(asStem(a, txs[0]));
-  await settled(() => opened(n).length === 3, 'read again');
-  // No more than so many are remembered: the oldest goes.
-  g.send(asStem(a, txs[1]));
-  g.send(asStem(a, txs[2]));
-  await settled(() => opened(n).length === 5, 'two more read');
-  assert.equal(n.peers.rejects.size, 2);
-  g.send(asStem(a, txs[2]));
-  g.send(asStem(a, txs[0]));
-  await settled(() => opened(n).length === 6, 'the oldest read again');
-  await pause(80);
-  assert.deepEqual([opened(n).length, n.peers.rejects.size, opened(n).every((e) => !e.ok)], [6, 2, true]);
+  // The refusal is the node's own state: every copy is read, from the same peer again too.
+  await settled(() => opened(n).length === 4, 'each copy read');
+  assert.deepEqual([n.peers.rejects.size, g.closed, g2.closed, g3.closed, n.faults()], [0, null, null, null, []]);
+  assert.ok(opened(n).every((e) => !e.ok));
 
   // The verdict was for the chain as it stood. A node that refused a stem, and then has the
   // block its coin is in, takes it.
@@ -191,9 +178,9 @@ test('a stem a node refused is not read again for a short while, from any peer, 
   const early = await rogue(m);
   early.send(asStem(a, txs[3]));
   await settled(() => opened(m).length === 1, 'refused');
-  early.send(asStem(a, txs[3]));
-  await pause(80);
-  assert.deepEqual([opened(m).length, m.peers.rejects.size], [1, 1]);
+  (await rogue(m, { from: '127.0.2.1' })).send(asStem(a, txs[3]));
+  await settled(() => opened(m).length === 2, 'read again, from another address group');
+  assert.equal(m.peers.rejects.size, 0);
   await join(m, a);
   await settled(() => same(m, a), 'synced');
   early.send(asStem(a, txs[3]));
@@ -201,14 +188,34 @@ test('a stem a node refused is not read again for a short while, from any peer, 
   assert.equal(m.peers.rejects.size, 0);
 
   // What no honest node sends is answered the same from the memory: its sender is hung up on.
-  const bad = peerSay.relay('tx', attackDagWire(item(a, txs[0]), 'proof', () => item(a, txs[1]).proof), true);
-  for (const size of [1, 1]) {
+  const bads = [0, 1, 2].map((i) => peerSay.relay('tx', attackDagWire(item(a, txs[i]), 'proof', () => item(a, txs[(i + 1) % 3]).proof), true));
+  // (Its sender is hung up on: the proof checks that took, and how many are remembered.)
+  const refusedOf = async (bad) => {
+    const calls = a.calls.n;
     const r = await rogue(a);
     r.send(bad);
     await thrownOut(a, r, 'tx:spend_proof:binding');
-    assert.equal(a.peers.rejects.size, size);
-  }
+    return [a.calls.n - calls, a.peers.rejects.size];
+  };
+  assert.deepEqual([await refusedOf(bads[0]), await refusedOf(bads[0])], [[1, 1], [0, 1]]);
+  // After the while it is checked again.
+  for (const r of a.peers.rejects.values()) r.until = a.peers.now();
+  assert.deepEqual(await refusedOf(bads[0]), [1, 1]);
+  // No more than so many are remembered: the oldest goes.
+  assert.deepEqual([await refusedOf(bads[1]), await refusedOf(bads[2]), await refusedOf(bads[2]), await refusedOf(bads[0])], [[1, 2], [1, 2], [0, 2], [1, 2]]);
   assert.deepEqual([n.faults(), m.faults(), early.closed], [[], [], null]);
+
+  // That is told to the address group that gave it alone: from another place it is checked as at a node that was
+  // never given it.
+  const from = async (address) => {
+    const calls = a.calls.n, r = await rogue(a);
+    [...a.peers.peers].find((p) => p.key === r.key).host = address;
+    r.send(bads[0]);
+    await settled(() => r.closed !== null, 'hung up on');
+    a.peers.falseUntil.clear();
+    return a.calls.n - calls;
+  };
+  assert.deepEqual([await from('198.51.100.7'), await from('198.51.100.9'), await from('203.0.113.5'), await from('a'.repeat(56) + '.onion')], [1, 0, 1, 1]);
 
   // What the node could give no verdict on is not remembered as refused: a share from a
   // time its clock has not reached is taken when the clock has.
@@ -218,7 +225,7 @@ test('a stem a node refused is not read again for a short while, from any peer, 
   early.send(peerSay.relay('share', share.wire, true));
   await pause(80);
   assert.deepEqual([m.peers.rejects.size, m.peers.stem.size, m.node.shares.has(share.id), early.closed], [0, 0, false, null]);
-  clock.ms = timeMs;
+  clock.ms = timeMs + 15_000n;
   early.send(peerSay.relay('share', share.wire, true));
   await settled(() => a.node.shares.has(share.id) && m.node.shares.has(share.id), 'taken when its time has come');
 
@@ -233,11 +240,11 @@ test('a stem a node refused is not read again for a short while, from any peer, 
   const giver = await rogue(full);
   giver.send(asStem(a, poor));
   await settled(() => opened(full).length === 1, 'no room for it');
-  assert.deepEqual([opened(full)[0].reason, full.peers.rejects.size], ['mempool_full', 1]);
+  assert.deepEqual([opened(full)[0].reason, full.peers.rejects.size], ['mempool_full', 0]);
   assert.deepEqual(full.peers.submitTx(poor), { ok: true });
   assert.deepEqual([full.peers.rejects.size, full.peers.stem.size], [0, 1]);
   const calls = full.calls.n;
-  (await rogue(full)).send(asStem(a, poor));
+  (await rogue(full, { from: '127.0.5.1' })).send(asStem(a, poor));
   await settled(() => opened(full).length === 2, 'the copy is answered');
   assert.equal(full.calls.n - calls, 1);
 });
@@ -311,7 +318,7 @@ test('a held stem whose edge is gone goes on in the slot it was first sent by: t
   // which is the other one here.
   const g = await rogue(h, { from: '127.0.7.1' });
   assert.deepEqual(h.peers.submitTx(mine), { ok: true });
-  draw = 0.1;
+  draw = 0.3;
   g.send(asStem(h, given));
   const sentTo = (own) => h.events.filter((e) => e.type === 'stem' && e.own === own).map((e) => e.to);
   await settled(() => sentTo(false).length === 1, 'passed on');
@@ -385,16 +392,17 @@ test('a stem share is hashed anew, whether a node holds it or never saw it: a co
   await settled(() => f.peers.stem.size === 1, 'held by the other');
   await pause(80);
   assert.deepEqual([made, h.peers.stem.size, h.faults(), f.faults()], [{ h: { kept: 0, anew: 2 }, f: { kept: 0, anew: 1 } }, 1, [], []]);
-  // A copy from the group of the peer that gave it is not answered.
+  // A copy from the group of the peer that gave it costs the same.
   (await rogue(h, { from: '127.0.1.2' })).send(say);
+  await settled(() => made.h.anew > 2, 'read');
   await pause(80);
-  assert.deepEqual(made.h, { kept: 0, anew: 2 });
+  assert.deepEqual(made.h, { kept: 0, anew: 3 });
   // The share comes in the open, from a peer that has it there, to the node that holds it
-  // on its stem and to one that never saw it. The one that holds it has its hash kept,
-  // and answered from that it would be sooner, and the time would tell that it holds the
-  // share: its open copy is checked anew, at the cost of a hash (owner ruling, C-893:
-  // "while a share is held, its open copy is checked anew (no memo shortcut) so holders
-  // time the same as non-holders"; C-894 item 1). And the one that never saw it checks it
+  // on its stem and to one that never saw it. The one that holds it keeps no hash of
+  // it, and its key may be in place, so its open copy is checked anew, at the cost
+  // of a hash, and the time says nothing of what it holds
+  // (owner ruling, C-893: "while a share is held, its open copy is checked anew (no memo
+  // shortcut) so holders time the same as non-holders"; C-894 item 1). And the one that never saw it checks it
   // the same way, anew (owner ruling, C-898: "every node checks every share's open copy
   // the same private way (anew with the wait), so holders and non-holders time the
   // same"): the plain way takes no set-up where the share's key is in place, and the
@@ -405,12 +413,12 @@ test('a stem share is hashed anew, whether a node holds it or never saw it: a co
   (await rogue(h, { from: '127.0.3.1' })).send(open);
   (await rogue(g, { from: '127.0.3.1' })).send(open);
   await settled(() => h.node.shares.size === 1 && g.node.shares.size === 1, 'in the open');
-  assert.deepEqual([made.h, made.g, h.peers.stem.size, h.faults(), g.faults()], [{ kept: 0, anew: 3 }, { kept: 0, anew: 1 }, 0, [], []]);
+  assert.deepEqual([made.h, made.g, h.peers.stem.size, h.faults(), g.faults()], [{ kept: 0, anew: 4 }, { kept: 0, anew: 1 }, 0, [], []]);
   // Once it is in the open at a node, a copy costs nothing, there as anywhere.
   (await rogue(h, { from: '127.0.4.1' })).send(open);
   (await rogue(g, { from: '127.0.4.1' })).send(open);
   await pause(80);
-  assert.deepEqual([made.h, made.g], [{ kept: 0, anew: 3 }, { kept: 0, anew: 1 }]);
+  assert.deepEqual([made.h, made.g], [{ kept: 0, anew: 4 }, { kept: 0, anew: 1 }]);
 });
 
 test('the time for checking stems is shared out: each connection has its own part, the peers a node dialled have theirs apart, and a stem past it is not read, held or not', async () => {
@@ -488,8 +496,8 @@ test('the time for checking stems is shared out: each connection has its own par
   // The other peer the node dialled has its own part of what is kept for such peers,
   // whatever those that came have used.
   assert.deepEqual([await read(edge2, fresh()), await read(edge2, fresh())], [1, 1]);
-  // A second later each peer that came has 100 ms more: one check each. The copy that was
-  // not read counted for nothing: its address group is answered now.
+  // A second later each peer that came has 100 ms more: one check each, a copy of what the
+  // node holds as well as a new one.
   t += 1000;
   assert.deepEqual([await read(a, fresh()), await read(b, first)], [1, 1]);
   await spend(a);
@@ -672,7 +680,7 @@ test('a stem for an edge that has no room for it waits for that edge, and is sen
   const went = () => two.h.events.filter((e) => e.type === 'stem').map((e) => e.to);
   two.h.peers.limits.serveBytes = 0;
   assert.deepEqual(two.h.peers.submitTx(moved), { ok: true });
-  two.h.peers.random = () => (two.h.peers.epoch.self === 0 ? 0.9 : 0.1);
+  two.h.peers.random = () => (two.h.peers.epoch.self === 0 ? 0.9 : 0.3);
   giver.send(asStem(two.h, moved));
   await settled(() => went().length === 2, 'it has another edge');
   const [was, now] = went().map((key) => two.edges.find((e) => e.key === key));
@@ -716,11 +724,11 @@ test('a stem goes to no edge of the address group it came from, when it first go
     assert.deepEqual(h.peers.submitTx(mine), { ok: true });
     const at = h.peers.epoch.slots.findIndex((p) => p?.key === near.key);
     assert.deepEqual([h.peers.epoch.slots.length, at >= 0], [2, true]);
-    h.peers.random = () => (at === 0 ? 0.1 : 0.9);
+    h.peers.random = () => (at === 0 ? 0.3 : 0.9);
     g.send(asStem(h, given));
     await settled(() => sentTo(h).length === 1, 'passed on');
     await pause(80);
-    assert.deepEqual([sentTo(h), [...h.peers.epoch.routes.values()], h.faults()], [[far.key], [at], []]);
+    assert.deepEqual([sentTo(h), [...h.peers.epoch.routes.values()], h.faults()], [[far.key], [{ slot: at, opens: false }], []]);
     assert.equal(stems(near).filter((m) => referenceProofWire(m.item.proof).equals(referenceProofWire(item(h, given).proof))).length, 0);
   }
   // Three edges, two of them in the slots. A peer gives a stem: it goes by that peer's
@@ -729,12 +737,13 @@ test('a stem goes to no edge of the address group it came from, when it first go
   const { h, coins, edges } = await holder(1, { edges: 3 });
   const given = h.spend(coins[0]);
   const [g1, g2] = [await rogue(h, { from: '127.0.7.1' }), await rogue(h, { from: '127.0.8.1' })];
-  // (The first draw is also the epoch's: one in which the node passes stems on.)
+  // (Each draw is of the slot and of whether that peer's stems are opened: 0.2 and above, they
+  // are passed on.)
   let draw = 0.9;
   h.peers.random = () => draw;
   g1.send(asStem(h, given));
   await settled(() => sentTo(h).length === 1, 'passed on');
-  draw = 0.1;
+  draw = 0.3;
   g2.send(asStem(h, given));
   await settled(() => sentTo(h).length === 2, 'the copy is passed on');
   const { slots } = h.peers.epoch;
@@ -837,13 +846,11 @@ test('a vote a peer offers where the block after next would refuse it is refused
   const edge = await rogue(h, { listen: true });
   const g = await rogue(h);
   h.events.length = 0;
-  const reasons = () => [...h.peers.rejects.values()].map((r) => r.reason);
-  // As a stem: refused (the node remembers why), not held, not passed on, not in the mempool.
+  // As a stem: refused (and not remembered: it is no fault), not held, not passed on, not in the mempool.
   // It is no fault: the sender stays.
   g.send(asStem(h, vote(held[0], spare[0])));
-  await settled(() => h.peers.rejects.size + h.peers.stem.size === 1, 'read');
   await readAll([g, edge]);
-  assert.deepEqual([reasons(), h.peers.stem.size, stems(edge).length, node.mempool.size, g.closed, h.faults().slice(g.faultsFrom.count)], [['reserve_clock'], 0, 0, 0, null, []]);
+  assert.deepEqual([h.peers.rejects.size, h.peers.stem.size, stems(edge).length, node.mempool.size, g.closed, h.faults().slice(g.faultsFrom.count)], [0, 0, 0, 0, null, []]);
   // In the open: the same. Nothing is told to any peer.
   g.send(peerSay.relay('tx', item(h, vote(held[1], spare[1])), false));
   await settled(() => opened(h).length === 1, 'read in the open');

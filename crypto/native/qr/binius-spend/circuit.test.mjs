@@ -9,14 +9,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { NoteTree } from '../../../qr/tree.js';
 import {
   walletKeys, honestClaimedNote, honestShare, honestQClaim, attackClaimWitness, honestQTx, honestQLockTx, honestQBatch, attackQTx, attackQBatch, attackWitness,
   attackLockWitness, attackLockSlots, honestLockStates, honestQReserve, attackReserveWitness, attackReserveLeaf, REFERENCE_RESERVE_PROOF_BYTES,
 } from '../../../qr/dev_kit.js';
-import { firstLockLeaf, ballotTag } from '../../../qr/reserve_tx.js';
+import { firstLockLeaf, ballotTag, reservePublicInputs } from '../../../qr/reserve_tx.js';
 import { RESERVE_REGTEST, lockTerms, periodReturnRho } from '../../../qr/reserve.js';
 import { spendCircuitInputs, lockCircuitInputs, batchCircuitInputs, claimCircuitInputs, reserveCircuitInputs } from '../../../qr/spend_export.js';
 import { claimLeaf, CLAIM_SLOTS } from '../../../qr/dins.js';
@@ -24,6 +24,9 @@ import { QBATCH_MIN, QBATCH_MAX } from '../../../qr/batch.js';
 import {
   REFERENCE_BATCH_PROOF_BYTES, REFERENCE_SPEND_PROOF_BYTES, REFERENCE_LOCK_PROOF_BYTES, REFERENCE_CLAIM_PROOF_BYTES,
 } from '../../../qr/dev_kit.js';
+import { QLedger } from '../../../qr/ledger.js';
+import { biniusVerifiers } from '../../../qr/binius.js';
+import { referenceVerifySpend, referenceVerifyClaim, referenceProofBytes } from '../../../qr/dev_kit.js';
 import { QR_REGTEST_BOOK as BOOK, RESERVE_LOCK_RHO, RESERVE_LOCK_UNITS, RHO_PER_SHE, SPEND_PROOF, assetTag } from '../../../qr/params.js';
 
 const BIN = process.env.QUILL_BINIUS_BIN;
@@ -366,7 +369,11 @@ test('proof hash: a proof is made and checked over SHA-384, and one whose transc
   }
 });
 
-test('block verifier: a spend, a lock, a batch and a claim are checked in one process, and the first bad proof is named', () => {
+// A spend, a lock, a batch and a claim, each with its real proof: made once, for the tests that
+// check them. tx: the transaction. pub: the verifier's public half; inputs, proof: the files.
+let proved = null;
+function blockProofs() {
+  if (proved !== null) return proved;
   const s = scene(4);
   const spend = honestQTx({
     tree: s.tree, inputs: [s.held[0]], fee: 1000n,
@@ -382,12 +389,17 @@ test('block verifier: a spend, a lock, a batch and a claim are checked in one pr
   });
   const c = claimScene();
   const claimed = c.claim(c.shares.slice(0, 3));
-  const made = [
-    ['vb-spend', spendCircuitInputs(spend.tx, spend.witness, BOOK), spendCircuitInputs(spend.tx, null, BOOK)],
-    ['vb-lock', lockCircuitInputs(locked.tx, locked.witness, BOOK), lockCircuitInputs(locked.tx, null, BOOK)],
-    ['vb-batch', batchCircuitInputs(batch, witnesses, BOOK), batchCircuitInputs(batch, null, BOOK)],
-    ['vb-claim', claimCircuitInputs(claimed.tx, claimed.witness, BOOK), claimCircuitInputs(claimed.tx, null, BOOK)],
-  ].map(([name, full, pub]) => ({ pub, inputs: file(`${name}-public`, pub), proof: proveOk(name, full).proof }));
+  proved = [
+    ['vb-spend', spend.tx, spendCircuitInputs(spend.tx, spend.witness, BOOK), spendCircuitInputs(spend.tx, null, BOOK)],
+    ['vb-lock', locked.tx, lockCircuitInputs(locked.tx, locked.witness, BOOK), lockCircuitInputs(locked.tx, null, BOOK)],
+    ['vb-batch', batch, batchCircuitInputs(batch, witnesses, BOOK), batchCircuitInputs(batch, null, BOOK)],
+    ['vb-claim', claimed.tx, claimCircuitInputs(claimed.tx, claimed.witness, BOOK), claimCircuitInputs(claimed.tx, null, BOOK)],
+  ].map(([name, tx, full, pub]) => ({ tx, pub, inputs: file(`${name}-public`, pub), proof: proveOk(name, full).proof }));
+  return proved;
+}
+
+test('block verifier: a spend, a lock, a batch and a claim are checked in one process, and the first bad proof is named', () => {
+  const made = blockProofs();
   const items = made.map(({ inputs, proof }) => ({ inputs, proof }));
   // The same spend twice: a circuit and its verifier serve every proof of their shape.
   assert.deepEqual(verifyBlock([...items, items[0]]), { ok: true, items: 5 });
@@ -398,6 +410,27 @@ test('block verifier: a spend, a lock, a batch and a claim are checked in one pr
   assert.deepEqual(verifyBlock([items[1], items[2], lowFee, items[3]]), { ok: false, item: 2 });
   assert.deepEqual(verifyBlock([items[0], { inputs: items[1].inputs, proof: items[3].proof }, items[2], { inputs: items[3].inputs, proof: items[1].proof }]), { ok: false, item: 1 });
   assert.deepEqual(verifyBlock([items[0], items[1], items[2], { inputs: items[3].inputs, proof: items[0].proof }]), { ok: false, item: 3 });
+});
+
+// (Only stand-ins for the binary were run this way.)
+test('proofs checked ahead by a node: the real verifier counts the proofs up to the first that does not verify', async () => {
+  assert.ok(BIN && WORK, 'QUILL_BINIUS_BIN and QUILL_WORK_DIR must be set');
+  const v = biniusVerifiers({ bin: BIN, workDir: join(WORK, 'ahead'), threads: 2 });
+  // The items as a node makes them of a block's transactions (QNode.workAhead).
+  const ledger = new QLedger({ verifySpend: referenceVerifySpend, verifyClaim: referenceVerifyClaim, proofBytes: referenceProofBytes, book: BOOK, reserve: RESERVE_REGTEST });
+  const items = blockProofs().map(({ tx, proof }) => ledger.proofCheck({ ...tx, proof: readFileSync(proof) }));
+  assert.deepEqual(items.map((item) => item?.kind), ['spend', 'lock', 'batch', 'claim']);
+  // One byte in the middle of the proof changed.
+  const bent = (item) => {
+    const proof = Buffer.from(item.proof);
+    proof[proof.length >> 1] ^= 1;
+    return { ...item, proof };
+  };
+  const withBent = (i) => items.map((item, j) => (j === i ? bent(item) : item));
+  assert.equal(await v.ahead(items), 4, 'every proof verified');
+  for (const i of [2, 3, 0]) assert.equal(await v.ahead(withBent(i)), i, `the ${items[i].kind} proof changed`);
+  // A process for each list, and none for a proof by itself.
+  assert.deepEqual([v.aheadRuns, v.runs], [4, 0]);
 });
 
 // A wallet's locks of one unit as the chain holds them: the lock transaction's 16 slots are
@@ -614,6 +647,28 @@ test('reserve circuit: a vote of either unit proves with zero-knowledge on, show
   // A vote proof is not a claim proof or a withdrawal proof.
   assert.equal(verify(file('vt-as-withdrawal', withdrawal(s, s.held[0]).pub), full.proof), 'refused');
   assert.equal(verify(file('vt-as-claim', stakeClaim(s, s.held[0]).pub), full.proof), 'refused');
+});
+
+// (Here and not beside the other test of proofs checked ahead: it uses the three builders above.)
+test('Reserve proofs checked ahead by a node: the real verifier counts a vote, a withdrawal and a claim, and stops at the one whose mint is not its own', async () => {
+  assert.ok(BIN && WORK, 'QUILL_BINIUS_BIN and QUILL_WORK_DIR must be set');
+  const v = biniusVerifiers({ bin: BIN, workDir: join(WORK, 'ahead-reserve'), threads: 2 });
+  const s = lockScene(0);
+  // The vote first: a check that failed closed would count 0, which is no index asked for below.
+  const items = [
+    ['ahead-vote', ballot(s, s.held[0])],
+    ['ahead-withdraw', withdrawal(s, s.held[0])],
+    ['ahead-claim', stakeClaim(s, s.held[1])],
+  ].map(([name, w]) => ({ kind: 'reserve', pub: reservePublicInputs(w.tx, BOOK, w.mint), proof: readFileSync(proveOk(name, w.inputs).proof) }));
+  assert.deepEqual(items.map(({ pub }) => pub.mode), ['vote', 'withdraw', 'claim']);
+  assert.equal(await v.ahead(items), 3, 'every proof verified');
+  // One rho more than the proof was made for.
+  for (const i of [1, 2]) {
+    const more = items.map((item, j) => (j === i ? { ...item, pub: { ...item.pub, mint: item.pub.mint + 1n } } : item));
+    assert.equal(await v.ahead(more), i, `the ${items[i].pub.mode} with a larger mint`);
+  }
+  // A process for each list, and none for a proof by itself.
+  assert.deepEqual([v.aheadRuns, v.runs], [3, 0]);
 });
 
 // Owner ruling C-1125: a lock of 5.17 SHE has a second tag on a ballot, and the proof of a vote

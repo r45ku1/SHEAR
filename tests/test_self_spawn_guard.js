@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TREES = ['node/tests', 'pool/tests', 'tests', 'crypto', 'sheark-miner/tests'];
+const TREES = ['node/tests', 'pool/tests', 'tests', 'crypto', 'sheark-miner/tests', 'sentinel/tests'];
 
 function testFiles(dir) {
   const out = [];
@@ -59,7 +59,7 @@ describe('self-spawning test files register no tests in their children', () => {
     const files = TREES.flatMap(testFiles).filter((f) => path.basename(f) !== 'test_self_spawn_guard.js');
     assert.ok(files.length > 100, `the walk found the test trees (${files.length} files)`);
     const spawners = files.filter((f) => spawnsItself(fs.readFileSync(path.join(root, f), 'utf8')));
-    assert.ok(spawners.length > 0, 'the walk finds the known self-spawning files');
+    // (There may be none: the test above shows that the detector finds one.)
     const open = spawners.flatMap((f) => unguardedRegistrations(fs.readFileSync(path.join(root, f), 'utf8')).map((n) => `${f.split(path.sep).join('/')}:${n}`));
     assert.deepEqual(open, [], 'a self-spawning file registers these at the top level, unguarded');
   });

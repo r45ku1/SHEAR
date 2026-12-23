@@ -139,7 +139,7 @@ export async function closePeers() {
 // peers in the open goes at once, and a stem waits long for its embargo, unless `limits` say
 // otherwise. `log`: a list every node's events are added to, with the node's name. `time`: a
 // peerTime clock the peer layer reads, in place of the machine's.
-export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random, name = `n${open.length}`, log, host, ownMachineGroups = true, time, ownPeers } = {}) {
+export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random, name = `n${open.length}`, log, host, ownMachineGroups = true, time, ownPeers, addrs, proxy, chosen, Peers = QPeers } = {}) {
   const calls = { n: 0 };
   const count = (verify) => (pub, proof) => {
     calls.n += 1;
@@ -151,11 +151,12 @@ export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random
     ...nodeOpts,
   });
   const events = [];
-  const peers = new QPeers({
+  // (Peers: the peer layer's class; another release's, for a test of two releases together.)
+  const peers = new Peers({
     node: made.node,
     // (Peers start with egress tokens to spare: a test that looks at pacing, which a clock that
     // stands still would hold up, sets serveStartBytes itself; crypto/qr_peer_egress.test.js.)
-    limits: { fluffMeanMs: 0, embargoMeanMs: 600_000, serveStartBytes: 2 ** 40, ...limits },
+    limits: { fluffMeanMs: 0, embargoMeanMs: 600_000, serveStartBytes: 2 ** 40, ...(Peers === QPeers ? { serveStartBlocks: 2 ** 40 } : {}), ...limits },
     // (All the nodes and peers of these tests are on one machine, and so of one address
     // group: each is a group of its own for the way a stem goes, as a developer network
     // on one machine has it, unless a test says otherwise. C-892.)
@@ -163,6 +164,10 @@ export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random
     ...(random ? { random } : {}),
     ...(host ? { host } : {}),
     ...(ownPeers ? { ownPeers } : {}),
+    // (A book of other nodes' addresses, and a proxy to dial through: crypto/qr_peer_addrs.test.js.)
+    ...(addrs ? { addrs } : {}),
+    ...(proxy ? { proxy } : {}),
+    ...(chosen !== undefined ? { chosen } : {}),
     ...(time ? { now: time.now, timers: time.timers } : {}),
     onEvent: (e) => {
       events.push(e);

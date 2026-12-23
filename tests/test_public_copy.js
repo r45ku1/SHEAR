@@ -191,7 +191,7 @@ function assertRound1Copy() {
   assert.match(read('wallet/lib/shear_closure.dart'), G38_LIVE);
   assert.match(read('wallet/lib/shear_cli.dart'), /GUI\+CLI\\nA send uses a live ADMITv3 proof/);
   const explorer = read('explorer/explorer.html');
-  assert.match(explorer, /Wallet Continuum 11\.2\.0\. Node Shear Sentinel 11\.2\.0\. Miner: ShearK-Miner 11\.2\.0\./);
+  assert.match(explorer, /Wallet Continuum 11\.3\.0\. Node Shear Sentinel 11\.3\.1\. Miner: ShearK-Miner 11\.2\.0\./);
   assert.match(explorer, /Book shear-mainnet-q1/);
   assert.doesNotMatch(explorer, /Continuum 0\.71|Sentinel v18|ShearK 2\.8|shear-testnet-v11/);
   assert.match(read('site/docs/content.js'), /live ADMITv3 proof\. Membership is the whole admit set, with no rings, buckets or decoy groups/);
@@ -246,7 +246,7 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
     assert.deepEqual([...read('wallet/android/app/build.gradle.kts').matchAll(/abiFilters\.add\("([^"]+)"\)/g)].map((m) => m[1]), ['arm64-v8a']);
     expectAbsent('vortices/index.html', /Build Continuum 0\.72 from https:\/\/shear\.digital\/wallet\//);
     expectAbsent('vortices/index.html', /Continuum 0\.72|not published yet/);
-    expectPresent('vortices/index.html', /Get Continuum 11\.2\.0 from the <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest" rel="noopener">latest release<\/a> of <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR" rel="noopener">russell\/SHEAR<\/a>, or build it from <code>wallet\/<\/code>/);
+    expectPresent('vortices/index.html', /Get Continuum 11\.3\.0 from the <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest" rel="noopener">latest release<\/a> of <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR" rel="noopener">russell\/SHEAR<\/a>, or build it from <code>wallet\/<\/code>/);
     expectAbsent('site/docs/content.js', /\.dmg<\/code> stays a MacBook cut/);
     // The mainnet miner pack holds its own runtime: no OpenSSL DLLs beside an exe.
     expectAbsent('site/docs/content.js', /libssl-3-x64\.dll|libcrypto-3-x64\.dll/);
@@ -281,7 +281,7 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
     }
   });
 
-  it('every page footer falls back to the 11.2.0 release on shear-mainnet-q1', () => {
+  it('every page footer falls back to Continuum 11.3.0 on shear-mainnet-q1', () => {
     // (The footer names the wallet and network a page is about until the page reads them live.)
     const pages = fs.readdirSync(path.join(root, 'site'), { recursive: true }).map(String)
       .filter((f) => f.endsWith('.html')).map((f) => `site/${f.split(path.sep).join('/')}`);
@@ -290,7 +290,7 @@ describe('public copy: dest privacy and per-hasher hash bonus', () => {
       for (const m of read(rel).matchAll(/<div data-shear-foot([^>]*)>/g)) feet.push([rel, m[1]]);
     }
     assert.ok(feet.length >= 9, `${feet.length} footers`);
-    const off = feet.filter(([, attrs]) => !/data-wallet-fallback="11\.2\.0"/.test(attrs) || !/data-network-fallback="shear-mainnet-q1"/.test(attrs));
+    const off = feet.filter(([, attrs]) => !/data-wallet-fallback="11\.3\.0"/.test(attrs) || !/data-network-fallback="shear-mainnet-q1"/.test(attrs));
     assert.deepEqual(off, []);
   });
 

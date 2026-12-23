@@ -8,7 +8,7 @@ Site: https://shear.digital. Docs: https://shear.digital/docs/. Pool: https://po
 
 ## Download
 
-Continuum is at version 11.3.0, on the latest release page of this repository, in both of its homes. Shear Sentinel and ShearK-Miner stay at their current versions, on the release pages of those versions:
+Continuum 11.3.0, Shear Sentinel 11.3.1 and ShearK-Miner 11.2.0 are on the latest release page of this repository, in both of its homes:
 
 - https://git.shear.digital/russell/SHEAR/releases/latest
 - https://github.com/r45ku1/SHEAR/releases/latest
@@ -19,16 +19,18 @@ Continuum is at version 11.3.0, on the latest release page of this repository, i
 | Continuum (wallet) | Linux | `shear-wallet-11.3-linux.zip` |
 | Continuum (wallet) | Arch Linux | `shear-wallet-11.3-archlinux.zip` |
 | Continuum (wallet) | Android | `shear-wallet-11.3-android.apk` |
-| Shear Sentinel (node, with ShearK-Miner) | Linux x64 | `shear-sentinel-11.2.0-linux-x64.tar.gz` |
-| Shear Sentinel (node, with ShearK-Miner) | Debian package | `shear-sentinel_11.2.0_amd64.deb` |
+| Shear Sentinel (node, with ShearK-Miner) | Linux x64 | `shear-sentinel-11.3.1-linux-x64.tar.gz` |
+| Shear Sentinel (node, with ShearK-Miner) | Debian package | `shear-sentinel_11.3.1_amd64.deb` |
 | Shear Sentinel (node, with ShearK-Miner) | Arch Linux | `PKGBUILD` |
-| Shear Sentinel (node, with ShearK-Miner) | Windows x64 | `shear-sentinel-11.2.0-win-x64.zip` |
+| Shear Sentinel (node, with ShearK-Miner) | Windows x64 | `shear-sentinel-11.3.1-win-x64.zip` |
 | ShearK-Miner (miner only) | Linux x64 | `ShearK-Miner-11.2.0-linux-x64.tar.gz` |
 | ShearK-Miner (miner only) | Windows x64 | `ShearK-Miner-11.2.0-win-x64.zip` |
 
+On Linux, Shear Sentinel needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, or newer, or Arch Linux. Debian 12 and Ubuntu 22.04 are not supported in this release. On an older system its packages do not install, and its launcher says so and starts nothing.
+
 On Linux, Continuum needs glibc 2.38 or newer, GTK 3 and libsecret; `NEEDS.txt` in its zip names them. It makes no check of its own: on an older system it does not start.
 
-On Windows, Continuum needs 64-bit Windows 10 or newer.
+On Windows, Continuum needs 64-bit Windows 10 or newer, and so does Shear Sentinel.
 
 On Android, Continuum needs Android 10 or newer on a 64-bit ARM phone (arm64-v8a).
 
@@ -50,7 +52,7 @@ Shear Sentinel is the node. Unpack it and start it:
 ./shear-sentinel
 ```
 
-On Windows, run `shear-sentinel.cmd`. With no option the node joins `shear-mainnet-q1`, keeps the chain in your own data folder and dials the public seeds. `--datadir` names another folder, and `--help` lists every option. Stop it with Ctrl+C.
+On Windows, run `shear-sentinel.cmd`. With no option the node joins `shear-mainnet-q1`, keeps the chain in your own data folder and dials the public seeds. A node that listens for others tells the nodes it dials which port it listens on, and they pass its address on. That is on unless you turn it off: `--no-announce` stops the telling from then on, and a node that has the address already may pass it on for up to 30 days after your node last answered it. A node that goes on listening goes on answering: `docs/COMMUNITY-NODE.md` tells how to run one that only dials out. `--datadir` names another folder, and `--help` lists every option. Stop it with Ctrl+C.
 
 A mainnet node:
 
@@ -146,7 +148,7 @@ cd SHEAR
 bash sentinel/pack/build_linux.sh
 ```
 
-It downloads the pinned Node.js runtime (`sentinel/pack/NODE-RUNTIME.json`) and the pinned proof verifier source, checks both, and writes `dist/sentinel-pack/`: the tarball and its `.sha256`, a `.deb` and an `.rpm` when `dpkg-deb` and `rpmbuild` are on the builder, an Arch `PKGBUILD`, and `SHA256SUMS`. Build on the oldest system you ship to: the native modules need its glibc or newer.
+It downloads the pinned Node.js runtime (`sentinel/pack/NODE-RUNTIME.json`) and the pinned proof verifier source, checks both, and writes `dist/sentinel-pack/`: the tarball and its `.sha256`, a `.deb` and an `.rpm` when `dpkg-deb` and `rpmbuild` are on the builder, an Arch `PKGBUILD`, and `SHA256SUMS`. The pack names its own lowest glibc, read from the files it holds and set by the machine that built it, so build on the oldest system you ship to.
 
 `bash sentinel/pack/build_windows.sh` cross-builds the Windows pack on Linux. It also needs MinGW-w64, the Rust target `x86_64-pc-windows-gnu` and the Rust `rust-src` component.
 

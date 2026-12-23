@@ -193,6 +193,19 @@ class SentinelPackNoticesTest(unittest.TestCase):
                                                                metas=[self.hqc_meta()], strict=False)[0]]
         self.assertIn("mingw-w64 winpthreads", windows)
 
+    def test_the_miner_pack_notices_leave_the_verifier_out(self):
+        before = json.dumps(self.manifest, sort_keys=True)
+        miner = notices.miner_manifest(self.manifest)
+        self.assertEqual(json.dumps(self.manifest, sort_keys=True), before, "the manifest given is not changed")
+        self.assertEqual(miner["sentinel_pack"]["cargo_manifests"], ["crypto/native/qr/hqc/Cargo.toml"])
+        comps, errors = notices.sentinel_components(miner, "x86_64-unknown-linux-gnu", metas=[self.hqc_meta()])
+        self.assertEqual(errors, [])
+        names = [c.name for c in comps]
+        for want in ("RandomX", "Node.js", "Rust standard library", "hqc-kem", "zeroize"):
+            self.assertIn(want, names)
+        self.assertNotIn("binius64", names)
+        self.assertNotIn("binius", notices.render_notices(comps, for_wallet=False).lower())
+
     def test_a_pack_build_without_the_fetched_tree_stops(self):
         _comps, errors = notices.sentinel_components(self.manifest, "x86_64-unknown-linux-gnu",
                                                      metas=[self.binius_meta()], strict=True)

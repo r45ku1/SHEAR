@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { bookId, QR_REGTEST_NAME, QR_REGTEST_BOOK, QR_REGTEST } from './qr/params.js';
 import { shareTopTier } from './qr/share_dag.js';
-import { walletKeys, devNode, honestNodeMiner, honestNodeBlock, honestQClaim, honestQTx, attackDagWire } from './qr/dev_kit.js';
+import { blockBody, tierRoots } from './qr/block.js';
+import { walletKeys, devNode, honestNodeMiner, honestNodeBlock, honestQClaim, honestQTx, attackDagWire, attackNodeBlock, referenceProofWire } from './qr/dev_kit.js';
 
 function scene() {
   const { node, clock } = devNode();
@@ -64,7 +65,12 @@ test('attack: a block carrying a spend made for another book is refused and chan
   const height = node.height;
   for (const book of others()) {
     const block = attackDagWire(made.block, 'txs', (list) => list.map((tx, i) => (i === at ? spendFor(s, book) : tx)));
-    assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'spend_proof:binding', index: at });
+    // (Under the honest header it is not the header's: refused before a proof is checked.)
+    assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'block_template', index: -1 });
+    // And in a block really mined over that body, so that its header names it: the ledger says why.
+    const roots = tierRoots(blockBody(block.txs, referenceProofWire));
+    const mined = attackNodeBlock({ node, keys: s.alice, timeMs, tier: shareTopTier(node.dag.bitsRule(node.tip, timeMs)), limit: node.ledger.blockBytesLimit() }, 'template', (t) => ({ ...t, coreRoot: roots.core, deliveryRoot: roots.delivery, proofRoot: roots.proof })).block;
+    assert.deepEqual(node.acceptBlock(attackDagWire(mined, 'txs', () => block.txs)), { ok: false, reason: 'spend_proof:binding', index: at });
     assert.equal(node.height, height);
   }
   assert.equal(node.acceptBlock(made.block).ok, true);

@@ -225,9 +225,9 @@ test('a sync that does not hold changes nothing: each fault is named and the nod
   // A proof slipped back into a body that says it has none.
   assert.match(refused(at, (got) => attackServed(got, 'proof', () => Buffer.alloc(8))).reason, /^malformed:/);
   // The shares, the seats and the coinbase are bound too: block 3 commits bob's share, block 2
-  // seats it. Block 3 served without it commits less than its parent seated (R163, SY-15 A:
-  // no empty exemption).
-  assert.equal(refused(3, (got) => attackServed(got, 'shares', () => [])).reason, 'share_seats');
+  // seats it. Block 3 served without it is not what its template's DAG root names, and is
+  // refused for that before it is judged (there is no exemption for an empty one).
+  assert.equal(refused(3, (got) => attackServed(got, 'shares', () => [])).reason, 'dag_root');
   assert.equal(refused(2, (got) => attackServed(got, 'seats', () => [])).reason, 'seat_root');
   assert.equal(refused(at, (got) => attackServed(got, 'coinbase.commitment', () => H('emptyLeaf'))).reason, 'share_coinbase');
   // The size the block counted when it was whole is in its template, under the header (owner

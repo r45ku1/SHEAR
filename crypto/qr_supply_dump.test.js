@@ -436,7 +436,9 @@ test('refused, each by its code: another network, another form or version, a dum
   // A replay a broken rule ended is not dumped: it is never gone on with.
   const broken = readTo(net, served(node), 5);
   const header = Buffer.from(node.block(6).header);
-  header[112] ^= 1;
+  // (A byte of the body root: no coinbase is under that header. A byte of the nonce gives
+  // another header that can show the work too, where the work asked is small.)
+  header[52] ^= 1;
   assert.equal(broken.step((h) => (h === 6 ? { ...node.block(6), header } : node.block(h))).status, 'mismatch');
   assert.throws(() => broken.dump(), refused('broken'));
 });

@@ -66,6 +66,9 @@ export function decodeHeader(bytes) {
   };
 }
 
+// The difficulty alone, of a header that was decoded before.
+export const headerBits = (bytes) => bytes.readUInt32LE(108);
+
 // The hash the next header names as its previous block. (Proof of work is the ShearHash of the
 // same 128 bytes; it is not part of the coin rules.)
 export function headerId(bytes) {

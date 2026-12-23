@@ -4,7 +4,7 @@
 // command written with options those programs have. The miner how-to is ShearK-Miner on the public
 // pool (pool.shear.digital:3334, TLS) with the wallet's claim key; the boot/snapshot page is
 // retired; the block pot's epoch is the code's; the wallet reads a local Sentinel or a public or
-// added node. Every product version is the published 11.2.0 release, and the download pages point
+// added node. Each product is named at its published version, and the download pages point
 // at its latest-release page in both homes.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -361,34 +361,35 @@ describe('the wallet connection is named as the app names it', () => {
   });
 });
 
-const VERSION = '11.2.0';
+const VERSION = '11.3.0';
+const VERSIONS = { Continuum: VERSION, 'Shear Sentinel': '11.3.1', 'ShearK-Miner': '11.2.0' };
 const LATEST = 'https://git.shear.digital/russell/SHEAR/releases/latest';
 const MIRROR = 'https://github.com/r45ku1/SHEAR/releases/latest';
 const ASSETS = [
-  'shear-wallet-11.2-windows.zip',
-  'shear-wallet-11.2-linux.zip',
-  'shear-wallet-11.2-archlinux.zip',
-  'shear-wallet-11.2-android.apk',
-  'shear-sentinel-11.2.0-linux-x64.tar.gz',
-  'shear-sentinel_11.2.0_amd64.deb',
-  'shear-sentinel-11.2.0-win-x64.zip',
+  'shear-wallet-11.3-windows.zip',
+  'shear-wallet-11.3-linux.zip',
+  'shear-wallet-11.3-archlinux.zip',
+  'shear-wallet-11.3-android.apk',
+  'shear-sentinel-11.3.1-linux-x64.tar.gz',
+  'shear-sentinel_11.3.1_amd64.deb',
+  'shear-sentinel-11.3.1-win-x64.zip',
   'ShearK-Miner-11.2.0-linux-x64.tar.gz',
   'ShearK-Miner-11.2.0-win-x64.zip',
 ];
 
-describe('the public pages name the published 11.2.0 release', () => {
-  it('the tree is version 11.2.0: Sentinel, wallet and miner', () => {
-    assert.equal(JSON.parse(read('sentinel/package.json')).version, VERSION);
-    assert.equal(JSON.parse(read('sheark-miner/quill/package.json')).version, VERSION);
-    assert.match(read('wallet/pubspec.yaml'), /^version: 11\.2\.0\+\d+$/m);
+describe('the public pages name the published versions', () => {
+  it('the tree is Sentinel 11.3.1, wallet 11.3.0 and miner 11.2.0', () => {
+    assert.equal(JSON.parse(read('sentinel/package.json')).version, VERSIONS['Shear Sentinel']);
+    assert.equal(JSON.parse(read('sheark-miner/quill/package.json')).version, VERSIONS['ShearK-Miner']);
+    assert.match(read('wallet/pubspec.yaml'), /^version: 11\.3\.0\+\d+$/m);
   });
 
-  it('name every product at 11.2.0, with no earlier pin, tag line or unpublished-pack line', () => {
-    // A version written after a product name is the release's.
-    const named = /(?:Continuum|Shear Sentinel|ShearK-Miner|ShearK)\s+(?:<[^>]+>\s*)*v?(\d+(?:\.\d+)+)/g;
+  it('name every product at its version, with no earlier pin, tag line or unpublished-pack line', () => {
+    // A version written after a product name is that product's.
+    const named = /(Continuum|Shear Sentinel|ShearK-Miner|ShearK)\s+(?:<[^>]+>\s*)*v?(\d+(?:\.\d+)+)/g;
     const wrong = [];
     for (const rel of SCOPED) {
-      for (const m of read(rel).matchAll(named)) if (m[1] !== VERSION) wrong.push(`${rel}: ${m[0]}`);
+      for (const m of read(rel).matchAll(named)) if (m[2] !== (VERSIONS[m[1]] ?? VERSIONS['ShearK-Miner'])) wrong.push(`${rel}: ${m[0]}`);
     }
     assert.deepEqual(wrong, []);
     // The earlier wallet pin as a page wrote it, product words only (a CSS 0.72 is not a pin).
@@ -404,7 +405,7 @@ describe('the public pages name the published 11.2.0 release', () => {
     for (const rel of SCOPED) {
       const text = copyOf(rel).replace(/<[^>]+>/g, ' ');
       for (const sentence of text.split(/(?<=[.!?])\s+|\n|\\n/)) {
-        if (/Fedora|\brpm\b|\.rpm\b|macOS|\.dmg\b|Darwin/.test(sentence) && /Continuum|download|latest release|release page|disk image|\bpacks?\b|prebuilt|11\.2/i.test(sentence)) bad.push(`${rel}: ${sentence.trim().slice(0, 160)}`);
+        if (/Fedora|\brpm\b|\.rpm\b|macOS|\.dmg\b|Darwin/.test(sentence) && /Continuum|download|latest release|release page|disk image|\bpacks?\b|prebuilt|11\.[23]/i.test(sentence)) bad.push(`${rel}: ${sentence.trim().slice(0, 160)}`);
       }
     }
     assert.deepEqual(bad, []);
@@ -428,7 +429,7 @@ describe('the public pages name the published 11.2.0 release', () => {
       assert.ok(html.includes(`href="${LATEST}"`), `${rel} links the Forgejo latest release`);
       assert.ok(html.includes(`href="${MIRROR}"`), `${rel} names the GitHub mirror`);
       assert.match(html, /SHA256SUMS\.txt/, rel);
-      assert.match(html, /11\.2\.0/, rel);
+      assert.ok(html.includes({ 'site/wallet/index.html': VERSION, 'site/node/index.html': VERSIONS['Shear Sentinel'], 'site/miner/index.html': VERSIONS['ShearK-Miner'] }[rel]), rel);
       for (const f of files) assert.ok(html.includes(`<code>${f}</code>`), `${rel} names ${f}`);
       assert.match(html, /build (?:it )?from source|build it yourself|To build it yourself/i, `${rel} keeps building from source as the second path`);
     }
@@ -438,12 +439,12 @@ describe('the public pages name the published 11.2.0 release', () => {
     assert.deepEqual(hitsIn(SCOPED, /PrivacyVPN|Privacy VPN/), []);
   });
 
-  it('fall back to Continuum 11.2.0, and let only a later x.y.z release tag paint over it', async () => {
+  it('fall back to Continuum 11.3.0, and let only a later x.y.z release tag paint over it', async () => {
     const fallbacks = [];
     for (const rel of SCOPED) for (const m of read(rel).matchAll(/data-wallet-fallback="([^"]*)"/g)) fallbacks.push(`${rel} ${m[1]}`);
     assert.ok(fallbacks.length >= 8, fallbacks.join('\n'));
     assert.deepEqual(fallbacks.filter((s) => !s.endsWith(` ${VERSION}`)), []);
-    assert.match(read('site/shared/site-identity.js'), /var FALLBACK_WALLET = '11\.2\.0';/);
+    assert.match(read('site/shared/site-identity.js'), /var FALLBACK_WALLET = '11\.3\.0';/);
     // The foot line as a page paints it, with the latest-release tag the page reads from Forgejo.
     const foot = async (tag) => {
       const el = { textContent: '', getAttribute: (n) => ({ 'data-wallet-fallback': VERSION, 'data-network-fallback': MAINNET })[n] ?? null };
@@ -467,11 +468,11 @@ describe('the public pages name the published 11.2.0 release', () => {
       return el.textContent.split(' · ').slice(2).join(' · ');
     };
     assert.equal(await foot(null), `Continuum ${VERSION} · ${MAINNET}`);
-    assert.equal(await foot('v11.2.0'), `Continuum ${VERSION} · ${MAINNET}`);
-    assert.equal(await foot('11.2.0'), `Continuum ${VERSION} · ${MAINNET}`);
-    assert.equal(await foot('v11.3.0'), `Continuum 11.3.0 · ${MAINNET}`);
+    assert.equal(await foot('v11.3.0'), `Continuum ${VERSION} · ${MAINNET}`);
+    assert.equal(await foot('11.3.0'), `Continuum ${VERSION} · ${MAINNET}`);
+    assert.equal(await foot('v11.3.1'), `Continuum 11.3.1 · ${MAINNET}`);
     // An earlier or a malformed tag never paints.
-    for (const tag of ['0.72', 'v0.73', '11.1.0', '11.2', 'v19', 'shear-11.4.0']) assert.equal(await foot(tag), `Continuum ${VERSION} · ${MAINNET}`, tag);
+    for (const tag of ['0.72', 'v0.73', '11.1.0', '11.2', '11.2.1', 'v11.2.0', 'v19', 'shear-11.4.0']) assert.equal(await foot(tag), `Continuum ${VERSION} · ${MAINNET}`, tag);
   });
 });
 
@@ -587,7 +588,7 @@ describe('the privacy page', () => {
     assert.ok(fs.existsSync(path.join(root, PAGE)), `${PAGE} is in the source`);
     const html = page();
     assert.match(html, /<footer class="footer">[\s\S]*href="https:\/\/shear\.digital\/privacy\.html">Privacy<[\s\S]*href="https:\/\/shear\.digital\/legal\.html">Legal &amp; licences</);
-    assert.match(html, /data-wallet-fallback="11\.2\.0" data-network-fallback="shear-mainnet-q1"/);
+    assert.match(html, /data-wallet-fallback="11\.3\.0" data-network-fallback="shear-mainnet-q1"/);
   });
 
   it('names the Shear Project and privacy@shear.digital, and no person, other address or date', () => {

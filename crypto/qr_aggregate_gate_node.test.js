@@ -78,7 +78,7 @@ test('attack: no item may name an aggregate kind, at the mempool or in a block',
   const at = made.txs.indexOf(claim.tx);
   const height = node.height;
   const block = attackDagWire(made.block, 'txs', (list) => list.map((tx, i) => (i === at ? attackQTx(tx, 'kind', () => 'aggregate') : tx)));
-  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'tx_kind', index: at });
+  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'malformed:qr_tx_kind', index: -1 });
   assert.equal(node.height, height);
   assert.equal(node.acceptBlock(made.block).ok, true);
 });

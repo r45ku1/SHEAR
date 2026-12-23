@@ -1,7 +1,8 @@
 // Shear Sentinel: a full node of the quantum-resistant chain as a program (whitepaper section
 // 7). It opens the chain's own folder under the data folder, checks every block, share and
 // proof itself (the real proof verifier and ShearHash: never a developer stand-in), listens for
-// peers, keeps dialling the peers it was given, and mines alone when asked.
+// peers, keeps dialling the peers it was given, and mines alone when asked. It keeps the peers
+// it found and is told of others by its peers (discovery.js), so it goes on with no seed.
 //
 // It has no bans: a peer that sends junk is hung up on and may come back (peer.js). It sends
 // nothing to anyone but its peers, on the peer link: no reports, no update checks. It copies
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { QNode } from '../../crypto/qr/node.js';
 import { QPeers, PEER } from '../../crypto/qr/peer.js';
 import { DiskStore } from '../../crypto/qr/store.js';
-import { biniusVerifiers } from '../../crypto/qr/binius.js';
+import { biniusVerifiers, sweepWork } from '../../crypto/qr/binius.js';
 import { shearHashPow } from '../../crypto/qr/pow.js';
 import { QR_NETWORKS, QR_REGTEST, QR_REGTEST_BOOK, withGenesis, genesisTimeMs, pinnedGenesis, pinnedCheckpoint } from '../../crypto/qr/params.js';
 import { genesisHeader, headerId, genesisBook, PROOF_PRUNE_DEPTH } from '../../crypto/qr/block.js';
@@ -24,8 +25,11 @@ import { RESERVE_REGTEST, RESERVE_TESTNET, RESERVE_MAINNET } from '../../crypto/
 import { shearHash, setHashBackend } from '../../crypto/shear_hash.js';
 import { nativesMissing } from './natives.js';
 import { soloMiner, sharesFile } from './solo.js';
-import { seedsFrom, toDial, ownAddresses } from './seeds.js';
-import { networkLabel } from './config.js';
+import { seedsFrom, ownAddresses } from './seeds.js';
+import { openDiscovery } from './discovery.js';
+import { faultWords, listensWhere, networkLabel, placesLimits } from './config.js';
+
+export { faultWords };
 import { verifierPlaces, findVerifier } from './verifier_place.js';
 
 export class SentinelStartError extends Error {}
@@ -49,6 +53,23 @@ export function verifierOf(config, exists = existsSync) {
 // The most transactions the status reply names.
 export const STATUS_WAITING_MAX = 10_000;
 
+// A fault that ends the program, for its last lines: the fault in the words of `faultWords`
+// (src/config.js), and where in the program it was, each place by its file's name and line with
+// no folder above it. Whatever was thrown is told: a thing that cannot be read, as that.
+export function faultText(e) {
+  try {
+    const places = typeof e?.stack === 'string' ? e.stack.split('\n').map((line) => {
+      const at = /([^\\/():\s]+\.[A-Za-z]+:\d+:\d+)\)?\s*$/.exec(line);
+      const by = /^\s+at (?:async )?([\w.#<>$]+) \(/.exec(line);
+      return /^\s+at /.test(line) && at ? `    at ${by ? `${by[1]} ` : ''}(${at[1]})` : null;
+    }).filter((line) => line !== null).slice(0, 16) : [];
+    const kind = typeof e?.name === 'string' && /^[A-Za-z]{1,40}$/.test(e.name) ? e.name : 'Error';
+    return [`${kind}: ${faultWords(String(e?.message ?? e))}`, ...places].join('\n');
+  } catch {
+    return 'Error: a fault that cannot be told';
+  }
+}
+
 // How a running node stands, for the program that started it (bin/shear-sentinel.js, on the
 // process channel that program made; nothing on the network can ask). `waiting`: the digests
 // (hex) of the transactions the node holds in the open, most levy per byte first (the order a
@@ -60,7 +81,7 @@ export function statusReply({ node, peers, miner }) {
     height: node.height,
     tip: node.tip.id.toString('hex'),
     peers: peers.list().length,
-    halted: node.halted,
+    halted: faultWords(node.halted),
     mined: miner ? { ...miner.stats } : null,
     waiting: node.mempool.byRate().slice(0, STATUS_WAITING_MAX).map((e) => e.id),
   };
@@ -71,6 +92,26 @@ export function statusReply({ node, peers, miner }) {
 // at most 120 of them.
 export function peerFaultLine(reason) {
   return `peer fault: ${String(reason).replace(/[^A-Za-z0-9_:-]/g, '?').slice(0, 120)}`;
+}
+
+// The node's own shares in its log: a count now and then, never one line for each, which would
+// date every share. A line at every `every` shares, and at each tick (OWN_SHARES_MS) with any
+// since the last line.
+export const OWN_SHARES_LOGGED = 100;
+export const OWN_SHARES_MS = 600_000;
+export function ownShareLog(log, every = OWN_SHARES_LOGGED) {
+  let count = 0;
+  const tell = () => {
+    if (count > 0) log(`own shares since the last count: ${count}`);
+    count = 0;
+  };
+  return {
+    share() {
+      count += 1;
+      if (count >= every) tell();
+    },
+    tick: tell,
+  };
 }
 
 // Where the public hosts file (the seeds) is looked for: beside this program (a pack), then
@@ -154,6 +195,9 @@ export function networkOf(config) {
 // Start a node. log(line): one line of plain text. Resolves to the running node:
 // { node, peers, miner, port, config, stop() }.
 export async function startSentinel(config, { log = () => {}, now = () => Date.now(), exists = existsSync } = {}) {
+  // First of all: the proof files a killed run left behind are removed, whatever comes after.
+  const verifyDir = join(config.chainDir, 'verify');
+  sweepWork(verifyDir);
   const network = networkOf(config);
   const missing = nativesMissing();
   if (missing !== null) refuse(missing);
@@ -172,7 +216,9 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
     }
   }
   mkdirSync(config.chainDir, { recursive: true, mode: 0o700 });
-  const verifier = biniusVerifiers({ bin, workDir: join(config.chainDir, 'verify') });
+  const own = ownAddresses();
+  const discovery = openDiscovery({ config, seeds, own, now, log });
+  const verifier = biniusVerifiers({ bin, workDir: verifyDir, ...(config.syncThreads ? { threads: config.syncThreads } : {}) });
   let node;
   try {
     node = new QNode({
@@ -185,6 +231,15 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
       verifiers: verifier.verifiers,
       proofBytes: verifier.proofBytes,
       proofWire: verifier.proofWire,
+      // The proofs of the blocks of a sync are checked off this program's one thread, several
+      // at a time, by the same verifier program (binius.js `ahead`), and the hashes of its
+      // headers and shares are made off it too: a node that catches up goes on serving its
+      // wallets and peers meanwhile. Both on the same number of threads at most, which leaves
+      // a core for this program and for what else the machine runs (a wallet beside it).
+      proofsAhead: verifier.ahead,
+      aheadThreads: verifier.threads,
+      // So is the proof of what a wallet hands in (wallet_service.js).
+      proofLater: verifier.later,
       shareHash: shearHashPow,
       now: () => BigInt(now()),
       store: new DiskStore({ dir: join(config.chainDir, 'chain') }),
@@ -197,6 +252,7 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
   }
   const peers = new QPeers({
     node, host: config.listen.host, port: config.listen.port, now, ownPeers: [...config.ownPeers],
+    addrs: discovery.hooks, proxy: config.proxy, chosen: discovery.chosen, limits: placesLimits(config.places, PEER),
     onEvent: (e) => {
       if (e.type === 'fault') log(peerFaultLine(e.reason));
     },
@@ -205,9 +261,11 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
   try {
     port = await peers.listen();
   } catch (e) {
+    verifier.close();
     node.close();
     refuse(`cannot listen on ${config.listen.host}:${config.listen.port}: ${e?.code ?? e?.message ?? e}`);
   }
+  discovery.start(peers, port);
   // The wallet service: where wallets read the chain from this node (src/wallet_service.js).
   let wallets = null;
   let walletPort = null;
@@ -217,6 +275,7 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
       walletPort = await wallets.listen();
     } catch (e) {
       await peers.close();
+      verifier.close();
       node.close();
       refuse(`cannot serve wallets on ${config.wallet.host}:${config.wallet.port}: ${e?.code ?? e?.message ?? e}`);
     }
@@ -232,45 +291,45 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
     } catch (e) {
       await wallets?.close();
       await peers.close();
+      verifier.close();
       node.close();
       refuse(`cannot serve miners on ${config.miner.host}:${config.miner.port}: ${e?.code ?? e?.message ?? e}`);
     }
   }
   const label = networkLabel(config.network);
   if (label !== null) log(label);
-  log(`node up: ${network.name}, height ${node.height}, listening on port ${port}, ${walletPort === null ? 'no wallet service' : `wallets on ${config.wallet.host}:${walletPort}`}, ${minerPort === null ? 'no miner service' : `miners on ${config.miner.host}:${minerPort}`}, ${config.peers.length} named peers, ${seeds.length} seeds`);
+  log(`node up: ${network.name}, height ${node.height}, listening on ${listensWhere(peers.server.address().address)}, port ${port}, ${walletPort === null ? 'no wallet service' : `wallets on ${listensWhere(wallets.address)}, port ${walletPort}`}, ${minerPort === null ? 'no miner service' : `miners on ${listensWhere(miners.address)}, port ${minerPort}`}, ${config.connect.length > 0 ? config.connect.length : config.peers.length} named peers, ${config.connect.length > 0 ? 0 : discovery.seeds} seeds, ${discovery.saved} saved peers`);
 
   // The peers the operator named: dialled now, and again whenever one is not connected. The
   // seeds: dialled now, and again while fewer peers this node dialled are up than it keeps
-  // places for (C-1039, PL-1 B).
+  // places for (C-1039, PL-1 B), and with them the peers the node kept and was told of
+  // (discovery.js).
   let stopped = false;
-  const own = ownAddresses();
   const dial = () => {
-    if (stopped) return;
-    const list = peers.list();
-    const up = list.map((p) => p.key);
-    const outbound = list.filter((p) => p.outbound).length;
-    for (const p of toDial({ named: config.peers, seeds, up, outbound, want: PEER.outboundReserve, own })) peers.connect(p.host, p.port).catch(() => null);
+    if (!stopped) discovery.dial(PEER.outboundReserve);
   };
   dial();
   const redial = setInterval(dial, REDIAL_MS);
   const status = setInterval(() => {
-    log(`height ${node.height}, peers ${peers.list().length}, waiting transactions ${node.mempool.entries.length}${node.halted ? `, HALTED: ${node.halted}` : ''}${node.pruneFault ? `, proof pruning waits: ${node.pruneFault}` : ''}`);
+    log(`height ${node.height}, peers ${peers.list().length}, waiting transactions ${node.mempool.entries.length}${peers.firstHopless() ? ', no node this one hands its payments to first is up: a payment handed in here waits up to a minute for one' : ''}${node.halted ? `, HALTED: ${faultWords(node.halted)}` : ''}${node.pruneFault ? `, proof pruning waits: ${faultWords(node.pruneFault)}` : ''}`);
   }, STATUS_MS);
   redial.unref?.();
   status.unref?.();
 
   let miner = null;
   let kept = null;
+  const ownShares = ownShareLog(log);
+  const sharesTick = config.solo ? setInterval(ownShares.tick, OWN_SHARES_MS) : null;
+  sharesTick?.unref?.();
   if (config.solo) {
     kept = sharesFile(join(config.chainDir, SHARES_FILE));
     miner = soloMiner({
       node, peers, claimKey: config.claimKey, keep: kept.keep, hash: shearHash, now,
       onEvent: (e) => {
         if (e.type === 'block') log(`mined block ${e.height}`);
-        else if (e.type === 'share') log(`share at height ${e.height}, tier ${e.tier}`);
+        else if (e.type === 'share') ownShares.share();
         else if (e.type === 'refused') log(`own ${e.what} refused: ${e.reason}`);
-        else if (e.type === 'stopped') log(`mining stopped: ${e.reason}`);
+        else if (e.type === 'stopped') log(`mining stopped: ${faultWords(e.reason)}`);
       },
     });
     miner.start();
@@ -284,10 +343,14 @@ export async function startSentinel(config, { log = () => {}, now = () => Date.n
       stopped = true;
       clearInterval(redial);
       clearInterval(status);
+      clearInterval(sharesTick);
       miner?.stop();
       await miners?.close();
       await wallets?.close();
+      discovery.stop();
       await peers.close();
+      // (A check of proofs still running is given up: no verifier process outlives the node.)
+      verifier.close();
       kept?.close();
       node.close();
       log('node stopped');

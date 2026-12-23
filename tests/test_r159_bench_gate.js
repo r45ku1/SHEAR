@@ -76,10 +76,10 @@ describe('R159 bench gate', () => {
     assert.ok(spend.quiet < floor.quiet || spend.typical < floor.typical);
   });
 
-  it('the push and pull_request workflow runs this script and no size override', () => {
+  it('the workflow, started by hand, runs this script and no size override', () => {
     const text = fs.readFileSync(workflowPath, 'utf8');
-    assert.match(text, /^on:\n(?:.*\n)*?  push:/m);
-    assert.match(text, /^ {2}pull_request:/m);
+    assert.match(text, /^on:\n(?:.*\n)*?  workflow_dispatch:/m);
+    assert.doesNotMatch(text, /^ {2}(push|pull_request|schedule):/m);
     assert.match(text, /^ {6}- run: node scripts\/r159_bench_gate\.js\s*$/m);
     assert.doesNotMatch(text, /r159_bench_gate\.js.*--(claim-bytes|spend-class)/);
   });

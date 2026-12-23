@@ -2,9 +2,12 @@
 # Installed, not enabled: the operator starts it. Restart=no: a node that stops stays stopped
 # until the operator looks at why and starts it again by hand.
 #
-# It listens on one port only, the peer link: 0.0.0.0:30303 on mainnet (pass --listen in
-# ExecStart for another address). No RPC, no stratum, no IPC socket. It sends nothing but the
-# peer link. See DEPENDENCIES.md beside the program for every listener and the data folder.
+# It listens for other nodes on 0.0.0.0:30303 on mainnet (pass --listen in ExecStart for another
+# address; with --proxy it listens on this machine only unless --listen names an address), and
+# on this machine only it serves wallets on 127.0.0.1:44044 and a miner program on
+# 127.0.0.1:30505 (--no-wallet-service and --no-miner-service turn those off). No stratum, no IPC
+# socket. It sends nothing but the peer link. See DEPENDENCIES.md beside the program for every
+# listener and the data folder.
 #
 # The data folder is /var/lib/shear (StateDirectory), owned by user shear, mode 0700. Nothing
 # else on the machine is writable to it.

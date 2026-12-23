@@ -165,6 +165,13 @@ test('a new node takes a long chain from a peer that keeps old blocks without pr
   await settled(() => same(a, c), 'the long chain taken', 120_000);
   assert.equal(c.node.tip.id.equals(own), false);
   assert.deepEqual(c.events.filter((e) => e.type === 'sync').map((e) => [e.ok, e.mode]).slice(-1), [[true, 'replace']]);
+  // The same at a node that has the first blocks of the long chain and then its own.
+  const e = await node(clock);
+  assert.equal(e.node.syncChain(a.node.headers(1, a.node.height), (height) => a.node.serve(height), { take: 3 }).ok, true);
+  for (let i = 0; i < 3; i++) e.mine();
+  await join(e, a);
+  await settled(() => same(a, e), 'the long chain taken', 120_000);
+  assert.deepEqual(e.events.filter((x) => x.type === 'sync').map((x) => [x.ok, x.mode]), [[true, 'replace']]);
   // The blocks of a chain taken so are held until all have come, and count with its headers
   // against what a sync may hold: with room for the headers and a little more, the sync
   // ends when the blocks pass it. No peer is at fault, and the node keeps its own chain.
@@ -350,7 +357,7 @@ test('a block changed on the way is refused before it is held, its sender is hun
   }
 });
 
-test('headers are judged as they arrive: none is held without its work, and no more are taken than the peer named or the clock allows', async () => {
+test('headers are judged before a block of their chain is asked for: each joins, has the difficulty of the rule and shows its work, and no more are taken than the peer named or the clock allows', async () => {
   const clock = newClock();
   const honest = await node(clock);
   for (let i = 0; i < 12; i++) honest.mine();
@@ -368,7 +375,8 @@ test('headers are judged as they arrive: none is held without its work, and no m
   };
   for (const [reason, headers] of Object.entries(bad)) {
     const n = await node(clock);
-    const r = await rogue(n, { hello: { work: huge, height: 12 } });
+    // (The work of headers is looked at only where they state as much as their peer named.)
+    const r = await rogue(n, { hello: { work: reason === 'block_work' ? honest.node.store.head(2).work : huge, height: 12 } });
     await settled(() => r.asked(T.getHeaders).length === 1, 'asked');
     r.send({ t: T.headers, from: 1, headers });
     await thrownOut(n, r, reason, { state: stateOf(n.node), height: 0 });
@@ -382,7 +390,7 @@ test('headers are judged as they arrive: none is held without its work, and no m
   over.send({ t: T.headers, from: 1, headers: real.slice(0, 4) });
   await thrownOut(n1, over, 'headers_too_many', { state: stateOf(n1.node), height: 0 });
   assert.equal(over.asked(T.getBlocks).length, 0);
-  // More headers than the clock allows: a chain of blocks one second apart, twelve of them in
+  // More headers than their times allow: a chain of blocks one second apart, twelve of them in
   // the time of none, to a node that allows two beyond what the time since genesis gives.
   const fastClock = newClock();
   const fast = await node(fastClock);

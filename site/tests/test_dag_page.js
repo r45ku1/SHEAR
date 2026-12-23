@@ -31,7 +31,7 @@ describe('BluNotes page (blunote.shear.digital)', () => {
       assert.doesNotMatch(html, /shear-testnet-v11/);
       assert.match(html, /shear-mainnet-q1/);
       assert.doesNotMatch(html, /shear-testnet-v12/);
-      assert.match(html, /Continuum 11\.2\.0/);
+      assert.match(html, /Continuum 11\.3\.0/);
       assert.doesNotMatch(html, /Continuum 0\.71/);
       assert.doesNotMatch(html, /dag\.shear\.digital/);
       // N5: the blue set is counted from totals; no miner is named.
@@ -53,7 +53,7 @@ describe('BluNotes page (blunote.shear.digital)', () => {
     // N5: the blue set is counted from totals; no miner is named.
     assert.match(page, /blue set, counted from the open round's totals/);
     assert.match(page, /not paid a second time/);
-    assert.match(page, /Continuum 11\.2\.0/);
+    assert.match(page, /Continuum 11\.3\.0/);
     assert.doesNotMatch(page, /Continuum 0\.71/);
     assert.match(page, /href="https:\/\/shear\.digital\/wallet\/">WALLET/);
     assert.match(page, /href="https:\/\/shear\.digital\/node\/">NODE/);
@@ -66,7 +66,7 @@ describe('BluNotes page (blunote.shear.digital)', () => {
     assert.match(page, /shear-mainnet-q1/);
     assert.doesNotMatch(page, /shear-testnet-v12/);
     assert.doesNotMatch(page, /shear-testnet-v11/);
-    assert.match(page, /Shear Sentinel 11\.2\.0/);
+    assert.match(page, /Shear Sentinel 11\.3\.1/);
     assert.doesNotMatch(page, /Sentinel v18/);
     assert.doesNotMatch(page, /Wallet download:/);
     assert.doesNotMatch(page, /Node download:/);

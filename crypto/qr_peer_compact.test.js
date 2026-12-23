@@ -299,7 +299,9 @@ test('a node asked for parts gives each place once and in order: any other askin
 test('the parts of a short-form block may be as long as its header says its transactions are, and no longer; what a node holds of answers in pieces is what has come, never more than it may, and the block of a sync comes first', async () => {
   const clock = newClock();
   const PIECE = 256;
-  const [h, n] = [await peerNode(clock, { random: relays }), await peerNode(clock, { random: relays, limits: { requestMs: 2000, chunkBytes: PIECE } })];
+  // (The node's time for an answer is the usual one: peers below hold part of an answer while
+  // others are dealt with, and how long that takes on a busy machine is not what is asked here.)
+  const [h, n] = [await peerNode(clock, { random: relays }), await peerNode(clock, { random: relays, limits: { chunkBytes: PIECE } })];
   await join(n, h);
   const coins = h.fund(3);
   await settled(() => same(n, h), 'one chain');

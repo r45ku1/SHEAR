@@ -13,6 +13,7 @@ import {
   QRESERVE_KIND, QRESERVE_CORE_LEN, encodeReserveCore, decodeReserveCore, firstLockLeaf, lockLeaf, reserveTxDigest, reserveTxBytes,
 } from './qr/reserve_tx.js';
 import { txBytes } from './qr/tx.js';
+import { encodeState } from './qr/state_codec.js';
 import {
   walletKeys, honestFunding, settleLedger, honestQTx, honestQLockTx, honestLockStates, honestQReserve, attackQTx, attackReserveWitness,
   referenceVerifySpend, referenceVerifyLock, referenceVerifyClaim, referenceVerifyReserve, referenceReserveProof, referenceProofBytes,
@@ -233,4 +234,43 @@ test('attack: an unused slot of a lock transaction, a note minted above the unit
   const padded = attackQTx(tx, 'proof', () => referenceReserveProof(attackReserveWitness(witness, 'note', 'value', () => 5n), reserveTxDigest(tx, BOOK)));
   assert.equal(s.ledger.applyBlock([padded]).reason, 'reserve_proof:dummy_value');
   assert.equal(s.ledger.liveLocks, 2n, 'nothing was withdrawn');
+});
+
+// (A node that syncs checks proofs ahead of the blocks that hold them: QNode.workAhead.)
+test('the proof check of a Reserve transaction, asked for ahead, is the one the ledger makes: the same public inputs, what the chain mints in them, and nothing changed', () => {
+  // Each action where the chain takes it, and the number it shows moved on by one.
+  for (const [mode, epoch, reason] of [['vote', 0, 'reserve_epoch'], ['claim', 1, 'claim_early'], ['withdraw', 1, 'reserve_epoch']]) {
+    const asked = [];
+    const verifyReserve = (pub, proof) => {
+      asked.push({ kind: 'reserve', pub, proof });
+      return referenceVerifyReserve(pub, proof);
+    };
+    const s = scene({ epoch, extra: { verifyReserve } });
+    const { tx, mint } = withdraw(s, s.held[0], { mode, ...(mode === 'vote' ? { choice: 'up', input: s.spare } : {}) });
+    assert.equal(tx.mode, mode);
+    const before = encodeState(s.ledger.dump());
+    const first = s.ledger.proofCheck(tx);
+    assert.deepEqual([first.kind, first.pub.mint, first.proof === tx.proof], ['reserve', mint, true], mode);
+    assert.equal(mint > 0n, mode !== 'vote', 'a vote mints nothing');
+    assert.deepEqual(s.ledger.proofCheck(tx), first, `${mode}: the same again`);
+    // What the ledger refuses before it reads a proof has none to check ahead.
+    for (const [field, breakIt, why] of [['num', (n) => n + 1n, reason], ['mode', () => 'burn', 'malformed:qr_reserve_mode']]) {
+      const bad = attackQTx(tx, field, breakIt);
+      assert.equal(s.ledger.proofCheck(bad), null, `${mode}, ${field}`);
+      assert.equal(s.ledger.applyBlock([bad]).reason, why, `${mode}, ${field}`);
+    }
+    assert.deepEqual(asked, [], `${mode}: no verifier was run`);
+    assert.ok(encodeState(s.ledger.dump()).equals(before), `${mode}: the ledger is as it was`);
+    const r = s.ledger.applyBlock([tx]);
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(asked, [first], `${mode}: what the ledger hands its verifier`);
+  }
+});
+
+test('a vote while an epoch waits for its first deposit has no proof check ahead, as the ledger refuses it', () => {
+  const s = scene();
+  assert.equal(s.ledger.reserveEpoch().waiting, true);
+  const { tx } = withdraw(s, s.held[0], { mode: 'vote', choice: 'up', input: s.spare });
+  assert.equal(s.ledger.proofCheck(tx), null);
+  assert.equal(s.ledger.applyBlock([tx]).reason, 'reserve_waiting');
 });

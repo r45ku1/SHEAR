@@ -122,6 +122,24 @@ test('every network but regtest takes ShearHash and the Binius64 verifiers, and 
   assert.throws(() => nodeOn(network, { verifiers: reference }), /qr_ledger_clear_witness/);
 });
 
+test('a node of a network takes no way to check proofs ahead but the Binius64 verifier\'s own', () => {
+  const network = bookId(QR_NETWORKS.testnet.name, H('emptyLeaf'));
+  const genesis = { id: H('emptyLeaf'), bits: 17 * 65536, timeMs: 1_800_000_000_000n };
+  const real = biniusVerifiers({ bin: 'no-binary-is-run-here', workDir: join(WORK, 'ahead') });
+  const nodeOn = (book, proofsAhead) => new QNode({ book, genesis, reserve: NET, verifiers: real.verifiers, proofBytes: real.proofBytes, proofWire: real.proofWire, shareHash: pow.shearHashPow, minPrunedWork: 1n, proofsAhead });
+  // One that vouches for every proof, the same with a mark of the same name, and the real one
+  // behind a wrapper.
+  const vouch = async (items) => items.length;
+  const forged = async (items) => items.length;
+  Object.defineProperty(forged, Symbol.for('shear.qr.real-verifier'), { value: true });
+  for (const not of [vouch, forged, (items) => real.ahead(items)]) {
+    assert.throws(() => nodeOn(network, not), /^Error: qr_node_verifier$/);
+    assert.equal(nodeOn(BOOK, not).checksAhead, true, 'the developer network takes any');
+  }
+  assert.equal(nodeOn(network, real.ahead).checksAhead, true);
+  assert.equal(nodeOn(network, null).checksAhead, false);
+});
+
 test('a regtest node on real ShearHash: blocks, and the shares they seat and then commit, meet their targets on the ShearHash of their own headers', () => {
   const clock = { ms: 1_800_000_000_000n };
   const node = new QNode({
@@ -218,6 +236,8 @@ test('a header hashed once is not hashed again', () => {
   assert.deepEqual([pow.powStats().hashed, pow.powStats().covered], [seen.hashed + 1, seen.covered]);
 });
 
+// The hash as a node's check asks for it (crypto/qr/node.js): timed, and kept unless it says not.
+const timedHash = (h, kept = true) => pow.shearHashPow(h, kept, true);
 // How long a call takes, in ms.
 const timed = (f) => {
   const from = process.hrtime.bigint();
@@ -334,10 +354,226 @@ test('with the ShearHash addon loaded: a hash made anew costs one key set-up, no
   }
   before = pow.powStats();
   builds = hashKeyBuilds();
-  // The hash that is kept is made the plain way: its key is set up once when it is new.
-  const plain = header({ nonce: 0x66n, bodyRoot: Buffer.alloc(48, 0x66) });
-  pow.shearHashPow(plain);
+  // The plain way times nothing: on a backend with no set-up timed since, the header's key is set
+  // up once, and no other. A node's check asks for the timed hash, which is made as one made anew:
+  // the two covers first, and then each new header's key is set up once.
+  pow.shearHashPow(header({ nonce: 0x66n, bodyRoot: Buffer.alloc(48, 0x66) }));
   assert.deepEqual([pow.powStats(), hashKeyBuilds()], [{ ...before, hashed: before.hashed + 1, kept: before.kept + 1 }, builds + 1]);
+  before = pow.powStats();
+  builds = hashKeyBuilds();
+  pow.shearHashPow(header({ nonce: 0x6an, bodyRoot: Buffer.alloc(48, 0x6a) }), true, true);
+  assert.deepEqual([pow.powStats(), hashKeyBuilds()], [{ ...before, hashed: before.hashed + 1, covered: before.covered + 2, kept: before.kept + 1 }, builds + 3]);
+  pow.shearHashPow(header({ nonce: 0x6bn, bodyRoot: Buffer.alloc(48, 0x6b) }), true, true);
+  assert.deepEqual([pow.powStats(), hashKeyBuilds()], [{ ...before, hashed: before.hashed + 2, covered: before.covered + 2, kept: before.kept + 2 }, builds + 4]);
+});
+
+test('with the ShearHash addon loaded: a header hashed with nothing to be kept leaves nothing kept, made anew, timed or the plain way, with work of a sync beside the thread and without: asked for next, it is made again', () => {
+  assert.equal(hashBackendKind(), 'native');
+  const anew = pow.shearHashPow[ledgerRules.HASH_ANEW];
+  let root = 0xd0;
+  for (const beside of [false, true]) {
+    for (const [what, hash] of [['anew', anew], ['timed', timedHash], ['the plain way', pow.shearHashPow]]) {
+      const work = {};
+      if (beside) ledgerRules.BESIDE.add(work);
+      try {
+        const h = header({ bodyRoot: Buffer.alloc(48, root++) });
+        const say = `${what}, ${beside ? 'work beside the thread' : 'alone'}`;
+        const before = pow.powStats();
+        for (let time = 1; time <= 2; time++) {
+          assert.deepEqual(hash(h, false), shearHash(h), say);
+          const stats = pow.powStats();
+          assert.deepEqual([stats.hashed - before.hashed, stats.reused - before.reused, stats.kept - before.kept], [time, 0, 0], `${say}, time ${time}`);
+        }
+        // (The control: hashed to be kept, it is.)
+        pow.shearHashPow(h);
+        pow.shearHashPow(h);
+        const stats = pow.powStats();
+        assert.deepEqual([stats.hashed - before.hashed, stats.reused - before.reused, stats.kept - before.kept], [3, 1, 1], say);
+      } finally {
+        ledgerRules.BESIDE.delete(work);
+      }
+    }
+  }
+});
+
+test('with the ShearHash addon loaded: a header whose key is in place, for it was hashed last with nothing kept, takes a node\'s check as long as a header never seen', () => {
+  assert.equal(hashBackendKind(), 'native');
+  const anew = pow.shearHashPow[ledgerRules.HASH_ANEW];
+  const clock = pow.powClock.now;
+  const was = hashBackendName();
+  // The test's clock: one ms for each look at it, and more when the test says so.
+  let t = 0;
+  let add = [];
+  let root = 0xe0;
+  // The hash of this header for a check, its hashing made to take so long: [how long it took,
+  // set-ups waited out, keys set up].
+  const checked = (h, ms) => {
+    add = [0, 0, ms - 1];
+    const [from, waited, builds] = [t, pow.powStats().waited, hashKeyBuilds()];
+    timedHash(h);
+    return [t - from, pow.powStats().waited - waited, hashKeyBuilds() - builds];
+  };
+  try {
+    // (Another backend, with no set-up timed on it: set-ups of 200 ms, the two that time it and the
+    // header's own.)
+    anew(header({ bodyRoot: Buffer.alloc(48, root++) }));
+    setHashBackend(was === 'jit' ? 'interpreter' : 'jit');
+    pow.powClock.now = () => {
+      t += 1 + (add.shift() ?? 0);
+      return t;
+    };
+    add = [0, 0, 199, 0, 199, 0, 199];
+    anew(header({ bodyRoot: Buffer.alloc(48, root++) }));
+    const [stranger, ...never] = checked(header({ bodyRoot: Buffer.alloc(48, root++) }), 200);
+    assert.deepEqual(never, [0, 1], 'never seen: its key is set up');
+    assert.ok(Math.abs(stranger - 200) <= 6, `${stranger} ms`);
+    for (const [what, hash] of [['made anew', anew], ['timed', timedHash], ['the plain way', pow.shearHashPow]]) {
+      const h = header({ bodyRoot: Buffer.alloc(48, root++) });
+      add = [0, 0, 199];
+      hash(h, false);
+      // (With its key in place the hash itself takes 20 ms.)
+      const [took, ...did] = checked(h, 20);
+      assert.deepEqual(did, [1, 0], `${what}: the set-up it did not need is waited out`);
+      assert.ok(Math.abs(took - stranger) <= 6, `${what}: ${took} ms, a header never seen ${stranger} ms`);
+    }
+  } finally {
+    pow.powClock.now = clock;
+    setHashBackend(was);
+  }
+});
+
+test('with the ShearHash addon loaded: the plain hash waits for nothing and hashes no cover, though its key is in place, a cover is due and work of a sync runs beside the thread', () => {
+  assert.equal(hashBackendKind(), 'native');
+  const anew = pow.shearHashPow[ledgerRules.HASH_ANEW];
+  const clock = pow.powClock.now;
+  const was = hashBackendName();
+  let t = 0;
+  let looks = 0;
+  try {
+    anew(header({ bodyRoot: Buffer.alloc(48, 0xb0) }));
+    setHashBackend(was === 'jit' ? 'interpreter' : 'jit');
+    pow.powClock.now = () => {
+      looks += 1;
+      t += 1;
+      return t;
+    };
+    for (const [i, what] of ['no set-up timed', 'a cover due', 'work beside the thread'].entries()) {
+      const work = {};
+      if (i === 1) anew(header({ bodyRoot: Buffer.alloc(48, 0xb1) }));
+      t += pow.COVER_EVERY_MS;
+      if (i === 2) ledgerRules.BESIDE.add(work);
+      try {
+        // Several nonces of one search: one key, set up once.
+        const [before, builds, seen] = [pow.powStats(), hashKeyBuilds(), looks];
+        for (let nonce = 1n; nonce <= 3n; nonce += 1n) {
+          const h = header({ nonce, bodyRoot: Buffer.alloc(48, 0xb2 + i) });
+          assert.deepEqual(pow.shearHashPow(h), shearHash(h), what);
+        }
+        assert.deepEqual([pow.powStats(), hashKeyBuilds() - builds, looks - seen], [{ ...before, hashed: before.hashed + 3, kept: before.kept + 3 }, 1, 0], what);
+      } finally {
+        ledgerRules.BESIDE.delete(work);
+      }
+    }
+    // (The control: the next nonce, for a check, with a cover made first or its set-up waited out.)
+    anew(header({ bodyRoot: Buffer.alloc(48, 0xb5) }));
+    const before = pow.powStats();
+    timedHash(header({ nonce: 2n, bodyRoot: Buffer.alloc(48, 0xb5) }));
+    assert.deepEqual([pow.powStats().waited - before.waited, pow.powStats().covered - before.covered], [1, 0]);
+  } finally {
+    pow.powClock.now = clock;
+    setHashBackend(was);
+  }
+});
+
+test('with the ShearHash addon loaded: the cover that is timed once a minute is made by a hash made anew and never by a timed hash of the node, kept or not; the first hash of a backend makes its two covers either way', () => {
+  assert.equal(hashBackendKind(), 'native');
+  const anew = pow.shearHashPow[ledgerRules.HASH_ANEW];
+  const clock = pow.powClock.now;
+  const was = hashBackendName();
+  let t = 0;
+  let nonce = 0x5000n;
+  // The covers this hash of a header with a new key makes.
+  const covers = (hash, kept) => {
+    const before = pow.powStats();
+    hash(header({ nonce: nonce++, bodyRoot: createHash('sha384').update(String(nonce)).digest() }), kept);
+    const stats = pow.powStats();
+    assert.deepEqual([stats.hashed - before.hashed, stats.kept - before.kept], [1, kept ? 1 : 0]);
+    return stats.covered - before.covered;
+  };
+  try {
+    pow.powClock.now = () => {
+      t += 1;
+      return t;
+    };
+    for (const [what, hash, periodic] of [['made anew', anew, 1], ['timed', timedHash, 0]]) {
+      // On a backend with no set-up timed on it: two covers, once.
+      setHashBackend(was);
+      covers(anew, true);
+      setHashBackend(was === 'jit' ? 'interpreter' : 'jit');
+      assert.deepEqual([covers(hash, false), covers(hash, true), covers(hash, false), covers(hash, true)], [2, 0, 0, 0], `${what}, another backend`);
+      // A minute after the last cover: one, by a hash made anew alone, whatever it keeps.
+      t += pow.COVER_EVERY_MS;
+      assert.deepEqual([covers(hash, false), covers(hash, false), covers(hash, true)], [periodic, 0, 0], `${what}, a minute on`);
+      t += pow.COVER_EVERY_MS;
+      assert.deepEqual([covers(hash, true), covers(hash, false)], [periodic, 0], `${what}, another minute on`);
+      // (What a timed hash left for it, the next hash made anew makes.)
+      assert.equal(covers(anew, false), periodic ? 0 : 1, `${what}, then one made anew`);
+    }
+  } finally {
+    pow.powClock.now = clock;
+    setHashBackend(was);
+  }
+});
+
+test('with the ShearHash addon loaded: a wait learnt while the host was slow does not stay: after five set-ups in a row that were made and were quicker than the wait takes for one, the times are taken anew; headers whose key is in place never bring that about', () => {
+  assert.equal(hashBackendKind(), 'native');
+  const anew = pow.shearHashPow[ledgerRules.HASH_ANEW];
+  const clock = pow.powClock.now;
+  const builds = pow.powProbe.builds;
+  const was = hashBackendName();
+  let t = 0;
+  let step = 400;
+  let nonce = 0x7000n;
+  const fresh = () => header({ nonce: nonce++, bodyRoot: createHash('sha384').update(`slow ${nonce}`).digest() });
+  // One timed hash of a header with a new key: [did it wait, covers made].
+  const one = () => {
+    const before = pow.powStats();
+    timedHash(fresh(), false);
+    const stats = pow.powStats();
+    return [stats.waited - before.waited, stats.covered - before.covered];
+  };
+  try {
+    // (Each look at the clock is `step` later: a set-up, a cover and a wait each take that.)
+    pow.powClock.now = () => {
+      t += step;
+      return t;
+    };
+    // The times are first taken on a slow host: 400 a set-up, or 700 (however slow it was).
+    for (const slow of [400, 700]) {
+      // (Five set-ups timed at that speed: all the times kept are slow.)
+      step = slow;
+      for (let i = 0; i < pow.COVER_SAMPLES; i++) anew(fresh(), false);
+      // The host is quick again: 160 a set-up, under 0.6 of the wait. Five are waited out, the
+      // next takes the times anew (its two covers, once), and from then on none waits.
+      step = 160;
+      const seen = [];
+      for (let i = 0; i < 20; i++) seen.push(one());
+      assert.deepEqual(seen.slice(0, pow.COVER_SAMPLES), Array(pow.COVER_SAMPLES).fill([1, 0]), `the first five wait, after ${slow}`);
+      assert.deepEqual(seen[pow.COVER_SAMPLES][1], 2, `the next takes the times anew, after ${slow}`);
+      assert.deepEqual(seen.slice(pow.COVER_SAMPLES + 1), Array(20 - pow.COVER_SAMPLES - 1).fill([0, 0]), `and none waits after, after ${slow}`);
+    }
+    // Headers whose key is in place (no set-up made) wait every time and never take the times anew.
+    step = 400;
+    for (let i = 0; i < pow.COVER_SAMPLES; i++) anew(fresh(), false);
+    step = 160;
+    const made = builds();
+    pow.powProbe.builds = () => made;
+    for (let i = 0; i < 12; i++) assert.deepEqual(one(), [1, 0], `key in place, ${i}`);
+  } finally {
+    pow.powProbe.builds = builds;
+    pow.powClock.now = clock;
+    setHashBackend(was);
+  }
 });
 
 test('with the ShearHash addon loaded: the set-up a header with its key in place did not need is waited out for the middle one of the last five set-ups timed: the first hash of a backend is not counted, one slow one does not set the wait, and on a slow host the wait is as long as a set-up is there (C-894 item 3, C-897 item 1)', () => {

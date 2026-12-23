@@ -325,7 +325,7 @@ test('a block in short form has its header checked from a small part of time eac
 });
 
 test('what a share shows without its hash is looked at before any time is asked for, and a share that finds no time is kept and read when there is some (C-867 item 3)', async () => {
-  assert.deepEqual([PEER.unreadKeep, PEER.unreadKeepBytes], [64, 256 * 1024]);
+  assert.deepEqual([PEER.unreadKeep, PEER.unreadKeepBytes], [64, 4 * 1024 * 1024]);
   const clock = newClock();
   const h = await timed(clock, 'h');
   const { time } = h;

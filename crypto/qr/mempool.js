@@ -2,13 +2,17 @@
 // block. The ledger is the only judge: a transaction enters when the ledger passes it alone,
 // stays while it still does, and a block's selection is checked by the ledger as a whole.
 // The mempool is not consensus: a block is valid or not whatever any mempool holds.
-import { sizeMedian, REPLACE_MIN_RAISE_RHO, REPLACE_MAX } from './params.js';
+import { sizeMedian, REPLACE_MIN_RAISE_RHO, REPLACE_MAX, MAX_FRESH_BLOCK_BYTES } from './params.js';
 import { publicInputs } from './tx.js';
 import { QBATCH_KIND, batchPublicInputs } from './batch.js';
 import { QCLAIM_KIND } from './dins.js';
 import { itemDigest, NEXT_DIGEST_BYTES } from './block.js';
+import { SHOWN_MAX_MS } from './shown.js';
 
 export const MEMPOOL_MAX_BYTES = 192 * 1024 * 1024;
+// The most bytes of replaced copies kept for the askers their replacement is not shown to yet
+// (QMempool.shown): what a fresh block may count. The oldest goes first.
+export const MEMPOOL_ASIDE_MAX_BYTES = MAX_FRESH_BLOCK_BYTES;
 
 // The public half of what may be replaced, a plain send or a wallet's batch: its spends (one for
 // a send) and the digest that names the copy. null for any other kind (never replaced). Throws
@@ -60,8 +64,7 @@ export function replacementFault(tx, shown, old, book) {
   return null;
 }
 
-// How many sends (and batches) the count of copies is kept for (C-933 item 4), the oldest
-// forgotten first.
+// How many sends (and batches) the count of copies is kept for, the oldest forgotten first.
 export const MEMPOOL_COPIES_MAX = 4096;
 const tagKey = (keys) => [...keys].sort().join(',');
 // The digest that names a copy of a plain send or of a batch (C-1005), or null for anything
@@ -79,12 +82,19 @@ function sendDigest(tx, book) {
 export const CLAIM_ROOM_DIVISOR = 2;
 
 export class QMempool {
-  // The copies of each send or batch seen here (R99; C-933 item 4; C-1005), by the tags it
-  // shows: each copy's digest and its number (0 for the first, 1 for the first replacement). Kept when a copy
-  // leaves the mempool (mined, out to make room, given back by a reorg) and for copies held on
-  // a stem (peer.js), so the count of three is never begun again and a copy is always counted
-  // as the copy it is.
+  // The copies of each send or batch this node took in the open (R99; C-1005),
+  // by the tags it shows: each copy's digest, its number (0 for the
+  // first, 1 for the first replacement) and since when it was in the open. Kept when a copy
+  // leaves the mempool (mined, out to make room, given back by a reorg), so the count of three
+  // is never begun again and a copy is always counted as the copy it is. What is held on a stem
+  // (peer.js) is not counted.
   #copies = new Map();
+
+  // The copies replaced here whose replacement is not shown to every asker yet: each entry as it
+  // was held, with `by`, the entries that came in its place since ({ id, since }). They are not
+  // held: no block of this node's own takes one, and nothing is judged by them but what is said
+  // to an asker (shown).
+  #aside = [];
 
   // How many times what is held has changed, and the pinned set as last walked with what it was
   // walked for (#pinned; PROT P3-2).
@@ -97,19 +107,25 @@ export class QMempool {
   // named: the digests the chain's tip named for the next block (R163; QNode hands in the
   // payout's list). The part of it the child can hold is pinned until the child is built
   // (C-1003; #pinned): no replacement and no richer transaction puts it out.
-  constructor({ ledger, maxBytes = MEMPOOL_MAX_BYTES, named = () => [] } = {}) {
-    if (!ledger || typeof ledger.checkBlock !== 'function' || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || typeof named !== 'function') throw new Error('qr_mempool');
+  // now(): the node's clock, ms.
+  constructor({ ledger, maxBytes = MEMPOOL_MAX_BYTES, named = () => [], now = Date.now } = {}) {
+    if (!ledger || typeof ledger.checkBlock !== 'function' || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || typeof named !== 'function' || typeof now !== 'function') throw new Error('qr_mempool');
     this.ledger = ledger;
+    this.now = now;
     this.tipNamed = named;
     this.maxBytes = maxBytes;
-    // How many sends the record of copies holds (MEMPOOL_COPIES_MAX). A send still waiting,
-    // here or on the stem, is never forgotten, so the record may hold more while they wait.
+    this.asideMaxBytes = MEMPOOL_ASIDE_MAX_BYTES;
+    // How many sends the record of copies holds (MEMPOOL_COPIES_MAX). A send still waiting here
+    // is never forgotten, so the record may hold more while they wait.
     this.copiesMax = MEMPOOL_COPIES_MAX;
-    // The tags held on this node's stem (peer.js hands in its stemKeys), or null.
-    this.stemKeys = null;
+    // Called with each transaction that is held no more (peer.js: its list of what it has
+    // seen answers for what the node holds), or null.
+    this.onOut = null;
     // What is held: { tx, keys, bytes, fee, id, item, replaced }. `id` is the transaction's
     // digest, `item` its row of the ledger's check, `replaced` its number among the copies of
-    // its send (copyNumber). Nothing depends on the order of arrival.
+    // its send (copyNumber). Nothing depends on the order of arrival. `since` is for the lists
+    // the node gives when asked (shown.js): when it came into the open here (ms; 0 for one a
+    // block held, which every node has seen).
     this.entries = [];
     // Every nullifier a held transaction shows.
     this.keys = new Set();
@@ -133,9 +149,45 @@ export class QMempool {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   }
 
-  // What is held, most levy per byte first (the order a block takes it in).
-  byRate() {
-    return [...this.entries].sort(QMempool.#order);
+  // The transaction of this digest (hex) that is held, or null. (A digest leaves the proof
+  // out: whoever asks whether the same bytes are held compares the proof as well.)
+  held(digest) {
+    return this.entries.find((e) => e.id === digest)?.tx ?? null;
+  }
+
+  // What waits here as one asker may know it (shown.js). sees(e): is the entry
+  // `e` ({ id, since }) shown to that asker by now? Every held entry shown to it, and a copy that
+  // was shown to it and has been replaced, until one that took its place is shown: so an asker
+  // sees one copy of a send change into another at one moment.
+  shown(sees) {
+    this.#trimAside();
+    return [...this.entries.filter(sees), ...this.#aside.filter((e) => sees(e) && !e.by.some(sees))];
+  }
+
+  // The replaced copies still kept for an asker.
+  get aside() {
+    return [...this.#aside];
+  }
+
+  // Forget the replaced copies no asker is shown any more: the replacement has been in the open
+  // for the longest wait. And the oldest of them past asideMaxBytes.
+  #trimAside() {
+    if (this.#aside.length === 0) return;
+    const now = Number(this.now());
+    this.#aside = this.#aside.filter((e) => !e.by.some((x) => now >= x.since + SHOWN_MAX_MS));
+    let bytes = this.#aside.reduce((sum, e) => sum + e.bytes, 0);
+    while (bytes > this.asideMaxBytes) bytes -= this.#aside.shift().bytes;
+  }
+
+  // What a held entry or one kept aside shows one of these tags: { id, since } of each.
+  against(keys) {
+    return [...this.entries, ...this.#aside].filter((e) => e.keys.some((k) => keys.includes(k))).map(({ id, since }) => ({ id, since }));
+  }
+
+  // What is held, most levy per byte first (the order a block takes it in). sees: what one asker
+  // is shown of it (shown).
+  byRate(sees = null) {
+    return (sees === null ? [...this.entries] : this.shown(sees)).sort(QMempool.#order);
   }
 
   #drop(entry) {
@@ -143,51 +195,54 @@ export class QMempool {
     entry.keys.forEach((k) => this.keys.delete(k));
     this.bytes -= entry.bytes;
     this.#changes += 1;
+    this.#out(entry.tx);
   }
 
-  // The number of `tx` among the copies of its send (`keys`: the tags it shows): its own, if
-  // this copy was counted here; else one more than the last copy counted. 0 for the first copy,
-  // and for what is no plain send or batch. open: the copy's number among those this node took
-  // in the open (into its mempool) alone, counted from the first of them as 0, as a node that never
-  // held any copy on its stem counts them. Before a copy's proof is checked only that count
-  // may refuse it; the whole count is applied after the check (C-934 item 3: applied before, a
-  // node that held three replacements refused a fourth unread where any other node checked
-  // it; C-935 item 2: the open count took the stem's numbers, so a copy held and then opened
-  // carried them in).
-  copyNumber(tx, keys, { open = false } = {}) {
+  // A transaction is held no more, whatever the reason (out to make room, replaced, mined,
+  // no longer taken): whoever answers for what the node holds is told (`onOut`, peer.js). It
+  // decides nothing here, and a listener that fails changes nothing.
+  #out(tx) {
+    if (typeof this.onOut !== 'function') return;
+    try {
+      this.onOut(tx);
+    } catch {
+      // The mempool stands as it is.
+    }
+  }
+
+  // The number of `tx` among the copies of its send (`keys`: the tags it shows) this node took
+  // in the open: its own, if this copy was counted here; else one more than the last copy
+  // counted. 0 for the first copy, and for what is no plain send or batch. A copy held on a
+  // stem counts for nothing until it is taken in the open, so a node that held one counts as a
+  // node that never did. sees: only the copies shown to one asker are counted (shown).
+  copyNumber(tx, keys, sees = null) {
     const id = sendDigest(tx, this.ledger.book);
     const known = id === null ? undefined : this.#copies.get(tagKey(keys));
     if (!known) return 0;
-    const own = known.ids.get(id);
-    if (open) return own?.o !== undefined ? own.o : known.openTop + 1;
-    return own ? own.n : known.top + 1;
+    const counted = sees === null ? [...known.ids.keys()] : [...known.ids].filter(([d, { since }]) => sees({ id: d, since })).map(([d]) => d);
+    return counted.includes(id) ? known.ids.get(id).n : counted.length;
   }
 
-  // Count `tx` as a copy of its send: a copy this node takes, in the open (open: true, the
-  // mempool's own) or on its stem (peer.js).
-  noteCopy(tx, keys, { open = false } = {}) {
+  // Count `tx` as a copy of its send: the mempool took it, in the open since `since`.
+  noteCopy(tx, keys, since = Number(this.now())) {
     const id = sendDigest(tx, this.ledger.book);
     if (id === null) return;
     const k = tagKey(keys);
-    const known = this.#copies.get(k) ?? { keys: [...keys], ids: new Map(), top: -1, openTop: -1 };
-    const was = known.ids.get(id);
-    const n = was ? was.n : known.top + 1;
-    // o: its number in the open, given when it first comes into the mempool.
-    const o = was?.o !== undefined ? was.o : open ? known.openTop + 1 : undefined;
-    known.ids.set(id, o === undefined ? { n } : { n, o });
-    known.top = Math.max(known.top, n);
-    if (o !== undefined) known.openTop = Math.max(known.openTop, o);
+    // (Copies are numbered as they come, from 0, and none is forgotten alone: the next number
+    // is how many there are.)
+    const known = this.#copies.get(k) ?? { keys: [...keys], ids: new Map() };
+    if (!known.ids.has(id)) known.ids.set(id, { n: known.ids.size, since });
+    else known.ids.get(id).since = Math.min(known.ids.get(id).since, since);
     this.#copies.delete(k);
     if (this.#copies.size >= this.copiesMax) this.#forgetOne();
     this.#copies.set(k, known);
   }
 
-  // Forget the oldest send that waits nowhere: none of its tags is in the mempool or held on
-  // the stem. A send still waiting keeps its count (C-934 item 4: the oldest was forgotten
-  // whatever it was, and a waiting send could then be replaced three times more).
+  // Forget the oldest send that does not wait: none of its tags is in the mempool. A send still
+  // waiting keeps its count, whatever comes.
   #forgetOne() {
     for (const [k, known] of this.#copies) {
-      if (known.keys.some((t) => this.keys.has(t) || this.stemKeys?.has(t))) continue;
+      if (known.keys.some((t) => this.keys.has(t))) continue;
       this.#copies.delete(k);
       return;
     }
@@ -196,24 +251,28 @@ export class QMempool {
   // Is `tx` a valid replacement of the one waiting send or batch it shows spend tags of
   // (replacementFault)? The held entry it replaces, or the reason it is refused: a spend of a
   // tag that is waiting and is no replacement is a conflict, and the first keeps the tag.
-  // shown: the tags it shows (ledger.shows), which its caller has read already.
-  replaceable(tx, shown) {
+  // shown: the tags it shows (ledger.shows), which its caller has read already. null when
+  // nothing that waits shows one of them.
+  // sees: what the rule says where only what one asker is shown is held (`shown`): the answer an
+  // asker may be given. What the node does goes by the rule over all it holds (add).
+  replaceable(tx, shown, sees = null) {
     if (!Array.isArray(shown)) throw new Error('qr_mempool_shown');
-    const waiting = this.entries.filter((e) => e.keys.some((k) => shown.includes(k)));
+    const waiting = (sees === null ? this.entries : this.shown(sees)).filter((e) => e.keys.some((k) => shown.includes(k)));
+    if (waiting.length === 0) return null;
     if (waiting.length !== 1) return 'mempool_conflict';
     // A copy the tip named stays until the child is built (C-1003, PrA and PROT F1). Read
     // before any proof is checked, the pinned set is the one kept since the mempool last
     // changed (#pinned, PROT P3-2): an unproven copy costs a lookup, never a walk of its own.
     if (this.#pinned().has(waiting[0].id)) return 'replace_named';
-    const fault = replacementFault(tx, shown, { ...waiting[0], replaced: this.copyNumber(tx, shown, { open: true }) - 1 }, this.ledger.book);
+    const fault = replacementFault(tx, shown, { ...waiting[0], replaced: this.copyNumber(tx, shown, sees) - 1 }, this.ledger.book);
     return fault === null ? waiting[0] : fault === 'conflict' ? 'mempool_conflict' : fault;
   }
 
   // Take a transaction: { ok: true } or { ok: false, reason }. The first transaction to show a
   // nullifier keeps it; a later one that shows it again is refused, never swapped in, unless
   // it is a valid replacement of a waiting send or batch (replaceable), which then takes its
-  // place.
-  add(tx) {
+  // place. since: that field of its entry, for one held before (afterReorg).
+  add(tx, { since = this.now() } = {}) {
     const fail = (reason) => ({ ok: false, reason });
     // A conflict is found from the transaction's public half, before any proof is checked: a
     // spend of a coin the mempool already holds a spend of costs the node no verification,
@@ -235,11 +294,11 @@ export class QMempool {
     const pubs = item.pubs;
     const keys = pubs.flatMap((pub) => pub.nfs.map((nf) => nf.toString('hex')));
     if (keys.some((k) => this.keys.has(k) && !replaces?.keys.includes(k))) return fail('mempool_conflict');
-    // A copy past the third is refused whatever became of the copies before it: out to make
-    // room, mined in a block a reorg left, or held on a stem here (C-933 item 4).
+    // A copy past the third is refused whatever became of the copies taken before it: out to
+    // make room, or mined in a block a reorg left.
     const replaced = this.copyNumber(tx, keys);
     if (replaced > REPLACE_MAX) return fail('replace_limit');
-    const entry = { tx, keys, bytes: checked.bytes, fee: pubs.reduce((sum, pub) => sum + pub.fee, 0n), id: itemDigest(tx, this.ledger.book).toString('hex'), item, replaced };
+    const entry = { tx, keys, bytes: checked.bytes, fee: pubs.reduce((sum, pub) => sum + pub.fee, 0n), id: itemDigest(tx, this.ledger.book).toString('hex'), item, replaced, since };
     if (entry.bytes > this.maxBytes) return fail('mempool_full');
     // When full, the transactions that pay least per byte make room, if the new one pays more.
     // The copy a replacement replaces makes its room first.
@@ -257,9 +316,19 @@ export class QMempool {
       out.push(low);
       freed += low.bytes;
     }
+    // (With one put out for room goes the copy it replaced: the node holds no spend of that coin.)
+    const spent = new Set(out.filter((e) => e !== replaces).flatMap((e) => e.keys));
+    if (spent.size > 0) this.#aside = this.#aside.filter((e) => !e.keys.some((k) => spent.has(k)));
+    // (Kept aside before it is dropped: whoever hears of the drop, `onOut`, finds it there.)
+    this.#aside = this.#aside.filter((e) => e.id !== entry.id);
+    if (replaces) this.#aside.push({ ...replaces, by: [] });
+    for (const e of this.#aside) {
+      if (e.keys.some((k) => keys.includes(k)) && !e.by.some((x) => x.id === entry.id && x.since === since)) e.by.push({ id: entry.id, since });
+    }
+    this.#trimAside();
     out.forEach((e) => this.#drop(e));
     this.entries.push(entry);
-    this.noteCopy(tx, keys, { open: true });
+    this.noteCopy(tx, keys, since);
     keys.forEach((k) => this.keys.add(k));
     this.bytes += entry.bytes;
     this.#changes += 1;
@@ -305,17 +374,25 @@ export class QMempool {
   // would hold within the whole room (select, which leaves those out), then the part of the list
   // that fits what is left (named). QNode.candidate builds the child with this and #pinned pins
   // what it returns, so what is pinned is what the honest child holds.
-  childHolds(digests, room) {
-    const due = this.named(digests, room);
-    const reserve = NEXT_DIGEST_BYTES * this.select(room, due).length;
-    return reserve === 0 ? due : this.named(digests, Math.max(0, room - reserve));
+  // openBy: only what is in the open here since then or before (ms), for a job given to a
+  // machine that is not the node's own (QNode.candidate); everything held unless given. A copy
+  // replaced since then is in it in place of its replacement (#openSince).
+  childHolds(digests, room, openBy = Infinity) {
+    const due = this.named(digests, room, openBy);
+    const reserve = NEXT_DIGEST_BYTES * this.select(room, due, openBy).length;
+    return reserve === 0 ? due : this.named(digests, Math.max(0, room - reserve), openBy);
+  }
+
+  // What a block may be built of: everything held, or, given `openBy`, what waited here then.
+  #openSince(openBy) {
+    return openBy === Infinity ? this.entries : this.shown((e) => e.since <= openBy);
   }
 
   // What the child takes of the list `digests` within `room` bytes, before the ledger's check
   // (named): the list walked in its order, each held entry taken if it comes after the one taken
   // before it in the canonical order and fits within the room.
-  #namedWalk(digests, room) {
-    const byId = new Map(this.entries.map((e) => [e.id, e]));
+  #namedWalk(digests, room, openBy) {
+    const byId = new Map(this.#openSince(openBy).map((e) => [e.id, e]));
     const picked = [];
     let bytes = 0;
     for (const d of digests) {
@@ -343,9 +420,10 @@ export class QMempool {
   // wait than a block holds they would, by the rate alone, keep every payment behind them out
   // of block after block. While other transactions wait, claims take at most one part in
   // CLAIM_ROOM_DIVISOR of the room; what the others do not use is still the claims'.
-  select(limit = sizeMedian(this.ledger.sizes), before = []) {
+  // openBy: as childHolds has it.
+  select(limit = sizeMedian(this.ledger.sizes), before = [], openBy = Infinity) {
     const named = (e) => !e.item.pubs.some((pub) => pub.reserve && this.ledger.reserveMoves(pub.mode));
-    const byRate = [...this.entries].filter((e) => !before.includes(e.tx) && named(e) && this.ledger.anchorsHoldAhead(e.tx, e.item)).sort(QMempool.#order);
+    const byRate = this.#openSince(openBy).filter((e) => !before.includes(e.tx) && named(e) && this.ledger.anchorsHoldAhead(e.tx, e.item)).sort(QMempool.#order);
     // Claims keep to their part of the room on the first pass (CLAIM_ROOM_DIVISOR), so the
     // transactions behind them in the rate are reached; room those leave goes to the claims
     // passed over, in the same order. The list is then put back in the canonical order.
@@ -386,8 +464,8 @@ export class QMempool {
   // as one block as it now stands. What is not held, out of order, over the room or no longer
   // valid is left out, and only that. The ledger checks held entries by its rules, not their
   // proofs again (checkBlock `held`), here and in select.
-  named(digests, room = Infinity) {
-    const picked = this.#namedWalk(digests, room);
+  named(digests, room = Infinity, openBy = Infinity) {
+    const picked = this.#namedWalk(digests, room, openBy);
     for (;;) {
       const txs = picked.map((e) => e.tx);
       const checked = this.ledger.checkBlock(txs, null, 0, true);
@@ -425,14 +503,17 @@ export class QMempool {
   // (`returned`), in their order. What the new chain already mined, or no longer takes, is not
   // held. Returns how many of `returned` are held.
   afterReorg(returned = []) {
-    const held = this.entries.map((e) => e.tx);
+    const held = this.entries;
     this.entries = [];
     this.keys = new Set();
     this.bytes = 0;
     this.#changes += 1;
-    for (const tx of held) this.add(tx);
+    // (What the ledger takes no more, or what there is no room for now, is held no more.)
+    // (What stays is in the open since it first was; what a left block held, every node saw.)
+    for (const { tx, since } of held) if (!this.add(tx, { since }).ok) this.#out(tx);
     let back = 0;
-    for (const tx of returned) if (this.add(tx).ok) back += 1;
+    for (const tx of returned) if (this.add(tx, { since: 0 }).ok) back += 1;
+    this.#asideOver();
     return back;
   }
 
@@ -452,6 +533,15 @@ export class QMempool {
     };
     const gone = this.entries.filter(stale);
     gone.forEach((e) => this.#drop(e));
+    this.#asideOver();
     return gone.length;
+  }
+
+  // The chain moved: a replaced copy it takes no more (its coin is spent in it, as every asker
+  // sees) is kept aside no longer.
+  #asideOver() {
+    if (this.#aside.length === 0) return;
+    const limit = this.ledger.blockBytesLimit();
+    this.#aside = this.#aside.filter((e) => e.bytes <= limit && this.ledger.stillTakes(e.item) === null);
   }
 }

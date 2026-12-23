@@ -5,6 +5,7 @@
   python3 scripts/licenses/notices.py check
   python3 scripts/licenses/notices.py android-sync GRADLE_DEPS_TXT
   python3 scripts/licenses/notices.py sentinel-pack OUT [--target TRIPLE]
+  python3 scripts/licenses/notices.py miner-pack OUT [--target TRIPLE]
 
 generate reads the Rust crates (cargo metadata on both workspaces), the npm
 packages (package-lock.json and node_modules), the Dart packages
@@ -28,11 +29,15 @@ and the Binius64 git source with the licence files of its fetched tree. It fails
 policy as check, when the tree is missing, or when the pin in components.json is not the one
 fetch-binius64.sh and Cargo.toml take. The pack builds (sentinel/pack/build_*.sh) run it.
 
+miner-pack writes the same for a ShearK-Miner pack (the miner pack's build script), which has
+no proof verifier: without the crates of crypto/native/qr/binius-spend and without Binius64.
+
 Needs `npm ci`, `cargo fetch` for both workspaces, and `flutter pub get` in
 wallet/ first, so every licence file is on disk.
 """
 from __future__ import annotations
 
+import copy
 import glob
 import hashlib
 import json
@@ -960,16 +965,26 @@ def sentinel_components(manifest: dict, target: str, metas: list[dict] | None = 
     return comps, errors
 
 
-def sentinel_pack(argv: list[str]) -> int:
+def miner_manifest(manifest: dict) -> dict:
+    """components.json as a ShearK-Miner pack has it: the Sentinel pack without the verifier."""
+    out = copy.deepcopy(manifest)
+    cfg = out["sentinel_pack"]
+    cfg["cargo_manifests"] = ["crypto/native/qr/hqc/Cargo.toml"]
+    cfg["git_sources"] = []
+    cfg["cargo_shipped"] = "ShearK-Miner pack: shearhqc.node (crypto/native/qr/hqc)"
+    return out
+
+
+def pack_notices(argv: list[str], miner: bool) -> int:
     if len(argv) not in (1, 3) or (len(argv) == 3 and argv[1] != "--target"):
-        print("usage: notices.py sentinel-pack OUT [--target TRIPLE]", file=sys.stderr)
+        print(f"usage: notices.py {'miner' if miner else 'sentinel'}-pack OUT [--target TRIPLE]", file=sys.stderr)
         return 2
     target = argv[2] if len(argv) == 3 else "x86_64-unknown-linux-gnu"
     manifest = json.loads(read(MANIFEST))
-    comps, errors = sentinel_components(manifest, target)
+    comps, errors = sentinel_components(miner_manifest(manifest) if miner else manifest, target)
     if errors:
         for e in errors:
-            print("sentinel notices:", e, file=sys.stderr)
+            print("miner notices:" if miner else "sentinel notices:", e, file=sys.stderr)
         return 1
     write(os.path.abspath(argv[0]), render_notices(comps, for_wallet=False))
     print("wrote", argv[0], len(comps), "components")
@@ -1042,14 +1057,14 @@ def android_sync(deps_txt: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in ("generate", "check", "android-sync", "sentinel-pack"):
+    if not argv or argv[0] not in ("generate", "check", "android-sync", "sentinel-pack", "miner-pack"):
         print(__doc__)
         return 2
     if argv[0] == "android-sync":
         android_sync(argv[1])
         return 0
-    if argv[0] == "sentinel-pack":
-        return sentinel_pack(argv[1:])
+    if argv[0] in ("sentinel-pack", "miner-pack"):
+        return pack_notices(argv[1:], miner=argv[0] == "miner-pack")
     outputs, errors = build()
     if argv[0] == "generate":
         for path, body in outputs.items():

@@ -1,19 +1,30 @@
 #!/usr/bin/env python3
 """Shear Sentinel: the clean-machine check of a pack.
 
-  pack_check.py <pack> --work <folder> [--contents-only] [--keep]
+  pack_check.py <pack> --work <folder> [--contents-only] [--expect-revision <commit>] [--keep]
+  pack_check.py <miner pack> --miner [--sentinel <pack>] --work <folder> [--contents-only] [--keep]
 
 <pack> is shear-sentinel-<version>-linux-x64.tar.gz, or with --contents-only also
 shear-sentinel-<version>-win-x64.zip. It is unpacked into a new empty folder under --work.
 
 Contents (every pack): one top folder named after the version in its sentinel/package.json;
-only regular files; exactly the pack's allowed set (the runtime and its PIN, the two launchers,
+only regular files; exactly the pack's allowed set (the runtime and its PIN, on Linux the
+lowest glibc the pack runs on (runtime/GLIBC), the two launchers,
 the two example launchers (the node's and the miner's), the two native modules, the verifier,
 the seeds, the notices, and the .js files the two programs
 import, walked from sentinel/bin/shear-sentinel.js and sheark-miner/quill/main.js inside the
 pack, as collect.mjs walks them);
 nothing from the never list (a data folder, a chain file, tip.json, node_modules, the developer
-kit, crypto/qr_dev/, tests).
+kit, crypto/qr_dev/, tests). For a Linux pack also the glibc floor: the highest glibc version
+its ELF files name, which runtime/GLIBC, and the .deb of this version, the .rpm of this version
+(where an rpm program can read it; if not, the line says so) and the PKGBUILD, when they lie
+beside the tarball, must ask for or more (the .deb in Pre-Depends, which dpkg reads before it
+unpacks). runtime/GLIBC, README.txt and DEPENDENCIES.md must name that very version.
+Nothing in the pack, nor in those packages beside it, may show the machine that built it: an
+owner, a folder of it in a program, a key (pack_scan.py), or a word of
+the private list that --words or SHEAR_PACK_WORDS names. --expect-revision <commit>:
+the .js and .json files are those of that commit in the clone this file is in (or --repo); no
+pack records the commit it was built at, so the built programs are not covered.
 
 Run (Linux, without --contents-only): every ELF file and .node needs only glibc and the C++
 runtime (readelf -d, or objdump -p); runtime/PIN is what runtime/node -v prints; then, with
@@ -24,11 +35,20 @@ pinned genesis, a testnet start and a regtest start (no seeds, loopback ports): 
 "node up:" with its network's name within 120 s, stops on SIGTERM with exit 0 and leaves no
 process.
 
+--miner checks a ShearK-Miner pack (ShearK-Miner-<version>-linux-x64.tar.gz or -win-x64.zip)
+in the same way: the runtime, PIN and runtime/GLIBC, shear-k,
+the example, the README, DEPENDENCIES.md, the notices, the two native modules and the .js files the miner imports,
+and nothing else; the Windows text files in CRLF; with --sentinel, every file it shares with that
+Sentinel pack the same bytes. It runs --version, --help, a start with no claim key and the
+unedited example. It is here, not in a file of its own, so that this file, pack_scan.py beside
+it and python3 are all a clean machine needs.
+
 One PASS or FAIL line per check; exit 1 on any FAIL. The folder is removed unless --keep.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import posixpath
@@ -45,6 +65,9 @@ import threading
 import time
 import zipfile
 
+import pack_scan
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 ENTRY = "sentinel/bin/shear-sentinel.js"
 MINER_ENTRY = "sheark-miner/quill/main.js"
 ENTRIES = (ENTRY, MINER_ENTRY)
@@ -68,6 +91,7 @@ COMMON = (
 FIXED = {
     "linux": frozenset(COMMON + (
         "runtime/node",
+        "runtime/GLIBC",
         "sentinel/bin/shear-qr-binius-spend",
         "shear-sentinel",
         "shear-k",
@@ -85,6 +109,25 @@ FIXED = {
         "example-miner.bat",
     )),
 }
+MINER_COMMON = (
+    "runtime/PIN",
+    MINER_PACKAGE,
+    "crypto/native/shearhash.node",
+    "crypto/native/qr/hqc/shearhqc.node",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt",
+    "DEPENDENCIES.md",
+    "README.txt",
+)
+MINER_FIXED = {
+    "linux": frozenset((*MINER_COMMON, "runtime/node", "runtime/GLIBC", "shear-k", "example.sh")),
+    "windows": frozenset((*MINER_COMMON, "runtime/node.exe", "shear-k.cmd", "example.bat")),
+}
+# The miner pack's own text, and its own measure of glibc; every other file of it is the Sentinel pack's, byte for byte (the
+# example under the name the Sentinel pack gives it).
+MINER_OWN = {"README.txt", "DEPENDENCIES.md", "THIRD_PARTY_NOTICES.txt", "runtime/GLIBC"}
+SENTINEL_NAME = {"example.sh": "example-miner.sh", "example.bat": "example-miner.bat"}
+MINER_CRLF = ("runtime/PIN", "shear-k.cmd", "example.bat", "README.txt")
 CHAIN_FILES = {"tip.json", "chain.bin", "chain.jsonl", "latest.bin"}
 DATA_DIRS = {"datadir", "chain", "shear-testnet-q1", "shear-mainnet-q1", "shear-regtest-q1"}
 NEEDED_OK = re.compile(r"^(?:(?:libc|libm|libpthread|libdl|librt|libgcc_s|libstdc\+\+)\.so(?:\.\d+)*|ld-linux-x86-64\.so\.2)$")
@@ -184,13 +227,13 @@ def specifiers_of(text: str) -> dict:
     return {"imports": imports, "addons": addons, "data": data, "computed": computed}
 
 
-def walk(root: str) -> tuple[set[str], set[str], set[str], list[str]]:
+def walk(root: str, entries: tuple[str, ...] = ENTRIES) -> tuple[set[str], set[str], set[str], list[str]]:
     """(js, addons, data, problems) of the program in the unpacked folder root."""
     js: set[str] = set()
     addons: set[str] = set()
     data: set[str] = set()
     problems: list[str] = []
-    todo = list(ENTRIES)
+    todo = list(entries)
 
     def inside(rel_dir: str, spec: str) -> str | None:
         p = posixpath.normpath(posixpath.join(rel_dir, spec))
@@ -246,7 +289,7 @@ def safe_name(name: str) -> str | None:
     return "/".join(parts)
 
 
-def unpack(pack: str, dest: str, report: Report) -> list[str] | None:
+def unpack(pack: str, dest: str, report: Report, check: str = "unpack") -> list[str] | None:
     """Unpack regular files only. Returns their names, or None (with a FAIL) on a bad member."""
     names: list[str] = []
     bad: list[str] = []
@@ -282,18 +325,18 @@ def unpack(pack: str, dest: str, report: Report) -> list[str] | None:
                         continue
                     put(name, tar.extractfile(member).read(), member.mode)
     except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError) as e:
-        report.check("unpack", False, f"{pack}: {e}")
+        report.check(check, False, f"{pack}: {e}")
         return None
     if bad:
-        report.check("unpack", False, "not a plain file, or a path that leaves the folder: " + ", ".join(sorted(bad)[:20]))
+        report.check(check, False, "not a plain file, or a path that leaves the folder: " + ", ".join(sorted(bad)[:20]))
         return None
-    report.check("unpack", True, f"{len(names)} files")
+    report.check(check, True, f"{len(names)} files")
     return names
 
 
 # --- contents ---------------------------------------------------------------
 
-def check_contents(unpacked: str, names: list[str], platform: str, report: Report) -> str | None:
+def check_contents(unpacked: str, names: list[str], platform: str, report: Report, miner: bool = False) -> str | None:
     """The listing checks. Returns the pack's own folder, or None if it has no single top folder."""
     tops = {n.split("/", 1)[0] for n in names}
     if len(tops) != 1 or any("/" not in n for n in names):
@@ -303,21 +346,23 @@ def check_contents(unpacked: str, names: list[str], platform: str, report: Repor
     root = os.path.join(unpacked, top)
     rels = sorted(n.split("/", 1)[1] for n in names)
     version = None
+    package = MINER_PACKAGE if miner else "sentinel/package.json"
+    entries = (MINER_ENTRY,) if miner else ENTRIES
     try:
-        with open(os.path.join(root, "sentinel", "package.json"), encoding="utf-8") as fh:
+        with open(os.path.join(root, *package.split("/")), encoding="utf-8") as fh:
             version = json.load(fh).get("version")
     except (OSError, ValueError):
         pass
-    want = f"shear-sentinel-{version}-{'linux' if platform == 'linux' else 'win'}-x64"
-    report.check("layout", top == want, f"top folder {top}" + ("" if top == want else f", expected {want} (sentinel/package.json)"))
+    want = f"{'ShearK-Miner' if miner else 'shear-sentinel'}-{version}-{'linux' if platform == 'linux' else 'win'}-x64"
+    report.check("layout", top == want, f"top folder {top}" + ("" if top == want else f", expected {want} ({package})"))
 
     never = [f"{r} ({never_reason(r)})" for r in rels if never_reason(r)]
     report.check("never-list", not never, "nothing from it" if not never else "never in a pack: " + "; ".join(never))
 
-    js, addons, data, problems = walk(root)
-    report.check("imports", not problems, f"{len(js)} .js files from {' and '.join(ENTRIES)}" if not problems else "; ".join(sorted(problems)))
-    fixed = FIXED[platform]
-    stray = sorted((addons | data) - fixed - {"sentinel/package.json", MINER_PACKAGE})
+    js, addons, data, problems = walk(root, entries)
+    report.check("imports", not problems, f"{len(js)} .js files from {' and '.join(entries)}" if not problems else "; ".join(sorted(problems)))
+    fixed = (MINER_FIXED if miner else FIXED)[platform]
+    stray = sorted((addons | data) - fixed)
     report.check("loads", not stray, "the modules and files the code loads are in the allowed set" if not stray else "the code loads files outside the allowed set: " + ", ".join(stray))
     allowed = fixed | js
     unknown = sorted(r for r in rels if r not in allowed and not never_reason(r))
@@ -333,6 +378,212 @@ def check_contents(unpacked: str, names: list[str], platform: str, report: Repor
         pass
     report.check("pin-format", bool(re.fullmatch(r"v\d+\.\d+\.\d+\r?\n?", pin_text)), f"runtime/PIN reads {pin_text.strip()!r}")
     return root
+
+
+# --- the glibc floor (Linux) -------------------------------------------------
+
+GLIBC_VERSION = re.compile(rb"GLIBC_(\d+)\.(\d+)(?:\.(\d+))?")
+# The documents of a pack that say which glibc it needs, and how they say it.
+GLIBC_DOCS = ("README.txt", "DEPENDENCIES.md")
+GLIBC_SAID = re.compile(r"glibc (\d+(?:\.\d+)+) or newer")
+
+
+def glibc_floor(root: str) -> tuple[int, ...] | None:
+    """The highest glibc symbol version named in any ELF file under root, as numbers; None if none is.
+
+    A program that needs a symbol version carries its name ("GLIBC_2.39") as plain text in its
+    dynamic string table, and the loader refuses the program on a glibc without it. So no
+    version the files need is higher than the highest one found anywhere in their bytes: the
+    answer can be too high (a name in a file that is only data), never too low. One name has no
+    number: a file linked with packed relocations asks for GLIBC_ABI_DT_RELR, which came in 2.36.
+    """
+    found = []
+    for dirpath, _dirs, files in os.walk(root):
+        for fn in files:
+            with open(os.path.join(dirpath, fn), "rb") as fh:
+                if fh.read(4) != b"\x7fELF":
+                    continue
+                body = fh.read()
+            for m in GLIBC_VERSION.finditer(body):
+                found.append(tuple(int(n) for n in m.groups() if n is not None))
+            if b"GLIBC_ABI_DT_RELR" in body:
+                found.append((2, 36))
+    return max(found) if found else None
+
+
+def version_text(version: tuple[int, ...]) -> str:
+    return ".".join(str(n) for n in version)
+
+
+def deb_control(path: str) -> str:
+    """The control file of a .deb, read here so that no dpkg is needed: an ar archive with a control.tar.* in it."""
+    with open(path, "rb") as fh:
+        if fh.read(8) != b"!<arch>\n":
+            raise ValueError("not an ar archive")
+        while True:
+            head = fh.read(60)
+            if len(head) < 60:
+                raise ValueError("no control.tar in it")
+            size = int(head[48:58])
+            body = fh.read(size + size % 2)[:size]
+            if head[:16].startswith(b"control.tar"):
+                break
+    with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as tar:
+        for member in tar.getmembers():
+            if member.isreg() and posixpath.normpath(member.name) == "control":
+                return tar.extractfile(member).read().decode("utf-8")
+    raise ValueError("no control file in it")
+
+
+def rpm_requires(path: str) -> str:
+    got = subprocess.run(["rpm", "-qpR", path], capture_output=True, text=True)
+    if got.returncode != 0:
+        raise ValueError(f"rpm could not read it: {got.stderr.strip()[:200]}")
+    return got.stdout
+
+
+def check_glibc_floor(root: str, beside: str | None, report: Report) -> None:
+    """beside: the folder of the tarball, for the packages in it; None looks at none."""
+    floor = glibc_floor(root)
+    if floor is None:
+        report.check("glibc-floor", False, "no ELF file in the pack names a glibc version")
+        return
+    need = version_text(floor)
+
+    def read_text(path: str) -> str:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    says = []
+    unread = []
+    if os.path.isfile(os.path.join(root, "runtime", "GLIBC")):  # (missing: "complete" fails)
+        says.append(("runtime/GLIBC", os.path.join(root, "runtime", "GLIBC"), read_text, r"\A(\d+(?:\.\d+)+)\n\Z"))
+    version = re.fullmatch(r"shear-sentinel-(.+)-linux-x64", os.path.basename(root))
+    if beside is not None and version:
+        name = f"shear-sentinel_{version.group(1)}_amd64.deb"
+        says.append((name, os.path.join(beside, name), deb_control, r"^Pre-Depends:.*\blibc6 \(>= (\d+(?:\.\d+)+)\)"))
+        for name in sorted(os.listdir(beside)):
+            if name.startswith(f"shear-sentinel-{version.group(1)}-") and name.endswith(".rpm"):
+                if shutil.which("rpm"):
+                    says.append((name, os.path.join(beside, name), rpm_requires, r"^glibc >= (\d+(?:\.\d+)+)$"))
+                else:
+                    unread.append(name)
+    if beside is not None:
+        says.append(("PKGBUILD", os.path.join(beside, "PKGBUILD"), read_text, r"^depends=\(.*'glibc>=(\d+(?:\.\d+)+)'"))
+
+    bad = []
+    good = []
+    for name, path, read, pattern in says:
+        if not os.path.isfile(path):
+            continue
+        try:
+            m = re.search(pattern, read(path), re.M)
+            why = ""
+        except (OSError, ValueError, EOFError, tarfile.TarError) as e:
+            m = None
+            why = f" ({e})"
+        if m is None:
+            bad.append(f"{name} names no lowest glibc{why}")
+            continue
+        asks = tuple(int(n) for n in m.group(1).split("."))
+        if asks < floor or (name == "runtime/GLIBC" and asks != floor):
+            bad.append(f"{name} asks for glibc {m.group(1)}")
+        else:
+            good.append(name)
+    for name in GLIBC_DOCS:
+        if not os.path.isfile(os.path.join(root, name)):  # (missing: "complete" fails)
+            continue
+        said = set(GLIBC_SAID.findall(read_text(os.path.join(root, name))))
+        if not said:
+            bad.append(f"{name} names no lowest glibc")
+        elif said != {need}:
+            bad.append(f"{name} says glibc {', '.join(sorted(said - {need}))}")
+        else:
+            good.append(name)
+    report.check("glibc-floor", not bad,
+                 f"the pack's files need glibc {need}" + (f", and so say {', '.join(good)}" if good and not bad else "")
+                 + ("; " + "; ".join(bad) if bad else "")
+                 + (f"; NOT CHECKED: {', '.join(unread)} (no rpm program on this machine)" if unread else ""))
+
+
+def check_clean(pack: str, root_name: str | None, words: tuple[bytes, ...], report: Report) -> None:
+    """Nothing of the machine that built it is in the pack (pack_scan.py), nor, with root_name
+    (the folder a Sentinel pack holds), in the packages of its version that lie beside it."""
+    files = [pack]
+    version = re.fullmatch(r"shear-sentinel-(.+)-linux-x64", root_name or "")
+    if version:
+        beside = os.path.dirname(pack)
+        for name in sorted(os.listdir(beside)):
+            if name in (f"shear-sentinel_{version.group(1)}_amd64.deb", "PKGBUILD") or (name.startswith(f"shear-sentinel-{version.group(1)}-") and name.endswith(".rpm")):
+                files.append(os.path.join(beside, name))
+    bad = [line for path in files for line in pack_scan.problems(path, words)]
+    report.check("clean", not bad, "; ".join(bad) or "no trace of the machine that built it in " + ", ".join(os.path.basename(p) for p in files))
+
+
+def check_revision(root: str, rels: list[str], revision: str, repo: str, report: Report) -> None:
+    """The .js and .json files of the pack are, byte for byte, those of this commit. (No built
+    file records the commit it was built at, so this is as much as a pack can show.)"""
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True)
+
+    try:
+        found = git("rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
+    except OSError as e:
+        report.check("revision", False, f"git does not run: {e}")
+        return
+    if found.returncode != 0:
+        report.check("revision", False, f"no commit {revision} in {os.path.basename(os.path.abspath(repo))}")
+        return
+    commit = found.stdout.decode().strip()
+    ours = [rel for rel in rels if rel.endswith((".js", ".json"))]
+    other = []
+    for rel in ours:
+        blob = git("show", f"{commit}:{rel}")
+        with open(os.path.join(root, *rel.split("/")), "rb") as fh:
+            if blob.returncode != 0 or blob.stdout != fh.read():
+                other.append(rel)
+    if other or not ours:
+        report.check("revision", False, f"not the files of {commit}: {', '.join(other[:20]) or 'the pack holds none'}")
+    else:
+        report.check("revision", True, f"{len(ours)} files of the program are those of {commit}; the built files record no commit")
+
+
+# --- the miner pack ---------------------------------------------------------
+
+def check_crlf(root: str, report: Report) -> None:
+    bad = []
+    for rel in MINER_CRLF:
+        full = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(full):  # ("complete" fails)
+            continue
+        with open(full, "rb") as fh:
+            if re.search(rb"(?<!\r)\n", fh.read()):
+                bad.append(rel)
+    report.check("crlf", not bad, "the Windows text files end their lines in CRLF" if not bad else "lines that end in LF alone: " + ", ".join(bad))
+
+
+def check_same_as_sentinel(root: str, rels: list[str], sentinel: str, work: str, report: Report) -> None:
+    """Every file of the miner pack but its own (MINER_OWN) is that Sentinel pack's, byte for byte."""
+    dest = os.path.join(work, "sentinel")
+    os.makedirs(dest)
+    names = unpack(sentinel, dest, report, "sentinel-unpack")
+    if names is None:
+        return
+    theirs = {n.split("/", 1)[1]: n for n in names if "/" in n}
+    bad = []
+    seen = 0
+    for rel in rels:
+        if rel in MINER_OWN:
+            continue
+        name = theirs.get(SENTINEL_NAME.get(rel, rel))
+        if name is None:
+            bad.append(f"{rel} (not in it)")
+            continue
+        with open(os.path.join(root, *rel.split("/")), "rb") as a, open(os.path.join(dest, *name.split("/")), "rb") as b:
+            if a.read() != b.read():
+                bad.append(rel)
+        seen += 1
+    report.check("same-as-sentinel", not bad and seen > 0, f"{seen} files are {os.path.basename(sentinel)}'s" if not bad else f"not {os.path.basename(sentinel)}'s: " + ", ".join(bad))
 
 
 # --- run checks (Linux) -----------------------------------------------------
@@ -405,6 +656,46 @@ def processes_of(pgid: int, folder: str) -> list[int]:
     return sorted(set(out))
 
 
+def check_runtime_pin(root: str, env: list[str], report: Report) -> None:
+    with open(os.path.join(root, "runtime", "PIN"), encoding="utf-8") as fh:
+        pin = fh.read().strip()
+    got = run(env + ["./runtime/node", "-v"], root)
+    report.check("runtime-pin", got.returncode == 0 and got.stdout.strip() == pin, f"runtime/node -v is {got.stdout.strip()!r}, runtime/PIN is {pin!r}")
+
+
+def miner_version_line(version: str) -> str:
+    """What ShearK-Miner says for --version (sheark-miner/quill/main.js)."""
+    return f"shear-k {version}"
+
+
+def check_miner_program(root: str, env: list[str], report: Report) -> None:
+    """ShearK-Miner loads, says its version (the line is quill/main.js's), says its help (mainnet
+    is its default network), and refuses a start with no claim key (it mines nothing here)."""
+    miner = "./shear-k"
+    with open(os.path.join(root, MINER_PACKAGE), encoding="utf-8") as fh:
+        miner_version = json.load(fh)["version"]
+    want = miner_version_line(miner_version)
+    r = run(env + [miner, "--version"], root)
+    report.check("miner-version", r.returncode == 0 and r.stdout.strip() == want, f"exit {r.returncode}, {r.stdout.strip()!r} {r.stderr.strip()!r}, wanted {want!r}")
+    r = run(env + [miner, "--help"], root)
+    first = r.stdout.split("\n", 1)[0]
+    text = r.stdout + r.stderr
+    ok = r.returncode == 0 and first == MINER_HELP_FIRST and "default: mainnet" in text and "Testnet" not in text and "v12" not in text and "QUILL" not in text
+    report.check("miner-help", ok, f"exit {r.returncode}, first line {first!r}" + ("" if "v12" not in text and "QUILL" not in text else ", names v12 or QUILL"))
+    r = run(env + [miner], root)
+    report.check("miner-needs-claim-key", r.returncode == 2 and "--claim-key is needed" in r.stderr, f"exit {r.returncode}, {(r.stdout + r.stderr).strip()[:300]!r}")
+
+
+def check_miner_run(root: str, work: str, report: Report) -> None:
+    home = os.path.join(work, "home")
+    os.makedirs(home)
+    env = clean_env(home)
+    check_runtime_pin(root, env, report)
+    check_miner_program(root, env, report)
+    r = run(env + ["./example.sh"], root)
+    report.check("example-unedited", r.returncode == 2 and r.stdout == "" and "CLAIM_KEY" in r.stderr, f"exit {r.returncode}, {(r.stdout + r.stderr).strip()[:300]!r}")
+
+
 def check_run(root: str, work: str, report: Report) -> None:
     with open(os.path.join(root, "sentinel", "package.json"), encoding="utf-8") as fh:
         version = json.load(fh)["version"]
@@ -413,9 +704,7 @@ def check_run(root: str, work: str, report: Report) -> None:
     env = clean_env(home)
     launcher = "./shear-sentinel"
 
-    pin = open(os.path.join(root, "runtime", "PIN"), encoding="utf-8").read().strip()
-    got = run(env + ["./runtime/node", "-v"], root)
-    report.check("runtime-pin", got.returncode == 0 and got.stdout.strip() == pin, f"runtime/node -v is {got.stdout.strip()!r}, runtime/PIN is {pin!r}")
+    check_runtime_pin(root, env, report)
 
     r = run(env + [launcher, "--version"], root)
     report.check("version", r.returncode == 0 and r.stdout.strip() == f"shear-sentinel {version}", f"exit {r.returncode}, {r.stdout.strip()!r} {r.stderr.strip()!r}")
@@ -430,20 +719,8 @@ def check_run(root: str, work: str, report: Report) -> None:
     first = r.stdout.split("\n", 1)[0]
     report.check("help-testnet-label", r.returncode == 0 and first == TESTNET_LABEL, f"exit {r.returncode}, first line {first!r}")
 
-    # ShearK-Miner, the pack's second program: it loads, says its version and its help (mainnet
-    # is its default network too), and refuses a start with no claim key (it mines nothing here).
-    miner = "./shear-k"
-    with open(os.path.join(root, MINER_PACKAGE), encoding="utf-8") as fh:
-        miner_version = json.load(fh)["version"]
-    r = run(env + [miner, "--version"], root)
-    report.check("miner-version", r.returncode == 0 and r.stdout.strip() == f"shear-k {miner_version}", f"exit {r.returncode}, {r.stdout.strip()!r} {r.stderr.strip()!r}")
-    r = run(env + [miner, "--help"], root)
-    first = r.stdout.split("\n", 1)[0]
-    text = r.stdout + r.stderr
-    ok = r.returncode == 0 and first == MINER_HELP_FIRST and "default: mainnet" in text and "Testnet" not in text and "v12" not in text and "QUILL" not in text
-    report.check("miner-help", ok, f"exit {r.returncode}, first line {first!r}" + ("" if "v12" not in text and "QUILL" not in text else ", names v12 or QUILL"))
-    r = run(env + [miner], root)
-    report.check("miner-needs-claim-key", r.returncode == 2 and "--claim-key is needed" in r.stderr, f"exit {r.returncode}, {(r.stdout + r.stderr).strip()[:300]!r}")
+    # ShearK-Miner, the pack's second program.
+    check_miner_program(root, env, report)
 
     # Mainnet, on the genesis the pack carries: no network and no genesis option, its own data
     # folder under the empty home. No seed is dialled and every port is this machine's own and
@@ -525,9 +802,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="The clean-machine check of a Shear Sentinel pack")
     parser.add_argument("pack")
     parser.add_argument("--work", required=True, help="a folder for the check's own new folder")
-    parser.add_argument("--contents-only", action="store_true", help="the listing checks only: no ELF check, no run")
+    parser.add_argument("--contents-only", action="store_true", help="the contents checks only: no check of the libraries needed, no run")
+    parser.add_argument("--miner", action="store_true", help="the pack is a ShearK-Miner pack")
+    parser.add_argument("--sentinel", help="with --miner: the Sentinel pack it was cut from, to compare with")
+    parser.add_argument("--expect-revision", metavar="COMMIT", help="the program's files must be those of this commit")
+    parser.add_argument("--repo", default=os.path.join(HERE, "..", ".."), help="with --expect-revision: the clone to read the commit from (default: the one this file is in)")
+    parser.add_argument("--words", help=f"a file of private words no pack may hold, one a line (or {pack_scan.WORDS_ENV})")
     parser.add_argument("--keep", action="store_true", help="leave the unpacked folder")
     args = parser.parse_args(argv)
+    if args.sentinel and not args.miner:
+        parser.error("--sentinel goes with --miner")
     report = Report()
     pack = os.path.abspath(args.pack)
     if pack.endswith(".zip"):
@@ -543,19 +827,32 @@ def main(argv: list[str] | None = None) -> int:
     if platform == "windows" and not args.contents_only:
         report.check("pack", False, "a Windows pack is run on Windows; here only --contents-only checks it")
         return 1
+    words = pack_scan.word_list(args.words)
     os.makedirs(args.work, exist_ok=True)
     work = tempfile.mkdtemp(prefix="sentinel-check-", dir=os.path.abspath(args.work))
     try:
         unpacked = os.path.join(work, "pack")
         os.makedirs(unpacked)
         names = unpack(pack, unpacked, report)
-        root = check_contents(unpacked, names, platform, report) if names is not None else None
+        root = check_contents(unpacked, names, platform, report, args.miner) if names is not None else None
+        check_clean(pack, None if args.miner or root is None else os.path.basename(root), words, report)
+        if root is not None and args.expect_revision:
+            check_revision(root, sorted(n.split("/", 1)[1] for n in names), args.expect_revision, args.repo, report)
+        if root is not None and platform == "linux":
+            check_glibc_floor(root, None if args.miner else os.path.dirname(pack), report)
+        if root is not None and args.miner:
+            if platform == "windows":
+                check_crlf(root, report)
+            if args.sentinel:
+                check_same_as_sentinel(root, sorted(n.split("/", 1)[1] for n in names), os.path.abspath(args.sentinel), work, report)
+            else:
+                print("SKIP same-as-sentinel: no --sentinel pack to compare with")
         if root is not None and not args.contents_only:
             if report.failed:
                 print("SKIP run checks: the contents failed")
             else:
                 check_elf(root, report)
-                check_run(root, work, report)
+                (check_miner_run if args.miner else check_run)(root, work, report)
     finally:
         if args.keep:
             print(f"kept {work}")

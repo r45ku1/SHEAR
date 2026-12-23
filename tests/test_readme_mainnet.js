@@ -1,4 +1,4 @@
-// README.md for the live mainnet, release 11.2.0. Each figure the README gives is read from the
+// README.md for the live mainnet, Continuum 11.3.0, Shear Sentinel 11.3.1 and ShearK-Miner 11.2.0. Each figure the README gives is read from the
 // code that sets it, each command it shows is parsed by the program it starts, and the words and
 // forms public copy must not carry are refused.
 import { describe, it } from 'node:test';
@@ -19,7 +19,9 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const readme = read('README.md');
 const lines = readme.split('\n');
 
-const RELEASE = '11.2.0';
+const WALLET = '11.3.0';
+const SENTINEL = '11.3.1';
+const MINER = '11.2.0';
 const POOL = 'pool.shear.digital:3334';
 const TAG = encodeClaimTag(Buffer.alloc(48, 0xab));
 const at = { platform: 'linux', env: {}, home: '/home/user' };
@@ -42,7 +44,7 @@ function commands(launcher) {
   return out;
 }
 
-describe('README.md: the live mainnet, release 11.2.0', () => {
+describe('README.md: the live mainnet, each program at its version', () => {
   it('names the network every program joins with no option, and its ports', () => {
     const mainnet = NETWORKS[DEFAULT_NETWORK];
     assert.equal(DEFAULT_NETWORK, 'mainnet');
@@ -57,16 +59,16 @@ describe('README.md: the live mainnet, release 11.2.0', () => {
   });
 
   it('gives the release the tree carries, from the latest release page in both homes', () => {
-    assert.equal(JSON.parse(read('sentinel/package.json')).version, RELEASE);
-    assert.equal(JSON.parse(read('sheark-miner/quill/package.json')).version, RELEASE);
-    assert.match(read('wallet/pubspec.yaml'), new RegExp(`^version: ${RELEASE.replace(/\./g, '\\.')}\\+`, 'm'));
-    assert.match(readme, /\b11\.2\.0\b/);
+    assert.equal(JSON.parse(read('sentinel/package.json')).version, SENTINEL);
+    assert.equal(JSON.parse(read('sheark-miner/quill/package.json')).version, MINER);
+    assert.match(read('wallet/pubspec.yaml'), new RegExp(`^version: ${WALLET.replace(/\./g, '\\.')}\\+`, 'm'));
+    assert.match(readme, /Continuum 11\.3\.0, Shear Sentinel 11\.3\.1 and ShearK-Miner 11\.2\.0 are on the latest release page/);
     assert.ok(readme.includes('https://git.shear.digital/russell/SHEAR/releases/latest'), 'Forgejo latest release');
     assert.ok(readme.includes('https://github.com/r45ku1/SHEAR/releases/latest'), 'GitHub latest release');
     assert.doesNotMatch(readme, /releases\/download\//, 'no per-file links: file names carry the version');
     assert.match(readme, /SHA256SUMS\.txt/);
     assert.match(readme, /sha256sum -c/);
-    for (const asset of ['shear-wallet-11.2-android.apk', 'shear-sentinel_11.2.0_amd64.deb', 'ShearK-Miner-11.2.0-win-x64.zip']) {
+    for (const asset of ['shear-wallet-11.3-android.apk', 'shear-sentinel_11.3.1_amd64.deb', 'ShearK-Miner-11.2.0-win-x64.zip']) {
       assert.ok(readme.includes(asset), `README names ${asset}`);
     }
   });

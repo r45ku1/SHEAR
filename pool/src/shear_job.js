@@ -25,13 +25,18 @@ function wireVal(v) {
   return v;
 }
 
+// Every job made in one minute carries one header time: the start of the minute, or a
+// millisecond after the parent's time where that is later, the earliest time the chain takes. A
+// solo miner's jobs are timed so too (sentinel/src/solo.js jobTime). A job is not timed a
+// millisecond after its parent while the minute's start is later: that would make every block the
+// pool finds read as a whole interval early, and the difficulty rule would raise the target's
+// work for it.
+export const JOB_TIME_MS = 60_000n;
+
 export function makeJob(node) {
-  // A header's time is the clock's, and after its parent's, as a solo miner's search is timed
-  // (sentinel/src/solo.js). A job timed a millisecond after its parent would make every block
-  // the pool finds read as a whole interval early, and the difficulty rule would raise the
-  // target's work for it though the blocks came on time.
   const wall = node.now();
-  const timeMs = wall > node.tip.timeMs ? wall : node.tip.timeMs + 1n;
+  const minute = wall - (wall % JOB_TIME_MS);
+  const timeMs = minute > node.tip.timeMs ? minute : node.tip.timeMs + 1n;
   const made = node.candidate({ timeMs });
   if (!made.ok) return made;
   const job = {

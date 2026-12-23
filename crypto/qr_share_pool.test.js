@@ -97,7 +97,12 @@ test('a share the rules refuse is not held, and the refusal is named', () => {
   // A share from the future is not taken yet; in time, it is.
   const early = s.share({ timeMs: s.clock.ms + 20_000n });
   refused(early.wire, 'share_time_ahead');
+  // Asked of the DAG by one that has no peer to answer (a pool, of a rig's frame), its time is
+  // said before any hash; asked as a node asks of what a peer gave, only its hash is left.
+  assert.deepEqual(s.node.dag.shareBefore(early.wire), { ok: false, reason: 'share_time_ahead' });
+  assert.deepEqual(s.node.shareBefore(early.wire), { ok: true });
   s.clock.ms += 10_000n;
+  assert.equal(s.node.dag.shareBefore(early.wire).ok, true);
   assert.equal(s.node.submitShare(early.wire).ok, true);
   // Two shares with one and the same commitment. The first is held, the second is not.
   const again = attackDagShare({ ...opts, timeMs: timeMs + 1n }, 'commitment', early.wire.coinbase.commitment);
@@ -177,30 +182,25 @@ test('a candidate seats, and so commits, no more share work than a block may, wh
   assert.equal(s.node.shares.size, many.length - made.seats.length);
 });
 
-// How many members were read out of sets, one by one, while `run` ran: by a copy of a set,
+// How many members were read out of sets and maps, one by one, while `run` ran: by a copy of one,
 // a spread of one, or a walk through one.
 function setReads(run) {
-  const proto = Set.prototype;
-  const kept = { iterator: proto[Symbol.iterator], values: proto.values, keys: proto.keys, forEach: proto.forEach };
   let n = 0;
-  function counted() {
-    n += this.size;
-    return kept.iterator.call(this);
+  const kept = [];
+  for (const proto of [Set.prototype, Map.prototype]) {
+    for (const name of [Symbol.iterator, 'values', 'keys', 'entries', 'forEach']) {
+      const was = proto[name];
+      kept.push([proto, name, was]);
+      proto[name] = function counted(...args) {
+        n += this.size;
+        return was.apply(this, args);
+      };
+    }
   }
-  proto[Symbol.iterator] = counted;
-  proto.values = counted;
-  proto.keys = counted;
-  proto.forEach = function each(...args) {
-    n += this.size;
-    return kept.forEach.apply(this, args);
-  };
   try {
     run();
   } finally {
-    proto[Symbol.iterator] = kept.iterator;
-    proto.values = kept.values;
-    proto.keys = kept.keys;
-    proto.forEach = kept.forEach;
+    for (const [proto, name, was] of kept) proto[name] = was;
   }
   return n;
 }
@@ -224,17 +224,48 @@ test('taking a share, and judging the pool again, does not copy what the pool ho
   assert.ok(each >= 1 && pool.marks.size === held * each, `${each} marks a share, ${pool.marks.size} in all`);
   assert.ok(one <= 2 * each, `taking one share read ${one} marks of ${pool.marks.size}`);
   // Judged again, each share is read once.
-  const marks = [...pool.marks].sort();
+  const marks = [...pool.marks.keys()].sort();
   let dropped = null;
   const again = setReads(() => { dropped = pool.refresh(); });
-  assert.deepEqual([dropped, pool.size, [...pool.marks].sort()], [0, held, marks]);
+  assert.deepEqual([dropped, pool.size, [...pool.marks.keys()].sort()], [0, held, marks]);
   assert.ok(again <= 2 * held * each, `judging ${held} shares again read ${again} marks of ${pool.marks.size}`);
   // A share that is refused leaves no mark behind, and a held share's marks go with it.
   const bent = attackDagShare({ dag: s.node.dag, keys: s.bob, tier: shareFloorTier(s.node.tip.bits) + 1, template: s.node.candidate({ timeMs: s.node.tip.timeMs + 60_000n, seats: [] }).template, timeMs: s.node.tip.timeMs + 60_000n }, 'work', 'unmet');
   assert.equal(s.node.submitShare(bent.wire).ok, false);
-  assert.deepEqual([...pool.marks].sort(), marks);
+  assert.deepEqual([...pool.marks.keys()].sort(), marks);
   assert.deepEqual(s.node.submitShare(last.wire), { ok: false, reason: 'share_known' });
-  assert.deepEqual([...pool.marks].sort(), marks);
+  assert.deepEqual([...pool.marks.keys()].sort(), marks);
+});
+
+test('what an asker is shown of a held share is looked up by the marks of the share that comes, however many are held', () => {
+  const cost = {};
+  for (const held of [2, 24]) {
+    const s = scene();
+    const shares = Array.from({ length: held + 1 }, () => s.share());
+    for (const x of shares.slice(0, held)) assert.equal(s.node.submitShare(x.wire).ok, true);
+    const pool = s.node.shares;
+    // Another share that shows the commitment of the first held: refused for it by one asker, and
+    // not by one that is not shown the first yet.
+    const timeMs = s.node.tip.timeMs + 60_000n;
+    const opts = { dag: s.node.dag, keys: s.bob, tier: shareFloorTier(s.node.tip.bits), template: s.node.candidate({ timeMs, seats: [] }).template, timeMs: timeMs + 1n };
+    const twin = attackDagShare(opts, 'commitment', shares[0].wire.coinbase.commitment);
+    let asked = 0;
+    const ask = (share, shown) => {
+      asked = 0;
+      let r = null;
+      const read = setReads(() => { r = pool.before(share, (e) => {
+        asked += 1;
+        assert.ok(pool.held.get(e.id).since === e.since);
+        return shown;
+      }); });
+      return [r, asked, read];
+    };
+    const [yes, no, other] = [ask(twin.wire, true), ask(twin.wire, false), ask(shares[held].wire, false)];
+    assert.deepEqual([yes[0], no[0], other[0]], [{ ok: false, reason: 'share_commitment_seen' }, { ok: true }, { ok: true }]);
+    cost[held] = [yes, no, other].map(([, ...n]) => n);
+  }
+  assert.deepEqual(cost[24], cost[2]);
+  assert.deepEqual(cost[2].map(([n]) => n), [1, 1, 0]);
 });
 
 test('a share that shows an id or a commitment already seen is refused before its hash is made', () => {

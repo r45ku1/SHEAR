@@ -118,11 +118,18 @@ export function openShearShares({ node, dir, peers = null }) {
   // kept as that pool holds.
   const stemmed = [];
 
+  // A share is taken with nothing kept of its check (QNode.unkept): it goes to its stem, and
+  // what a node keeps of a share on its stem would be its alone. The one hash made for it
+  // serves the whole of the taking, the node's check included, and is dropped after; a share
+  // that is the block itself, or is opened at once, is kept as the node keeps it.
+  const unkept = (fn) => (typeof node.unkept === 'function' ? node.unkept(fn) : fn());
+  const keeping = (fn) => (typeof node.keeping === 'function' ? node.keeping(fn, (r) => r?.ok === true) : fn());
+
   // Whether this header's hash meets the work of the block it is of. A hash that could not
   // be made must never read as a digest: all zeros would meet any target.
   const isBlock = (header) => {
     try {
-      // (The node's own hash, which keeps what it made: the check that follows does not hash again.)
+      // (The node's own hash: the check that follows does not hash again, `unkept` above.)
       const digest = node.dag.shareHash(header);
       if (!Buffer.isBuffer(digest) || digest.length !== 32 || digest.every((x) => x === 0)) return false;
       return meetsWork(digest, blockWork(decodeHeader(header).bits));
@@ -154,6 +161,11 @@ export function openShearShares({ node, dir, peers = null }) {
     // share came on, which the share must name and no other (the miner port gives it).
 
     admit(share) {
+      return unkept(() => admitNow(share));
+    },
+  };
+
+  function admitNow(share) {
       if (!share || !Buffer.isBuffer(share.header) || share.header.length !== QHEADER_LEN) return fail('header');
       try {
         if (encodeCoinbase(share.coinbase).length !== COINBASE_LEN) return fail('coinbase');
@@ -190,8 +202,8 @@ export function openShearShares({ node, dir, peers = null }) {
       if (!pre.ok) return pre;
       if (fee !== null && !fee.kept) {
         // The fee's secret goes to disk only for a share that was worked for, so a rig
-        // cannot fill the disk with frames that cost it nothing. (The node's own hash,
-        // which keeps what it made: the check that follows does not hash again.)
+        // cannot fill the disk with frames that cost it nothing. (The node's own hash:
+        // the check that follows does not hash again, `unkept` above.)
         let digest = null;
         try {
           digest = node.dag.shareHash(header);
@@ -209,11 +221,13 @@ export function openShearShares({ node, dir, peers = null }) {
       let result = null;
       if (block !== null && isBlock(header)) {
         const whole = { header, coinbase, template, shares: block.shares, seats: block.seats, txs: block.txs, next: block.next };
-        result = peers ? peers.acceptBlock(whole) : node.acceptBlock(whole);
+        // (A block is no stem: it is judged and kept as the node judges any block, if taken.)
+        result = keeping(() => (peers ? peers.acceptBlock(whole) : node.acceptBlock(whole)));
       }
       const asBlock = Boolean(result && result.ok);
       if (!asBlock) {
-        result = peers ? peers.submitShare(bare) : node.submitShare(bare);
+        // (With no peers the share goes straight into the open: kept as the node keeps it.)
+        result = peers ? peers.submitShare(bare) : keeping(() => node.submitShare(bare));
       }
       if (result && result.ok) {
         // The node drops the oldest share at its own cap. A nonce belongs to a
@@ -237,6 +251,5 @@ export function openShearShares({ node, dir, peers = null }) {
       const blockId = headerId(header);
       const onTip = node.tip.id.equals(blockId);
       return { ...result, block: true, blockId: blockId.toString('hex'), blockHeight: onTip ? node.height : null };
-    },
-  };
+  }
 }

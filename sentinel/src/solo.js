@@ -26,11 +26,26 @@ export const CLAIM_EVERY_MS = 86_400_000;
 export const SHARE_EVERY_MS = Math.floor(CLAIM_EVERY_MS / CLAIM_SLOTS);
 // How long the search holds the node's thread before the node's other work gets a turn.
 export const SLICE_MS = 40;
-// A candidate is made again after this long without a new tip: its time and the
-// transactions and seats it holds are then fresh.
+// A candidate is made again after this long without a new tip: the transactions and seats
+// it holds are then fresh, and so is its time once the minute has turned (jobTime).
 export const CANDIDATE_MAX_MS = 15_000;
 // How long the miner waits before it asks again when the node gives no candidate.
 export const RETRY_MS = 2_000;
+
+// A job's header time is public for good in every share and block, so it says the minute and no
+// more. It is the start of the minute of the clock (nowMs, wall, Unix ms), or a millisecond after
+// the parent's time where that is later, the earliest time the chain takes. The pool's jobs
+// (pool/src/shear_job.js) and the miner service's (miner_service.js) are timed by the same rule. A
+// job is not timed a millisecond after its parent while the minute's start is later: that would
+// make every block read as a whole interval early, and the difficulty rule would raise the
+// target's work for it. The rule rounds the time and does not hide it: a clock that is wrong
+// still sets the minute, and whoever asks this node for jobs sees when its minute turns.
+export const JOB_TIME_MS = 60_000n;
+export function jobTime(nowMs, parentMs) {
+  const wall = BigInt(Math.floor(nowMs));
+  const minute = wall - (wall % JOB_TIME_MS);
+  return minute > parentMs ? minute : parentMs + 1n;
+}
 
 // The tier for a steady share interval at this hash rate (whitepaper section 5: "the mining
 // software picks the tier that gives it a steady share interval"): the highest tier whose
@@ -97,9 +112,7 @@ export function soloMiner({
   // A new search on the node's tip: a fresh secret, a fresh commitment, a fresh nonce.
   function begin() {
     const tip = node.tip;
-    // A header's time is the miner's clock, and after its parent's.
-    const wall = BigInt(now());
-    const timeMs = wall > tip.timeMs ? wall : tip.timeMs + 1n;
+    const timeMs = jobTime(now(), tip.timeMs);
     const s = randomBytes(32);
     const commitment = shareCommit(claimKey, s);
     const bits = node.dag.bitsRule(tip, timeMs);
@@ -125,9 +138,11 @@ export function soloMiner({
     // a share nobody can claim is work thrown away.
     keep({ s: q.s, commitment: q.coinbase.commitment, tier: q.coinbase.tier, id, height: q.height });
     const wire = { header, coinbase: q.coinbase, template: q.made.template };
-    const r = isBlock
-      ? peers.acceptBlock({ ...wire, shares: q.made.shares, seats: q.made.seats, txs: q.made.txs, next: q.made.next })
-      : peers.submitShare(wire);
+    // (Nothing is kept of the check of an own share, which goes to its stem, or of a block that is
+    // not taken; one that is taken is kept as any block: QNode.unkept, QNode.keeping.)
+    const r = node.unkept(() => (isBlock
+      ? node.keeping(() => peers.acceptBlock({ ...wire, shares: q.made.shares, seats: q.made.seats, txs: q.made.txs, next: q.made.next }), (x) => x?.ok === true)
+      : peers.submitShare(wire)));
     if (r.ok) {
       if (isBlock) miner.stats.blocks += 1;
       else miner.stats.shares += 1;

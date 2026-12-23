@@ -1,7 +1,10 @@
 // Shear Sentinel: the seeds (Owner ruling C-1039, PL-1 B). A short list of public nodes ships
 // with the node in one file, config/public_hosts.json, the only place their addresses are
 // written. A node dials them at start and whenever it has too few peers it dialled itself.
-// Nodes do not tell each other of third nodes here (C, a later job before mainnet).
+// They are a first way in and no more: a node keeps the peers it found (discovery.js), is told
+// of others by its peers, and goes on with every seed gone. A host may have a name beside its
+// address ("name"): the name is dialled when the address does not answer, so a seed that
+// moved to another address is still found.
 import { isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
 
@@ -43,7 +46,8 @@ export function seedsFrom(text, network) {
     if (isIP(h.address) === 0) throw new Error(`public hosts file: host ${i}: "${h.address}" is not an IP address`);
     if (seen.has(h.address)) throw new Error(`public hosts file: host ${i} is listed twice`);
     seen.add(h.address);
-    return { host: h.address, port: seedPort(h, i, network) };
+    if (h.name !== undefined && (typeof h.name !== 'string' || !/^(?=.{1,253}$)[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/.test(h.name) || isIP(h.name) !== 0)) throw new Error(`public hosts file: host ${i}: name is not a host name`);
+    return { host: h.address, port: seedPort(h, i, network), ...(h.name === undefined ? {} : { name: h.name }) };
   });
 }
 
@@ -60,22 +64,4 @@ export function ownAddresses(read = networkInterfaces) {
   }
   for (const list of Object.values(ifaces ?? {})) for (const a of list ?? []) own.add(String(a.address).replace(/%.*$/, ''));
   return own;
-}
-
-// What to dial now. named: the operator's peers, always kept dialled, wherever they are (a
-// second node on this machine is a peer like any other). seeds: dialled only while fewer than
-// `want` peers this node dialled are up, and never at this machine's own addresses (`own`),
-// so a seed does not dial itself. up: keys ('host:port') of the peers up now.
-export function toDial({ named, seeds, up, outbound, want, own }) {
-  const have = new Set(up);
-  const out = [];
-  const add = (p, isSeed) => {
-    const key = `${p.host}:${p.port}`;
-    if (have.has(key) || (isSeed && own.has(p.host))) return;
-    have.add(key);
-    out.push(p);
-  };
-  for (const p of named) add(p, false);
-  if (outbound < want) for (const p of seeds) add(p, true);
-  return out;
 }

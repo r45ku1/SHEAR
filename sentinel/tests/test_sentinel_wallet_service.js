@@ -15,14 +15,20 @@ import { wireEncode, wireDecode } from '../../crypto/qr/wire.js';
 import { QR_REGTEST_BOOK } from '../../crypto/qr/params.js';
 import { blockBody } from '../../crypto/qr/block.js';
 import { QPeers } from '../../crypto/qr/peer.js';
-import { walletKeys, devNode, honestNodeMiner, honestQClaim, honestQTx, attackQTx } from '../../crypto/qr/dev_kit.js';
+import { walletKeys, devNode, honestNodeMiner, honestQClaim, honestQTx, attackQTx, referenceVerifySpend } from '../../crypto/qr/dev_kit.js';
 import { walletService, walletAnswer, WALLET_MSG as W, WALLET_RANGE, WALLET_SUBMIT, WALLET_SUBMIT_MAX } from '../src/wallet_service.js';
 import * as walletServiceModule from '../src/wallet_service.js';
 
 let made = null;
 function chain() {
   if (made) return made;
-  const a = devNode();
+  // How many spend proofs the node's verifier was run on.
+  const checks = { n: 0 };
+  const verifySpend = (pub, proof) => {
+    checks.n += 1;
+    return referenceVerifySpend(pub, proof);
+  };
+  const a = devNode({ verifiers: { verifySpend } });
   const alice = walletKeys();
   const bob = walletKeys();
   const miner = honestNodeMiner({ node: a.node, keys: alice, clock: a.clock });
@@ -45,7 +51,10 @@ function chain() {
   // Alice's change of that payment: a coin an anchor holds, for the sends handed in below.
   const spare = { keys: alice, note: { ...pay.notes[1], d: alice.address(2).d }, index: miner.placed(sent, pay.tx).positions.flat()[1] };
   const handed = honestQTx({ ledger: node.ledger, inputs: [spare], fee: 100n, outputs: [{ addr: bob.address(3).addr, value: 500n }, { addr: alice.address(4).addr, value: spare.note.value - 600n }] }).tx;
-  made = { ...a, miner, handed };
+  // Bob's coin of the same payment: a send that pays more levy, to fill a small mempool with.
+  const bobs = { keys: bob, note: { ...pay.notes[0], d: bob.address(1).d }, index: miner.placed(sent, pay.tx).positions.flat()[0] };
+  const richer = honestQTx({ ledger: node.ledger, inputs: [bobs], fee: 500n, outputs: [{ addr: alice.address(5).addr, value: 300n }, { addr: bob.address(6).addr, value: 200n }] }).tx;
+  made = { ...a, miner, handed, richer, checks };
   return made;
 }
 
@@ -309,7 +318,7 @@ async function handingIn(fn, more = {}) {
   const { node, handed } = chain();
   const peers = new QPeers({ node });
   try {
-    await serving(({ port }) => fn({ node, peers, port, handed }), { peers, ...more });
+    await serving(({ svc, port }) => fn({ node, peers, svc, port, handed }), { peers, ...more });
   } finally {
     peers.close();
   }
@@ -442,52 +451,378 @@ test('connections that come and go with sends that are not transactions take not
   }, { now: () => 1_000_000 });
 });
 
-test('a connection has a share of its own that fills with time, and no other connection can take it', async () => {
+test('a connection hands in a few at once and then by a share of its own that fills with time: what others hand in, and how many are connected, changes nothing of either', async () => {
   let ms = 1_000_000;
-  await handingIn(async ({ node, peers, port, handed }) => {
+  await handingIn(async ({ node, peers, svc, port, handed }) => {
     let n = 0;
     const ask = async (w, it = proofRefused(node, handed, ++n)) => {
       w.say({ t: W.submit, item: it });
       const said = await w.next();
       return said.ok ? 'ok' : reasonOf(said);
     };
+    // A connection that asked for something: what it is given at once is settled then.
+    const come = async () => {
+      const w = await dial(port);
+      w.say({ t: W.hello, v: 1 });
+      assert.equal((await w.next()).t, W.status);
+      return w;
+    };
     // Sends that cost a proof check each, until the connection is told to wait.
     const drain = async (w) => {
       let taken = 0;
-      while ((await ask(w)) === 'spend_proof:binding') taken += 1;
+      // (The first of one that was given nothing at once is held: below.)
+      const first = await Promise.race([ask(w), pause(600)]);
+      if (first === undefined) return 'held';
+      if (first !== 'spend_proof:binding') {
+        assert.equal(first, 'wallet_submit_rate');
+        return 0;
+      }
+      for (taken = 1; (await ask(w)) === 'spend_proof:binding';) taken += 1;
       return taken;
     };
-    // A new connection: its first sends at once, then it waits.
-    const open = [await dial(port)];
-    assert.equal(await drain(open[0]), WALLET_SUBMIT.burst);
+    // What each of these connections is given, one after another, with `busy` of them handing in
+    // all they may as they come, and what the first is given over the time after that.
+    const run = async (busy) => {
+      ms += 1e9;
+      const all = [];
+      const given = [];
+      for (let c = 0; c < 40; c++) {
+        all.push(await come());
+        if (busy && c > 0) await drain(all[c]);
+      }
+      given.push(await drain(all[0]));
+      for (const wait of [WALLET_SUBMIT.everyMs - 1, 1, WALLET_SUBMIT.everyMs, 100 * WALLET_SUBMIT.everyMs]) {
+        ms += wait;
+        if (busy) for (const w of all.slice(1)) await drain(w);
+        given.push(await drain(all[0]));
+      }
+      const late = await come();
+      given.push(await drain(late));
+      for (const w of [...all, late]) w.close();
+      for (const end = Date.now() + 10_000; svc.connections > 0;) {
+        assert.ok(Date.now() < end, 'closed');
+        await pause(5);
+      }
+      return given;
+    };
+    const quiet = await run(false);
+    assert.deepEqual(quiet, [WALLET_SUBMIT.burst, 0, 1, 1, WALLET_SUBMIT.burst, WALLET_SUBMIT.burst]);
+    assert.deepEqual(await run(true), quiet);
+
+    // A link whose first request is what was not taken after all is given none at once, and takes none from the others.
+    ms += 1e9;
+    for (let c = 0; c < 40; c++) {
+      const w = await dial(port);
+      w.say({ t: W.getRefused });
+      assert.equal((await w.next()).t, W.refused);
+      if (c === 0) assert.equal(await drain(w), 0);
+      w.close();
+    }
+    const after = await come();
+    assert.equal(await drain(after), WALLET_SUBMIT.burst);
+    after.close();
+
     // Told to wait, nothing is read: a good send is not taken either.
-    assert.equal(await ask(open[0], itemOf(node, handed)), 'wallet_submit_rate');
+    ms += 1e9;
+    const w = await come();
+    assert.equal(await drain(w), WALLET_SUBMIT.burst);
+    assert.equal(await ask(w, itemOf(node, handed)), 'wallet_submit_rate');
     assert.equal(peers.stem.size, 0);
-    // Others take the rest of what all share.
-    let shared = WALLET_SUBMIT.allBurst - WALLET_SUBMIT.burst;
-    while (shared > 0) {
-      open.push(await dial(port));
-      shared -= await drain(open.at(-1));
+    // One that comes after many is given less at once, and its own share as any other.
+    const many = [];
+    let last = WALLET_SUBMIT.burst;
+    for (let c = 0; c < 200 && last > 0; c++) {
+      if (many.length === 30) many.splice(0).forEach((x) => x.close());
+      const x = await come();
+      const said = await drain(x);
+      assert.notEqual(said, 0, 'none that begins as a wallet does is refused its first');
+      const got = said === 'held' ? 0 : said;
+      assert.ok(got <= last);
+      last = got;
+      many.push(x);
     }
-    assert.equal(shared, 0);
-    // A wallet that connects now finds nothing to take at once.
-    const wallet = await dial(port);
-    open.push(wallet);
-    assert.equal(await ask(wallet), 'wallet_submit_rate');
-    // Its own share: one send in the time the node gives every open connection one.
-    ms += WALLET_SUBMIT.allEveryMs * open.length;
-    // The shared count filled in that time too; new connections take all of it first.
-    let took = 0;
-    for (let c = 0; c < open.length; c++) {
-      const other = await dial(port);
-      took += await drain(other);
-      other.close();
-      if (took >= open.length) break;
-    }
-    assert.equal(took, open.length, 'the shared count is empty again');
-    assert.equal(await ask(wallet, itemOf(node, handed)), 'ok', 'the wallet\'s own share is still its own');
-    assert.equal(peers.stem.size, 1);
+    assert.equal(last, 0);
+    // The first hand-in of one that was given nothing at once is not refused: it is held until its own
+    // share has one, for a wallet may come with that alone and go with the answer.
+    const wallet = await come();
+    const slow = await come();
+    let said = null;
+    const { submitTxLater } = peers;
+    let until = null;
+    peers.submitTxLater = (...a) => {
+      until = a[4];
+      return submitTxLater.apply(peers, a);
+    };
+    ask(wallet, itemOf(node, handed)).then((r) => { said = r; });
+    ms += WALLET_SUBMIT.everyMs - 1;
+    await pause(600);
+    assert.deepEqual([said, peers.stem.size], [null, 0], 'held');
+    const heldAt = Date.now();
+    ms += 1;
+    for (let i = 0; said === null && i < 100; i++) await pause(20);
+    assert.deepEqual([said, peers.stem.size], ['ok', 1]);
+    // The wait for its check counts from when it came, not from when it was let go.
+    assert.ok(until <= heldAt - 500 + peers.limits.handInWaitMs, 'from when it came');
+    peers.submitTxLater = submitTxLater;
+    // One that waited itself before its first has had it: its next is refused, not held.
+    assert.equal(await ask(slow), 'spend_proof:binding');
+    assert.equal(await Promise.race([ask(slow), pause(600)]), 'wallet_submit_rate');
+    // One that goes meanwhile hands nothing in, and holds nothing up.
+    const gone = await come();
+    gone.say({ t: W.submit, item: itemOf(node, handed) });
+    await pause(50);
+    gone.close();
     assert.equal(await ask(wallet), 'wallet_submit_rate', 'one, not more');
-    for (const w of open) w.close();
+    for (const x of [w, wallet, slow, ...many]) x.close();
   }, { now: () => ms });
+});
+
+// A node on the test chain whose wallets' proofs are checked off its thread by `later`: it waits for
+// the test to let each go (`gate`: one function for each check that runs, in order).
+async function checkingLater(fn) {
+  const { node: from, handed, richer } = chain();
+  const gate = [];
+  const runs = { n: 0 };
+  const verifySpend = (pub, proof) => {
+    runs.n += 1;
+    return referenceVerifySpend(pub, proof);
+  };
+  const proofLater = ({ pub, proof }) => new Promise((done) => { gate.push((v = referenceVerifySpend(pub, proof)) => done(v)); });
+  const { node } = devNode({ verifiers: { verifySpend }, proofLater, clock: { ms: from.tip.timeMs + 90_000n } });
+  const r = node.syncChain(from.headers(1, from.height), (h) => from.serve(h));
+  assert.equal(r.ok, true, r.reason);
+  runs.n = 0;
+  const peers = new QPeers({ node });
+  const svc = walletService({ node, book: QR_REGTEST_BOOK, host: '127.0.0.1', port: 0, peers, now: () => 1_000_000 });
+  const port = await svc.listen();
+  const hand = (w, tx) => w.say({ t: W.submit, item: itemOf(node, tx) });
+  const until = async (check, why) => {
+    for (const end = Date.now() + 10_000; !check();) {
+      assert.ok(Date.now() < end, why);
+      await pause(5);
+    }
+  };
+  try {
+    await fn({ node, peers, svc, port, handed, richer, gate, runs, hand, until });
+  } finally {
+    peers.close();
+    await svc.close();
+  }
+}
+const saidOf = async (w) => {
+  const m = await w.next();
+  return [m.t, m.ok, reasonOf(m)];
+};
+
+test('the proof of what a wallet hands in is checked off the node\'s thread: others are served meanwhile, the node runs no verifier for it, and answers by the verdict', async () => {
+  await checkingLater(async ({ node, peers, port, handed, gate, runs, hand, until }) => {
+    const [w, other] = [await dial(port), await dial(port)];
+    hand(w, handed);
+    await until(() => gate.length === 1, 'the check begun');
+    for (let i = 0; i < 3; i++) {
+      other.say({ t: W.hello, v: 1 });
+      assert.equal((await other.next()).t, W.status);
+    }
+    assert.equal(peers.stem.size, 0, 'nothing is taken before the verdict');
+    gate[0]();
+    assert.deepEqual([await saidOf(w), peers.stem.size], [[W.submitted, true, null], 1]);
+    // Again, held on the stem: a check again, and ok.
+    hand(w, handed);
+    await until(() => gate.length === 2, 'checked again');
+    gate[1]();
+    assert.deepEqual([await saidOf(w), peers.stem.size], [[W.submitted, true, null], 1]);
+    // A proof that does not hold, and a check that could not be made.
+    hand(w, attackQTx(handed, 'fee', (f) => f + 1n));
+    await until(() => gate.length === 3, 'the altered one checked');
+    gate[2]();
+    assert.deepEqual(await saidOf(w), [W.submitted, false, 'spend_proof:binding']);
+    hand(w, attackQTx(handed, 'fee', (f) => f + 2n));
+    await until(() => gate.length === 4, 'one more checked');
+    gate[3](null);
+    assert.deepEqual(await saidOf(w), [W.submitted, false, 'spend_proof:verifier_error']);
+    assert.deepEqual([runs.n, peers.stem.size], [0, 1]);
+    w.close();
+    other.close();
+  });
+});
+
+test('what is handed in is looked at again when its proof is checked: by what the node holds then', async () => {
+  await checkingLater(async ({ node, peers, port, handed, richer, gate, hand, until }) => {
+    const w = await dial(port);
+    // Taken into the open and shown to all meanwhile.
+    hand(w, handed);
+    await until(() => gate.length === 1, 'the check begun');
+    assert.deepEqual(node.mempool.add(handed, { since: 0 }), { ok: true });
+    gate[0]();
+    assert.deepEqual([await saidOf(w), peers.stem.size], [[W.submitted, true, null], 0]);
+    // Halted meanwhile.
+    hand(w, richer);
+    await until(() => gate.length === 2, 'the next begun');
+    node.halted = 'test';
+    gate[1]();
+    assert.deepEqual([await saidOf(w), peers.stem.size], [[W.submitted, false, 'node_halted'], 0]);
+    node.halted = null;
+    w.close();
+  });
+});
+
+test('the proofs of hand-ins are checked two at a time and in turn, and that of a link closed before its turn is not', async () => {
+  await checkingLater(async ({ svc, port, handed, gate, hand, until }) => {
+    const most = 2;
+    const links = [];
+    for (let i = 0; i < most + 3; i++) {
+      links.push(await dial(port));
+      hand(links[i], attackQTx(handed, 'fee', (f) => f + BigInt(i + 1)));
+      if (i < most) await until(() => gate.length === i + 1, 'begun');
+      else await pause(30);
+    }
+    assert.equal(gate.length, most);
+    links[most].close();
+    await until(() => svc.connections === links.length - 1, 'the link gone');
+    const order = [];
+    links.forEach((w, i) => { if (i !== most) saidOf(w).then(([, , reason]) => order.push([i, reason])); });
+    // The first is let go: the next that is still there has its turn.
+    gate[0]({ ok: false, reason: 'refused' });
+    await until(() => order.length === 1 && gate.length === most + 1, 'one more');
+    gate[most]({ ok: false, reason: 'refused' });
+    await until(() => order.length === 2 && gate.length === most + 2, 'the last');
+    await pause(30);
+    assert.deepEqual([order, gate.length], [[[0, 'spend_proof:refused'], [most + 1, 'spend_proof:refused']], most + 2]);
+    gate.slice(1).forEach((go) => go({ ok: false, reason: 'refused' }));
+    await until(() => order.length === links.length - 1, 'all answered');
+    links.forEach((w) => w.close());
+  });
+});
+
+test('a send the node held and put out for room, handed in again, is checked and taken again; ok is said only for what the node holds, on its stem or in its mempool', async () => {
+  // (A chain of its own: this test changes the mempool the others share.)
+  const kept = made;
+  made = null;
+  try {
+    await handingIn(async ({ node, peers, port, handed }) => {
+      const { richer } = chain();
+      const events = [];
+      peers.onEvent = (e) => { if (e.type === 'open') events.push([e.ok, e.reason ?? null]); };
+      // The node opens its own stems at once, and shows what is in the open at once.
+      peers.limits.embargoMeanMs = 0;
+      peers.limits.fluffMeanMs = 0;
+      const opened = async (count, why) => {
+        for (const end = Date.now() + 10_000; events.length < count;) {
+          assert.ok(Date.now() < end, `not opened in time: ${why}`);
+          await pause(5);
+        }
+      };
+      const held = () => node.mempool.entries.map((e) => e.fee);
+      const ask = async (w, tx) => {
+        w.say({ t: W.submit, item: itemOf(node, tx) });
+        const said = await w.next();
+        return [said.ok, reasonOf(said)];
+      };
+      const w = await dial(port);
+      assert.deepEqual(await ask(w, handed), [true, null]);
+      await opened(1, 'the send');
+      assert.deepEqual(held(), [100n]);
+      assert.deepEqual(await ask(w, handed), [true, null], 'held in the mempool: ok');
+      assert.equal(peers.stem.size, 0, 'and not taken a second time');
+      // Room for one: the richer send puts it out.
+      node.mempool.maxBytes = node.mempool.entries[0].bytes + 10;
+      assert.deepEqual(await ask(w, richer), [true, null]);
+      await opened(2, 'the richer send');
+      assert.deepEqual(held(), [500n]);
+      // Handed in again with no room: ok, for it is on the stem again, and the opening finds
+      // that there is no room for it.
+      assert.deepEqual(await ask(w, handed), [true, null]);
+      await opened(3, 'the send again, no room');
+      assert.deepEqual([events, held(), peers.stem.size], [[[true, null], [true, null], [false, 'mempool_full']], [500n], 0]);
+      w.close();
+      // With room it is in the mempool again. (Another connection: the first has had its burst.)
+      node.mempool.maxBytes *= 2;
+      const again = await dial(port);
+      assert.deepEqual(await ask(again, handed), [true, null]);
+      await opened(4, 'the send again, with room');
+      assert.deepEqual([events[3], held().sort()], [[true, null], [100n, 500n]]);
+      assert.deepEqual(await ask(again, handed), [true, null]);
+      assert.deepEqual([held().length, peers.stem.size, events.length], [2, 0, 4]);
+      again.close();
+    });
+  } finally {
+    made = kept;
+  }
+});
+
+test('the same send handed in again and again while the node holds it, is answered ok each time: in its mempool at no proof check, on its stem at the one a first hand-in costs', async () => {
+  // (A chain of its own: this test changes the mempool the others share.)
+  const kept = made;
+  made = null;
+  try {
+    await handingIn(async ({ node, peers, port, handed }) => {
+      const { richer, checks } = chain();
+      // Each on a connection of its own, so none is told to wait for its turn.
+      const ask = async (tx) => {
+        const w = await dial(port);
+        w.say({ t: W.submit, item: itemOf(node, tx) });
+        const said = await w.next();
+        w.close();
+        return [said.ok, reasonOf(said)];
+      };
+      // The node opens its own stems at once, and shows what is in the open at once: the first
+      // send goes to the mempool.
+      peers.limits.embargoMeanMs = 0;
+      peers.limits.fluffMeanMs = 0;
+      assert.deepEqual(await ask(handed), [true, null]);
+      for (const end = Date.now() + 10_000; node.mempool.entries.length === 0;) {
+        assert.ok(Date.now() < end, 'not opened in time');
+        await pause(5);
+      }
+      let before = checks.n;
+      assert.ok(before > 0);
+      for (let n = 1; n <= 5; n++) assert.deepEqual(await ask(handed), [true, null], `in the mempool, time ${n}`);
+      assert.deepEqual([checks.n - before, node.mempool.entries.length, peers.stem.size], [0, 1, 0]);
+      // The other stays on the stem (a long wait, and a fixed draw for it).
+      peers.limits.embargoMeanMs = 600_000;
+      peers.random = () => 0.5;
+      before = checks.n;
+      assert.deepEqual(await ask(richer), [true, null]);
+      assert.equal(checks.n - before, 1, 'the first hand-in: the node does not hold it');
+      for (let n = 1; n <= 5; n++) {
+        before = checks.n;
+        assert.deepEqual(await ask(richer), [true, null], `on the stem, time ${n}`);
+        assert.equal(checks.n - before, 1, `on the stem, time ${n}`);
+      }
+      assert.deepEqual([node.mempool.entries.length, peers.stem.size], [1, 1]);
+    });
+  } finally {
+    made = kept;
+  }
+});
+
+test('a send the node holds on its stem, handed in again when its list of what was seen has let it go, is answered ok and costs one proof check each time', async () => {
+  // (A chain of its own: this test changes what the node's mempool counts.)
+  const kept = made;
+  made = null;
+  try {
+    await handingIn(async ({ node, peers, port, handed }) => {
+      const { richer, checks } = chain();
+      const ask = async (tx) => {
+        const w = await dial(port);
+        w.say({ t: W.submit, item: itemOf(node, tx) });
+        const said = await w.next();
+        w.close();
+        return [said.ok, reasonOf(said)];
+      };
+      // Both stay on the stem (a long wait, and a fixed draw for it); the list has room for one.
+      peers.limits.embargoMeanMs = 600_000;
+      peers.random = () => 0.5;
+      peers.limits.seenMax = 1;
+      assert.deepEqual(await ask(handed), [true, null]);
+      const [id] = peers.stem.keys();
+      assert.deepEqual(await ask(richer), [true, null]);
+      assert.deepEqual([peers.seen.has(id), peers.stem.has(id), peers.stem.size], [false, true, 2]);
+      const before = checks.n;
+      for (let n = 1; n <= 3; n++) assert.deepEqual(await ask(handed), [true, null], `time ${n}`);
+      assert.deepEqual([checks.n - before, node.mempool.entries.length, peers.stem.size], [3, 0, 2]);
+    });
+  } finally {
+    made = kept;
+  }
 });

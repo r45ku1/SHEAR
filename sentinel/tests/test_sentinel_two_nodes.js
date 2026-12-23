@@ -25,6 +25,7 @@ import { encodeClaimTag } from '../../crypto/qr/claim_tag_text.js';
 import { wireEncode, wireDecode } from '../../crypto/qr/wire.js';
 import { QR_REGTEST_BOOK, pinnedGenesis } from '../../crypto/qr/params.js';
 import { walletKeys } from '../../crypto/qr/tx_build.js';
+import { listensWhere } from '../src/config.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CMD = join(HERE, '..', 'bin', 'shear-sentinel.js');
@@ -164,11 +165,22 @@ test('the public testnet starts on its pinned genesis with no genesis option', a
   const dir = mkdtempSync(join(WORK, '.sentinel-testnet-'));
   try {
     // No seed is dialled and every port is this machine's own: the test joins no network.
-    const node = start(['--network', 'testnet', '--no-seeds', '--listen', '127.0.0.1:0', '--wallet-listen', '127.0.0.1:0', '--miner-listen', '127.0.0.1:0', '--datadir', dir, '--verifier', BIN]);
+    // (Where to listen is written as an operator may write it who does not use the usual form:
+    // the number of this machine's own address.)
+    const own = '2130706433:0';
+    const node = start(['--network', 'testnet', '--no-seeds', '--listen', own, '--wallet-listen', own, '--miner-listen', own, '--datadir', dir, '--verifier', BIN]);
     const up = await node.up;
     assert.equal(up.height, 0);
     assert.equal((await node.status()).tip, pinnedGenesis('testnet').id.toString('hex'));
-    assert.match(node.out.join(''), /node up: shear-testnet-q1, height 0, /);
+    // The node says where it listens, serves wallets and serves a miner: an operator sees
+    // whether each is this machine only, as with a proxy, or every address. It says it in
+    // words, taken from the address the socket has and not from what was typed, and no line
+    // names an address: a log that is shared shows none of the machine.
+    const out = node.out.join('');
+    assert.match(out, /node up: shear-testnet-q1, height 0, listening on this machine only, port \d+, wallets on this machine only, port \d+, miners on this machine only, port \d+, /);
+    assert.doesNotMatch(out, /2130706433|127\.0\.0\.1/);
+    assert.deepEqual(['0.0.0.0', '::', '::ffff:0.0.0.0', '127.0.0.1', '::1', '::ffff:127.0.0.1', '192.0.2.7', '2001:db8::7'].map(listensWhere),
+      [...Array(3).fill('every address of this machine'), ...Array(3).fill('this machine only'), ...Array(2).fill('one address of this machine')]);
     assert.deepEqual(await node.stop(), { code: 0, signal: null });
     assert.deepEqual(readdirSync(dir), ['shear-testnet-q1']);
   } finally {

@@ -185,6 +185,18 @@ function readShare(share) {
   }
 }
 
+// Is each of these shares whole: its coinbase and template the ones under its own header?
+// Told from the shares alone, at no hash of a header's work. true or false.
+export function sharesWhole(shares) {
+  if (!Array.isArray(shares)) return false;
+  for (const share of shares) {
+    if (share === null || typeof share !== 'object' || Object.keys(share).some((k) => !['header', 'coinbase', 'template'].includes(k))) return false;
+    const s = readShare(share);
+    if (!s.ok || !s.digest.equals(s.h.bodyRoot)) return false;
+  }
+  return true;
+}
+
 // Are these the shares a block on `parent` names? Told from the block alone: each share's
 // coinbase and template are the ones under its own header, the shares are in ascending order
 // of id, and with the parent's own header share they give the DAG root `dagRoot` on the
@@ -227,6 +239,13 @@ function ramp(d, top) {
 const hex = (b) => b.toString('hex');
 
 export class ShareDag {
+  // How far the check of the last block came (checkBlock). Not part of the DAG's state: a DAG
+  // read back from a store is the DAG that was written.
+  #stage = null;
+  get stage() {
+    return this.#stage;
+  }
+
   // book: the network's book id. genesis: { id, bits, timeMs } of its genesis header.
   // shareHash(header) -> the proof-of-work hash of a 128-byte header (ShearHash on a network).
   // bitsRule(parent, timeMs) -> the bits a header that builds on `parent` ({ id, height, bits,
@@ -303,7 +322,7 @@ export class ShareDag {
   // judged against the DAG alone. It is never kept: it lives for one check of one block.
   // known: hashes already made of shares this DAG checked as seats, by id (hex): a share's
   // id is the hash of its header, so the same id is the same header and the same hash.
-  #admit(share, parent, fresh, ahead = 'share_time_ahead', hashed = true, known = null) {
+  #admit(share, parent, fresh, ahead = 'share_time_ahead', hashed = true, known = null, worked = false) {
     const fail = (reason) => ({ ok: false, reason });
     const read = readShare(share);
     if (!read.ok) return read;
@@ -313,7 +332,10 @@ export class ShareDag {
     // come: the clock is the node's, and the same header is in time for every node later.
     const now = this.now();
     if (typeof now !== 'bigint') throw new Error('qr_dag_clock');
-    if (h.timeMs > now + HEADER_AHEAD_MS) return fail(ahead);
+    // (`worked`: a share that comes by itself, not in a block. It is said to be early once its
+    // hash shows its work.)
+    const late = h.timeMs > now + HEADER_AHEAD_MS;
+    if (late && !worked) return fail(ahead);
     // The commitment, the tier and the fee are inside the hash: the coinbase is under the
     // header's body root and the tier is the nonce's high byte.
     if (!digest.equals(h.bodyRoot)) return fail('share_coinbase');
@@ -343,6 +365,7 @@ export class ShareDag {
     }
     if (taken(this.hashes, `h:${hex(hash)}`)) return fail('share_repeat');
     if (!meetsWork(hash, tierWork(cb.tier))) return fail('share_work');
+    if (late) return fail(ahead);
     const marks = [hex(id), `h:${hex(hash)}`, `c:${hex(cb.commitment)}`];
     if (cb.feeBps !== 0) marks.push(`c:${hex(cb.poolCommitment)}`);
     const entry = { commitment: cb.commitment, work: tierWork(cb.tier) };
@@ -355,7 +378,10 @@ export class ShareDag {
   // (its hash may still fail it) or { ok: false, reason }. No hash is made and nothing is
   // changed, so a node can ask this of any share, at no cost worth counting. `fresh`: see
   // #admit; it is read and not written.
-  shareBefore(share, fresh = new Set()) {
+  // alone: the share came by itself from a peer (SharePool.before). Its time by this node's
+  // clock is then not looked at here: a peer is told it only once the hash shows the work.
+  // Without it (a pool, of a rig's frame) a share too early is refused at once, for no hash.
+  shareBefore(share, fresh = new Set(), alone = false) {
     const fail = (reason) => ({ ok: false, reason });
     let prev;
     try {
@@ -366,7 +392,7 @@ export class ShareDag {
     if (Object.keys(share).some((k) => !['header', 'coinbase', 'template'].includes(k))) return fail('malformed:share');
     const parent = this.blocks.slice(-SHARE_VALID_BLOCKS).find((b) => b.id.equals(prev));
     if (!parent) return fail('share_stale');
-    const s = this.#admit(share, parent, fresh, 'share_time_ahead', false);
+    const s = this.#admit(share, parent, fresh, 'share_time_ahead', false, null, alone);
     return s.ok ? { ok: true, id: s.id } : fail(s.reason);
   }
 
@@ -378,7 +404,8 @@ export class ShareDag {
   // Returns { ok: false, reason, index } or { ok: true, dagRoot, newWork, matured, ... }:
   // the block's DAG root, the work committed for the first time and the commitments that have
   // left every window.
-  checkShares(shares, bits, fresh = new Set(), known = null) {
+  // alone: this is one share that came by itself, in no block (#admit `worked`).
+  checkShares(shares, bits, fresh = new Set(), known = null, alone = false) {
     const fail = (reason, index = -1) => ({ ok: false, reason, index });
     if (!Array.isArray(shares)) return fail('malformed:shares');
     if (shares.length > MAX_BLOCK_SHARES) return fail('block_share_count');
@@ -399,7 +426,7 @@ export class ShareDag {
       if (Object.keys(share).some((k) => !['header', 'coinbase', 'template'].includes(k))) return fail('malformed:share', i);
       const parent = recent.find((b) => b.id.equals(prev));
       if (!parent) return fail('share_stale', i);
-      const s = this.#admit(share, parent, fresh, 'share_time_ahead', true, known);
+      const s = this.#admit(share, parent, fresh, 'share_time_ahead', true, known, alone);
       if (!s.ok) return fail(s.reason, i);
       if (last && Buffer.compare(last, s.id) >= 0) return fail('share_order', i);
       last = s.id;
@@ -576,6 +603,11 @@ export class ShareDag {
     if (!block || !Array.isArray(block.shares) || !Array.isArray(block.seats) || Object.keys(block).some((k) => !['header', 'coinbase', 'template', 'shares', 'seats', 'next'].includes(k))) return fail('malformed:block');
     const tip = this.tip;
     const fresh = new Set();
+    // How far the check of the last block came (read by the node, which keeps what a block
+    // was refused for: node.js #remember): 'head' until its seats are looked at (its own
+    // header and parts, its shares: nothing of a seat has been read), 'seats' while they
+    // are judged, in order, 'rest' after. It decides nothing here.
+    this.#stage = 'head';
     // The block's own header first: its proof of work is the cheapest thing to check.
     const mine = this.#admit(block, tip, fresh, 'block_time_ahead');
     if (!mine.ok) return fail(mine.reason);
@@ -601,9 +633,11 @@ export class ShareDag {
     const { dagRoot, newWork, matured, kept, end, base, frontier, windowWork } = shares;
     if (!block.template.dagRoot.equals(dagRoot)) return fail('dag_root');
     // The seats it names for the next block, under its template.
+    this.#stage = 'seats';
     const seated = this.checkSeats(block.seats, fresh);
     if (!seated.ok) return seated;
     if (!Buffer.isBuffer(block.template.seatRoot) || !seatRoot(seated.seats.map((s) => s.id)).equals(block.template.seatRoot)) return fail('seat_root');
+    this.#stage = 'rest';
 
     const top = mine.entry.work;
     const window = [];

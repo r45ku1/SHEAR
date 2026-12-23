@@ -12,7 +12,7 @@ This is an attribution. It is not a licence grant and adds no terms to any compo
 
 ## Shear's own licence
 
-Shear is released under the MIT License ([LICENSE](../LICENSE)): `Copyright (c) 2026 Shear contributors` (decision 8). The same licence is declared in `package.json` (`"license": "MIT"`), in both Shear crates (`shear_admit`, `shear-fs1`: `license = "MIT"`), and in `contracts/Reserve.sol` (`SPDX-License-Identifier: MIT`). The Windows and macOS wallet runners said `Copyright (C) 2026 com.shear. All rights reserved.`, which names a bundle ID rather than the licensor and reads as a proprietary claim. They now say `Copyright (C) 2026 Shear contributors. MIT License.`, and so do the wallet's About screen and the README.
+Shear is released under the MIT License ([LICENSE](../LICENSE)): `Copyright (c) 2026 Shear contributors` (decision 8). The same licence is declared in `package.json` (`"license": "MIT"`) and in both Shear crates (`shear_admit`, `shear-fs1`: `license = "MIT"`). The Windows and macOS wallet runners said `Copyright (C) 2026 com.shear. All rights reserved.`, which names a bundle ID rather than the licensor and reads as a proprietary claim. They now say `Copyright (C) 2026 Shear contributors. MIT License.`, and so do the wallet's About screen and the README.
 
 Contributions are made under the [Developer Certificate of Origin 1.1](../CONTRIBUTING.md): every commit carries a `Signed-off-by:` line from its author, and the `dco` workflow checks it on pull requests.
 
@@ -21,7 +21,7 @@ Contributions are made under the [Developer Certificate of Origin 1.1](../CONTRI
 - MIT, ISC, BSD-1/2/3-Clause, Zlib, Unicode-3.0, CC0-1.0, MIT-0 and Unlicense are permissive and only require keeping the notice.
 - Apache-2.0 (OpenSSL, AndroidX, Kotlin, Tink, many crates' second option) needs its licence text and any NOTICE shipped. No shipped Apache component carries a NOTICE file except ZXing, whose NOTICE is carried.
 - MPL-2.0 (`@ethereumjs/evm`, `mpt`, `rlp`, `statemanager`, `util`) is file-level copyleft. Shear ships those files unmodified, as JavaScript source in `node_modules`, so the source is available by construction. Shear's own files that call them stay MIT (an MPL "Larger Work"). If anyone patches those files, the patches are MPL-2.0.
-- GPL-3.0: the Solidity compiler inside `solc` (`soljson.js`) is GPL-3.0. It is only used to compile `contracts/Reserve.sol` and by one test. It was a runtime dependency, so every node zip, wallet sidecar and distro pack shipped it. It is now a devDependency and every packer leaves development-only npm packages out.
+- GPL-3.0: the Solidity compiler `solc` (`soljson.js`) is no longer used. No `package.json` or lock file names it, and the one contract it compiled (`contracts/Reserve.sol`, MIT by its own SPDX line) stays in the tree as an example that nothing compiles. It was once a runtime dependency that every node zip, wallet sidecar and distro pack shipped (finding 1).
 - GPL-3.0 with the GCC Runtime Library Exception: Shear's own Windows and Linux binaries link libgcc and libstdc++ statically (decision 4, extended to Linux on 2026-10-14). No pack ships the GCC runtime libraries. The prebuilt Node.js binary still loads the copy installed on the user's system.
 
 Not covered by Shear's MIT licence, and not relicensable by it: the commercial Nevia and Urema typefaces (no longer in the repository tree, decision 1), the RandomX audit reports (no longer in the repository, decision 2), and Google's ML Kit and Play services binaries inside the Android APK (shipped under Google's terms, decision 3).
@@ -35,7 +35,7 @@ Not covered by Shear's MIT licence, and not relicensable by it: the commercial N
 | Wallet Linux, Arch, Fedora zips | `wallet/pack/pack_linux_de.sh`, `.github/workflows/wallet-linux.yml`, `.github/workflows/wallet-release.yml` | root notices and `RUNTIME-VERSIONS.txt`; `lib/licenses/<libsodium>/` from the distro package; the sidecar's `runtime/licenses/` |
 | Wallet macOS sidecar | `wallet/pack/stage_macos_sidecar.py` | notices, `RUNTIME-VERSIONS.txt` and `runtime/licenses/node/` inside the sidecar folder |
 | Wallet Android APK | Flutter, `crypto/native/build-android-libsodium.sh` | the licence screen (below); the libsodium version comes from `wallet/android/libsodium.lock.json` |
-| Distro tarballs (wallet CLI, desktop) | `scripts/packaging/stage_packs.py` | `share/doc/shear/` in every tarball, with `share/doc/shear/runtime/<binary>/` for libsodium, and `share/doc/shear/RUNTIME-VERSIONS.txt` |
+| Distro tarballs (wallet desktop) | `scripts/packaging/stage_packs.py` | `share/doc/shear/` in every tarball, with `share/doc/shear/runtime/<binary>/` for libsodium, and `share/doc/shear/RUNTIME-VERSIONS.txt` |
 | Wallet apps: Android, iOS, macOS, Linux, Windows | Flutter | Closure → About and licences opens Flutter's licence page. Flutter adds its own NOTICES (engine, Dart runtime, every Dart package's LICENSE). `wallet/assets/licenses/THIRD_PARTY_NOTICES.txt` adds everything else: the attribution, Shear's licence, the Rust crates and Rust standard library in `libshear_admit`, libsodium, RandomX, Node.js and the npm packages of the desktop sidecar, the Android libraries with the ML Kit and Google APIs terms, the iOS pods at their `Podfile.lock` versions, and Dart licence files Flutter does not collect (pointycastle's `licenses/`, `LICENSE-other.md` in image and archive, ZXing) |
 
 Each packer refuses to finish if a notice is missing, and refuses `node_modules/solc/`. A host binary whose licence cannot be found also stops the pack. Set `SHEAR_RUNTIME_LICENSE_<NAME>` to point at it, or rely on the copies under `LICENSES/third-party/` for Node.js, libsodium and OpenSSL.
@@ -72,7 +72,7 @@ To refresh after a dependency change: `npm ci`, `cargo fetch` for both workspace
 
 ## Findings fixed
 
-1. **GPL-3.0 compiler shipped in every release.** `solc` (wrapper MIT, `soljson.js` GPL-3.0) was a runtime dependency, and the packers copied all of `node_modules`. It is now a devDependency, and the packers drop every package `package-lock.json` marks `dev`.
+1. **GPL-3.0 compiler shipped in every release.** `solc` (wrapper MIT, `soljson.js` GPL-3.0) was a runtime dependency, and the packers copied all of `node_modules`. It was first made a devDependency, with the packers dropping every package `package-lock.json` marks `dev`, and was later removed altogether (see the change of 2026-12-18 below).
 2. **No third-party notices in any release artifact.** No zip, tarball or app carried the BSD, MIT, ISC or Apache texts that RandomX, curve25519-dalek, subtle, libsodium, OpenSSL, Node.js, the npm packages and the crates require in binary redistributions. They are all in `THIRD_PARTY_NOTICES.txt` now, and every packer ships it with `LICENSES/`.
 3. **The wallet had no licence screen.** It now has Closure → About and licences, which registers the bundled notices with `LicenseRegistry`.
 4. **Vendored notice understated the holders.** `crypto/native/vendor/monero-oxide-77788c3/THIRD_PARTY_NOTICES.txt` said only "Copyright Luke Parker". generalized-bulletproofs is also `Copyright (c) 2025 monero-oxide Developers`. Fixed. The upstream LICENSE files themselves were already byte-identical to monero-oxide `77788c3`.
@@ -131,7 +131,7 @@ Ruled by Raskul on 2026-10-14, 16:45–16:52 BST.
     **Decision:** accept.
     **Done:** retired. The C ShearK-Miner and its root certificates are removed from the tree, so no Shear binary carries them and the inventory no longer lists them.
 12. **Holderless MIT files.** `solc`'s MIT file reads `Copyright (c) 2016` and `@ethereumjs/common`'s reads `Copyright (c) 2015`, with no holder.
-    **Decision:** accept as shipped. `solc` is development-only.
+    **Decision:** accept as shipped. `solc` was development-only then; both packages have since been removed.
 
 ## Still open
 

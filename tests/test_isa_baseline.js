@@ -422,7 +422,7 @@ describe('x86_64 ISA baseline', () => {
     ].join('\n');
     const stepsOf = {
       'wallet-windows.yml': ['      - name: Node sidecar addons, GNU toolchain', '      - name: Wallet library and prover for the bundle, GNU toolchain', '      - name: Build Windows release'],
-      'wallet-release.yml': ['      - name: Node sidecar addons, GNU toolchain', '      - name: Wallet library and prover for the bundle, GNU toolchain', '      - name: Build Windows GUI + CLI'],
+      'wallet-release.yml': ['      - name: Node sidecar addons, GNU toolchain', '      - name: Wallet library and prover for the bundle, GNU toolchain', '      - name: Build Windows GUI'],
     };
     for (const [f, steps] of Object.entries(stepsOf)) {
       const text = read(`.github/workflows/${f}`).replace(/\r\n/g, '\n');

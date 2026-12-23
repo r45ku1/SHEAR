@@ -596,7 +596,9 @@ test('a replay a block at a time waits on a block it cannot have, and once a rul
   assert.deepEqual([replay.pending('time_budget').status, replay.pending('time_budget').reason], ['pending', 'time_budget']);
   // Block 6 comes with another header: a broken rule ends the replay there.
   const header = Buffer.from(node.block(6).header);
-  header[112] ^= 1;
+  // (A byte of the body root: no coinbase is under that header. A byte of the nonce gives
+  // another header that can show the work too, where the work asked is small.)
+  header[52] ^= 1;
   const bad = (h) => (h === 6 ? { ...node.block(6), header } : node.block(h));
   const stopped = replay.step(bad);
   assert.deepEqual([stopped.status, stopped.at, replay.height, replay.broken], ['mismatch', 6, 5, true]);

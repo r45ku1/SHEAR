@@ -1,9 +1,10 @@
 // R43 (kind check across every output), on the QUILL rules. A QUILL output is a bare note
 // commitment with no kind of its own; what a block item is comes from the transaction's kind, one
 // of a closed set (a plain spend names none: lock, batch, claim, reserve). The ledger checks that
-// by name for every item of a block, and for every spend inside a batch, before it counts a
-// byte or reads a proof, so a kind outside the set is refused as such (`tx_kind`) at the
-// mempool and in a block, and never rides along unchecked. Driven through QNode.submitTx and
+// by name for every item, and for every spend inside a batch, before it counts a byte or reads a
+// proof, so a kind outside the set is refused as such (`tx_kind`) at the mempool. In a block it is
+// refused before that: no body can be written with such an item, so the block is not its header's
+// (`malformed:qr_tx_kind`). It never rides along unchecked. Driven through QNode.submitTx and
 // QNode.acceptBlock on a developer node.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,7 +56,7 @@ test('attack: a batch with a kind on one of its spends is refused by name at the
   assert.deepEqual(s.node.submitTx(batch), { ok: true }, 'the honest batch is taken');
 });
 
-test('attack: a block carrying an item of an unknown kind is refused by name, at that item, and changes nothing', () => {
+test('attack: a block carrying an item of an unknown kind is refused for the kind before it is judged, and changes nothing', () => {
   const s = scene();
   const { node, clock, alice, miner } = s;
   const spend = honestQTx({ ledger: node.ledger, ...s.spendOf(s.coins[0]) }).tx;
@@ -72,7 +73,7 @@ test('attack: a block carrying an item of an unknown kind is refused by name, at
   // The block maker swaps in a copy of the claim whose kind names no transaction kind.
   const block = attackDagWire(made.block, 'txs', (list) => list.map((one, i) => (i === at ? attackQTx(one, 'kind', () => 'mint') : one)));
   const before = nodeState(node);
-  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'tx_kind', index: at });
+  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'malformed:qr_tx_kind', index: -1 });
   assert.deepEqual(nodeState(node), before, 'a refused block changes nothing');
   assert.equal(node.acceptBlock(made.block).ok, true, 'the honest block is taken');
   assert.equal(miner.mine().r.ok, true);

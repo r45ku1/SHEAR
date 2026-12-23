@@ -8,10 +8,10 @@
 // no time and no nonce, so one search keeps one key. A share's commitment is under its body
 // root, so every share has its own key.
 import { randomBytes } from 'node:crypto';
-import { shearHash, shearHashBatchNow, hashBatchNowBytes, hashBackendKind, hashBackendName, hashKeyBuilds } from '../shear_hash.js';
+import { shearHash, shearHashBatch, shearHashBatchNow, hashBatchNowBytes, hashBatchBytesFor, hashBatchWorkers, hashBackendKind, hashBackendName, hashKeyBuilds } from '../shear_hash.js';
 import { verifySpareBytes } from '../hash_lane.js';
 import { QHEADER_LEN } from './block.js';
-import { REAL_POW, HASH_ANEW, HASH_AHEAD, HASH_AHEAD_DROP } from './ledger.js';
+import { REAL_POW, HASH_ANEW, HASH_AHEAD, HASH_AHEAD_LATER, HASH_AHEAD_DROP, BESIDE } from './ledger.js';
 
 // How many headers' hashes are kept. A share has its own RandomX key, so its hash costs a key
 // set-up each time (section 29); the same header is asked for more than once (a share when a
@@ -19,7 +19,7 @@ import { REAL_POW, HASH_ANEW, HASH_AHEAD, HASH_AHEAD_DROP } from './ledger.js';
 // a held block when it is held and again when its branch is taken).
 export const POW_MEMO = 4096;
 const memo = new Map();
-const stats = { hashed: 0, reused: 0, covered: 0, waited: 0, ahead: 0, dropped: 0 };
+const stats = { hashed: 0, reused: 0, covered: 0, waited: 0, ahead: 0, later: 0, dropped: 0 };
 // The headers whose kept hash was made ahead of its check (shearHashPowAhead) and has not been
 // asked for since. One that is asked for, hashed by itself or no longer kept is not among them.
 const unasked = new Set();
@@ -36,19 +36,31 @@ const keep = (key, hash) => {
 // The proof-of-work hash of a header: 32 bytes. Throws when no digest could be made; it never
 // returns a made-up one. The hash of a header is a fixed value: one made before is given
 // again, the caller's own copy each time. Only a digest is kept, never a failure.
-export function shearHashPow(header) {
+// (`kept` false: a hash made here is not kept, node.js QNode.unkept. `timed`: a hash made
+// here is made as one made anew is, below; a node's checks ask for that, a search does not.)
+export function shearHashPow(header, kept = true, timed = false) {
   if (!Buffer.isBuffer(header) || header.length !== QHEADER_LEN) throw new Error('qr_header_len');
   const key = header.toString('latin1');
-  const kept = memo.get(key);
-  if (kept !== undefined) {
-    memo.delete(key);
-    memo.set(key, kept);
-    unasked.delete(key);
+  const held = memo.get(key);
+  if (held !== undefined) {
+    // (Not kept: what is kept is left as it was found, one made ahead and not asked for
+    // since still to be dropped with its sync.)
+    if (kept) {
+      memo.delete(key);
+      memo.set(key, held);
+      unasked.delete(key);
+    }
     stats.reused += 1;
-    return Buffer.from(kept);
+    return Buffer.from(held);
   }
+  // For a node's check, made as one made anew is (hashAnew): a header whose key the addon
+  // has in place waits the set-up out. The key in place is that of the header hashed last
+  // on this thread, whatever became of that hash, and the cost of a check is not to depend
+  // on what the node hashed before it. A header's key is its own, so a block's seats and a
+  // sync's headers wait for nothing. A search (many nonces under one key) is not a check.
+  if (timed) return hashAnew(header, kept, false);
   const hash = hashNow(header);
-  keep(key, hash);
+  if (kept) keep(key, hash);
   return hash;
 }
 // The hash made now, whatever is kept, and not kept itself.
@@ -105,6 +117,10 @@ export const powProbe = { builds: () => hashKeyBuilds() };
 // once every COVER_EVERY_MS, before the header that comes then.
 export const KEY_IN_PLACE = 0.6;
 export const COVER_EVERY_MS = 60_000;
+// The least part of a set-up's cost (ANEW_CHECK_MS, or the wait where that is shorter) a hash
+// takes when its key was set up for it on a host grown quicker (hashTimed); a hash with its
+// key in place takes far less.
+export const QUICK_SET_UP = 0.25;
 // How many set-ups' times are kept; what a share's check is taken to cost (peer.js
 // shareCheckMs, which a test holds equal); and how many times that, or the quickest
 // set-up timed, the wait may be at the most.
@@ -112,7 +128,7 @@ export const COVER_SAMPLES = 5;
 export const ANEW_CHECK_MS = 230;
 export const ANEW_WAIT_TIMES = 2;
 // What the last set-ups took, in ms, and the backend they were made on.
-const setUps = { backend: null, ms: [], at: 0 };
+const setUps = { backend: null, ms: [], at: 0, quick: 0 };
 const timed = (took) => {
   setUps.ms.push(took);
   if (setUps.ms.length > COVER_SAMPLES) setUps.ms.shift();
@@ -123,18 +139,40 @@ function cover() {
   stats.covered += 1;
   return powClock.now() - from;
 }
-function hashAnew(header) {
+// (`kept` false: the hash is not kept either, node.js verifyAnew.)
+function hashAnew(header, kept = true, periodic = true) {
   if (!Buffer.isBuffer(header) || header.length !== QHEADER_LEN) throw new Error('qr_header_len');
   if (hashBackendKind() !== 'native') return hashNow(header);
+  // While this program does work for a sync beside its one thread (hashes on the addon's
+  // threads, shearHashPowLater; a verifier process that checks proofs ahead, BESIDE), a set-up
+  // takes longer than one made alone, and the wait of a header with its key in place, which
+  // is as long as set-ups made alone were, would be the shorter: the time would tell that the
+  // key was in place (PA rounds 2 and 3). So a header of a key drawn here is hashed first: the
+  // header then needs its set-up at every node, made under the same load, and none waits.
+  // Nothing of it is timed. It costs one more set-up and hash for as long as that work runs.
+  if (powLater.flying > 0 || BESIDE.size > 0) {
+    cover();
+    const hash = hashNow(header);
+    if (kept) keep(header.toString('latin1'), hash);
+    return hash;
+  }
+  return hashTimed(header, kept, periodic);
+}
+function hashTimed(header, kept = true, periodic = true) {
   const backend = hashBackendName();
   const now = powClock.now();
+  // (`periodic` false, the node's plain checks: the cover that is timed once a minute is
+  // not made here. It belongs to the hashes made anew, which every node makes for what
+  // its peers send; made in the judging of a block as well, it would fall there at one
+  // node and not at another, by what each was sent in the minute before.)
   if (setUps.backend !== backend) {
     setUps.backend = backend;
     setUps.ms = [];
     setUps.at = now;
+    setUps.quick = 0;
     cover();
     timed(cover());
-  } else if (now - setUps.at >= COVER_EVERY_MS) {
+  } else if (periodic && now - setUps.at >= COVER_EVERY_MS) {
     setUps.at = now;
     timed(cover());
   }
@@ -144,12 +182,25 @@ function hashAnew(header) {
   const from = powClock.now();
   const hash = hashNow(header);
   const took = powClock.now() - from;
-  if (powProbe.builds() !== builds && took >= KEY_IN_PLACE * setUp) timed(took);
-  else {
+  const made = powProbe.builds() !== builds;
+  if (made && took >= KEY_IN_PLACE * setUp) {
+    setUps.quick = 0;
+    timed(took);
+  } else {
     stats.waited += 1;
     while (powClock.now() - from < setUp);
+    // A set-up that was made here, and was quicker than the wait takes one to be: the times
+    // were taken when the host was slower. After as many of these in a row as times are
+    // kept, the next hash takes them anew (its two covers), so a wait learnt under a
+    // moment's load does not stay for a whole sync of headers. It is told from a header
+    // whose key was in place by its time, not by the count of set-ups, which rises as well
+    // when a miner beside the node sets a key up: a hash alone takes a small part of what
+    // a set-up is taken to cost (under QUICK_SET_UP of ANEW_CHECK_MS, or of the wait where
+    // that is shorter), however long the wait has grown. They are counted since the last
+    // set-up timed, with nothing in between setting the count back.
+    if (made && took >= QUICK_SET_UP * Math.min(setUp, ANEW_CHECK_MS) && ++setUps.quick >= COVER_SAMPLES) setUps.backend = null;
   }
-  keep(header.toString('latin1'), hash);
+  if (kept) keep(header.toString('latin1'), hash);
   return hash;
 }
 Object.defineProperty(shearHashPow, HASH_ANEW, { value: hashAnew });
@@ -173,6 +224,9 @@ function aheadMay() {
   const asked = String(powAhead.env()?.SHEAR_HASH_AHEAD || '').trim().toLowerCase();
   if (asked === 'off' || asked === '0') return false;
   if (powAhead.held) return true;
+  // (The same threads' caches as shearHashPowLater's: where it has filled them all, they are held.)
+  const workers = powLater.workers();
+  if (workers !== null && powLater.held >= workers) return true;
   const cost = hashBatchNowBytes();
   return cost !== null && powAhead.spare() >= cost + AHEAD_SPARE_BYTES;
 }
@@ -193,6 +247,8 @@ export function shearHashPowAhead(headers) {
   }
   if (digests === null) return 0;
   powAhead.held = true;
+  // (The same threads' caches as shearHashPowLater's: those this batch filled are held.)
+  powLater.held = Math.max(powLater.held, Math.min(need.size, powLater.workers() ?? 0));
   let made = 0;
   [...need.keys()].forEach((key, i) => {
     const hash = digests[i];
@@ -206,6 +262,92 @@ export function shearHashPowAhead(headers) {
   return made;
 }
 Object.defineProperty(shearHashPow, HASH_AHEAD, { value: shearHashPowAhead });
+// The same hashes made off the caller's thread: the promise resolves when they are made and
+// kept (to how many), and the caller's thread runs meanwhile. For a node that syncs: the hashes
+// of a run of headers, and of the seats of the blocks that wait, are made here before their
+// checks, which then read them at no cost: headers are hashed off the node's thread, in
+// batches, so the node keeps serving its wallets and peers while it checks.
+// threads: the most of the addon's threads to use at once, so that the machine keeps a core for
+// the caller and for what else it runs: the headers are handed over that many at a time, and
+// the addon uses no more threads than a batch has headers. The same rules as above: only a
+// whole digest is kept, what is made is marked as never asked for (shearHashPowDrop lets go of
+// it), and where the addon has no such way, where it fails or where the memory is not there,
+// nothing is made. With memory for fewer threads than were asked for, fewer are used
+// (laterThreads).
+// The promise never rejects. It has stop(): no more batches are begun.
+// flying: how many batches are on the addon's threads now (hashAnew reads it).
+export const powLater = {
+  held: 0,
+  flying: 0,
+  bytes: (threads) => hashBatchBytesFor(threads),
+  workers: () => hashBatchWorkers(),
+  batch: (headers) => shearHashBatch(headers),
+};
+// How many threads the hashes are made on: as many as were asked for, no more than the addon
+// has (a batch of more headers than it has threads is no quicker, and its headers wait in it
+// where they cannot be stopped), and no more than there is memory for: each thread that has
+// not hashed yet needs its cache, with AHEAD_SPARE_BYTES left free. 0: none, the way is off.
+function laterThreads(threads) {
+  const asked = String(powAhead.env()?.SHEAR_HASH_AHEAD || '').trim().toLowerCase();
+  if (asked === 'off' || asked === '0') return 0;
+  const workers = powLater.workers();
+  if (workers === null) return 0;
+  let n = Math.min(threads, workers);
+  if (n <= powLater.held) return n;
+  const spare = powAhead.spare();
+  for (; n > powLater.held; n--) {
+    const cost = powLater.bytes(n);
+    const held = powLater.held > 0 ? powLater.bytes(powLater.held) : 0;
+    if (cost !== null && held !== null && spare >= cost - held + AHEAD_SPARE_BYTES) return n;
+  }
+  return powLater.held;
+}
+export function shearHashPowLater(headers, threads = 1) {
+  let stopped = false;
+  const made = (async () => {
+    if (!Array.isArray(headers) || !Number.isSafeInteger(threads) || threads < 1) return 0;
+    const need = new Map();
+    for (const header of headers) {
+      if (!Buffer.isBuffer(header) || header.length !== QHEADER_LEN) continue;
+      const key = header.toString('latin1');
+      if (!memo.has(key)) need.set(key, header);
+    }
+    const width = need.size === 0 ? 0 : laterThreads(threads);
+    if (width === 0) return 0;
+    const list = [...need];
+    let count = 0;
+    for (let i = 0; i < list.length && !stopped; i += width) {
+      const part = list.slice(i, i + width);
+      let digests;
+      try {
+        powLater.flying += 1;
+        digests = await powLater.batch(part.map(([, header]) => header));
+      } catch {
+        return count;
+      } finally {
+        powLater.flying -= 1;
+      }
+      if (!Array.isArray(digests) || digests.length !== part.length) return count;
+      powLater.held = Math.max(powLater.held, part.length);
+      part.forEach(([key], k) => {
+        const hash = digests[k];
+        // (One the caller's thread hashed meanwhile is its own: asked for, and kept as that.)
+        if (!Buffer.isBuffer(hash) || hash.length !== 32 || hash.every((b) => b === 0) || memo.has(key)) return;
+        keep(key, hash);
+        unasked.add(key);
+        count += 1;
+      });
+      stats.hashed += part.length;
+      stats.later += part.length;
+    }
+    return count;
+  })().catch(() => 0);
+  made.stop = () => {
+    stopped = true;
+  };
+  return made;
+}
+Object.defineProperty(shearHashPow, HASH_AHEAD_LATER, { value: shearHashPowLater });
 // What was made ahead for these headers and never asked for is kept no longer
 // (HASH_AHEAD_DROP, ledger.js). A list of seats that is refused part way has seats after the
 // refused one whose hashes were made with its round. Hashed one at a time they would not have

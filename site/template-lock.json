@@ -1,7 +1,7 @@
 {
   "pages": {
     "site/b2b/index.html": {
-      "skeleton": "f3149a701e4b7498d8bfa6fff011df4027d2646ae98dd5c8d635a468a20241e2",
+      "skeleton": "2c4523a1a130dfcad3cd56bf13dc2b67ac890a0ab54239424b16755d9366c4c4",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "dag/index.html": {
@@ -17,7 +17,7 @@
       "style": "b3eacbaed8011e9d4b4b55d98ba48c17fc91eaafde6d4550bc2ee0f3357273ff"
     },
     "site/p2p/index.html": {
-      "skeleton": "f3149a701e4b7498d8bfa6fff011df4027d2646ae98dd5c8d635a468a20241e2",
+      "skeleton": "2c4523a1a130dfcad3cd56bf13dc2b67ac890a0ab54239424b16755d9366c4c4",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "pool/public/index.html": {
@@ -33,51 +33,51 @@
       "style": "0e974e41ab2086b6b50b1ca5389aec75d4d765b6d03e25cdbacde20800ed33da"
     },
     "site/r2r/index.html": {
-      "skeleton": "f3149a701e4b7498d8bfa6fff011df4027d2646ae98dd5c8d635a468a20241e2",
+      "skeleton": "2c4523a1a130dfcad3cd56bf13dc2b67ac890a0ab54239424b16755d9366c4c4",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "site/index.html": {
-      "skeleton": "d51bf720b5c19b690db151d648e73f8c1caac4f9753d7700a421f90d4def7d50",
+      "skeleton": "5bc672a850236a9eab95e6fe5a90fef28a7145f9cd2bc9167a22401c7999654b",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "site/docs/index.html": {
-      "skeleton": "61aac4a0952e648493d43c2ad15c4b312a03e415e320732977d504b7b502673c",
+      "skeleton": "715579b65f6b1ce69bb5d0ee157cdc629b0c8c205de05e565c2709357dc318e4",
       "style": "99e0b7f1f1e516a861f1a34caefc57d2584ebc358bfaa42e4b467d1869edbdbe"
     },
     "site/get-started.html": {
-      "skeleton": "18da60095943776f98ccf764aa848de884ee2d9a0dbdff216d2fcfa39adf29e8",
+      "skeleton": "788307f94ca6f08f9d47e5a4bdd9976187477e4928844ad87e56f13e9832a738",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "site/governance.html": {
-      "skeleton": "00f00ad3f28513be3863987efc7fe546027409715453257abbe21f386d8a0ee6",
+      "skeleton": "15f1fcb49b541670a4027d994e74fb824e7d5d0fd2e2781305d392d71dc4689e",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "site/mine.html": {
-      "skeleton": "51ccbc8afd71492d1812c3ce17cc5c4eda20874918c54a1ed1ac2a229303e317",
+      "skeleton": "78634238167e5ed88f031ade42a8f8f209c9da369e4bcbceeae55105e7dca724",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "site/miner/index.html": {
-      "skeleton": "54bfdeade671b73b3a0f6fdc8ba9614585dace852976edcc40023e9c191bf0b2",
+      "skeleton": "7b7607297c5b59700113766b1ccc5a0a49e81400a93dab2a6ca5ff1773a8535f",
       "style": "0d1a9c3299687be627ef57bdd5c37f7194f42a757440d2a782d80353834e429a"
     },
     "site/network.html": {
-      "skeleton": "9cda369f933926995182fd852af934cf48208dcb7382a11d284e55900684cd39",
+      "skeleton": "92df524a4cf1a0b92863b4890dd23a035a4cf494106dd9da59ebb7b4ccc74cfd",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "site/node/index.html": {
-      "skeleton": "086fc74f48f416039866de0d50dec5f649e0c4bca24c3529374ac1eedc215e76",
+      "skeleton": "b7ddec2a0a88d816331adb540efb756b990f5ed3ef6b74443847d25cb01da8ed",
       "style": "5aae7de3b4d1515b536ef53d3bf66676a1ae9230dc5f9c773e7754d56e2d2fcc"
     },
     "site/privacy.html": {
-      "skeleton": "fc2df3b9a3a21e2969a30f52f1d3cc5709e4ad155378b2e7d944bd514351c192",
+      "skeleton": "7cadea4ea0289ac818e042925f62d902d7804bbd054a6d167a5afeb440acb145",
       "style": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "site/wallet/index.html": {
-      "skeleton": "ce9c960eef06783285b3cf0a7bc22f1982de3c1d041a7a9e822aaa3c194580c3",
+      "skeleton": "b8f55599f745571372c94e99cd173e4525ea8c8ea8f762d5f86865ac1ad487e4",
       "style": "4a410ccd78e0094693bde09c7fc8dcf9472c96fa67b4dbd3141e1ef411503ba7"
     },
     "site/whitepaper/index.html": {
-      "skeleton": "0b3255a633e4bd6c8b960f0ce4c2f5757246dfd100077fa152b67c37c778f670",
+      "skeleton": "7871fbf0cd70754288f64bc3b5cc3854cfd22c66a12a205da9a3c38ccd325ead",
       "style": "f94512feb33795b0bbb7d81897f6619b337b585dad32aa507bd89e124ce48a0b"
     },
     "vortices/index.html": {

@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const node = fs.readFileSync(path.join(here, '../node/index.html'), 'utf8');
 
 describe('shear.digital/node page', () => {
-  it('documents sequential blank-to-tip sync, the 11.2.0 packs on the latest release, and build-from-source', () => {
+  it('documents sequential blank-to-tip sync, the 11.3.1 packs on the latest release, and build-from-source', () => {
     assert.match(node, /data-theme="dark"/);
     assert.match(node, /sequential|height 1, 2, 3/);
     assert.match(node, /node up:/);
@@ -16,7 +16,7 @@ describe('shear.digital/node page', () => {
     assert.doesNotMatch(node, /export SHEAR_BOOTSTRAP=1/);
     assert.match(node, /The node syncs from genesis to the tip from the public seeds/);
     assert.doesNotMatch(node, /--bootstrap|snapshot|bootstrap/i);
-    assert.match(node, /<h3>Download Shear Sentinel 11\.2\.0<\/h3>/);
+    assert.match(node, /<h3>Download Shear Sentinel 11\.3\.1<\/h3>/);
     assert.match(node, /href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest"/);
     assert.doesNotMatch(node, /not published yet|Shear Sentinel v19|product 19\.0|[Nn]ode pin/);
     assert.doesNotMatch(node, /Sentinel v18/);

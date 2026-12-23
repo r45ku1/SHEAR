@@ -118,7 +118,7 @@ describe('shear.digital/docs', () => {
     assert.match(docs, /content\.js\?v=37/);
     assert.doesNotMatch(docs, /shear-wallet-0\.71/);
     assert.doesNotMatch(content, /shear-wallet-0\.71/);
-    assert.match(content, /Continuum 11\.2\.0/);
+    assert.match(content, /Continuum 11\.3\.0/);
     assert.doesNotMatch(docs, /releases\/tag\/0\.\d+/);
     assert.doesNotMatch(content, /releases\/tag\/0\.71/);
     assert.doesNotMatch(docs, /releases\/download\/0\.71\/shear-wallet-0\.71-windows\.zip/);
@@ -126,7 +126,7 @@ describe('shear.digital/docs', () => {
     assert.doesNotMatch(docs, /Git tag v16/);
     assert.doesNotMatch(content, /Git tag v16/);
     assert.doesNotMatch(content, /not published yet/);
-    assert.match(content, /Continuum 11\.2\.0 for Windows, Linux, Arch Linux and Android/);
+    assert.match(content, /Continuum 11\.3\.0 for Windows, Linux, Arch Linux and Android/);
     assert.doesNotMatch(content, />Release 0\.72</);
     assert.doesNotMatch(content, /on release 0\.72/);
     assert.doesNotMatch(content, /testnet-v11/);
@@ -145,9 +145,9 @@ describe('shear.digital/docs', () => {
     assert.match(content, /Remove vortice/);
     assert.match(content, /this wallet only/);
     assert.match(content, /vort1 origin/);
-    assert.match(content, /Wallet<\/th><td>Continuum 11\.2\.0/);
+    assert.match(content, /Wallet<\/th><td>Continuum 11\.3\.0/);
     assert.doesNotMatch(content, /Wallet pin<\/th><td>0\.55</);
-    assert.match(content, /Version <strong>11\.2\.0<\/strong>, for Windows, Linux, Arch Linux and Android\./);
+    assert.match(content, /Version <strong>11\.3\.0<\/strong>, for Windows, Linux, Arch Linux and Android\./);
     assert.doesNotMatch(content, /releases\/download\/0\.62\/shear-wallet-0\.62-macos\.dmg/);
     assert.doesNotMatch(docs, /releases\/download\/0\.62\/shear-wallet-0\.62-macos\.dmg/);
     assert.doesNotMatch(content, /shear-wallet-0\.55\.1-macos\.dmg/);
@@ -157,7 +157,7 @@ describe('shear.digital/docs', () => {
     assert.doesNotMatch(content, /Wallet pin<\/th><td>0\.33/);
     const readme = fs.readFileSync(path.join(here, '../../README.md'), 'utf8');
     // The README gives the mainnet release (tests/test_readme_mainnet.js holds the rest).
-    assert.match(readme, /Version 11\.2\.0/);
+    assert.match(readme, /Continuum 11\.3\.0, Shear Sentinel 11\.3\.1 and ShearK-Miner 11\.2\.0 are on the latest release page/);
     assert.match(readme, /https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest/);
     assert.doesNotMatch(readme, /Wallet pin|Shear Sentinel v19|product 19\.0|Git tag `v16`|The v19 prebuilt/);
     assert.doesNotMatch(readme, /releases\/tag\/0\.71/);
@@ -185,7 +185,7 @@ describe('shear.digital/docs', () => {
     assert.match(content, /Each block pays its whole total \(pot, hash bonus and levy/);
     assert.match(content, /a public or added node/);
     assert.doesNotMatch(content, /Connect Bare/i);
-    assert.match(content, /Continuum 11\.2\.0 is this wallet\./);
+    assert.match(content, /Continuum 11\.3\.0 is this wallet\./);
     assert.match(content, /node is the book/);
     assert.match(content, /password-sealed <code>shewall\.bin<\/code>/);
     assert.match(content, /shear-mainnet-q1/);

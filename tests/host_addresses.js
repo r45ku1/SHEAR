@@ -1,6 +1,6 @@
 /**
  * Host address reader shared by the address checks (Raskul, 3 Nov 2026, host address rule).
- * The four public hosts kept for mainnet (shear-pool, p2p-a, p2p-b, p2p-c) are listed once, in
+ * The one public host kept by address for mainnet (shear-netcup) is listed once, in
  * config/public_hosts.json, the only exemption. Every other host is named by alias.
  * A finding is a line number; the address itself is never returned or printed.
  */
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 export const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_HOSTS_FILE = 'config/public_hosts.json';
-export const PUBLIC_ALIASES = ['p2p-a', 'p2p-b', 'p2p-c', 'shear-pool'];
+export const PUBLIC_ALIASES = ['shear-netcup'];
 const VERSION_BEFORE = [/jdk-$/i, /OpenJDK $/];
 
 /** The public host addresses, read from the one allow-list file. Throws on any other alias. */

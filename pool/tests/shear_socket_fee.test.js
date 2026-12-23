@@ -6,12 +6,12 @@ import net from 'node:net';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { headerId } from '../../crypto/qr/block.js';
+import { decodeHeader, headerId } from '../../crypto/qr/block.js';
 import { honestQClaim, honestQTx } from '../../crypto/qr/dev_kit.js';
 import { claimKeySecret, claimKeyTag, shareCommit } from '../../crypto/qr/dins.js';
 import { QR_REGTEST_NAME } from '../../crypto/qr/params.js';
 import { creditByWork } from '../../crypto/qr/payout.js';
-import { WINDOW_BLOCKS, blockWork, shareFloorTier, shareTopTier, tierWork } from '../../crypto/qr/share_dag.js';
+import { WINDOW_BLOCKS, blockWork, meetsWork, shareFloorTier, shareTopTier, tierWork } from '../../crypto/qr/share_dag.js';
 import { honestNodeBlock, settleNode, walletKeys } from '../../crypto/qr/tx_build.js';
 
 const FEE_BPS = 100;
@@ -84,6 +84,20 @@ function creditsFor(list, commitment) {
   return list.filter((m) => m.commitment.equals(commitment));
 }
 
+// A mined share that is not the block as well, its bytes given to `send`. On this book a share's
+// work meets the block's one time in sixty-four, and such a share is the header of the block:
+// what is asked of a share below is asked of one that is a share only. `mine(send)` mines one.
+function shareOnly(hash, mine, send = () => {}) {
+  for (;;) {
+    let bytes = null;
+    const share = mine((b) => { bytes = b; });
+    if (!meetsWork(hash(share.header), blockWork(decodeHeader(share.header).bits))) {
+      send(bytes);
+      return share;
+    }
+  }
+}
+
 async function loginShare(port, worker, mine) {
   const sock = await connected(port);
   const loginWait = readLine(sock);
@@ -124,20 +138,21 @@ test('a fee share pays the pool, a solo share pays none, and a send spends that 
     assert.ok(live.desk, 'pool_desk');
     // The pool opens its fee for each job: the job names it, and the share takes it from there.
 
-    const feeShare = await loginShare(live.port, 'rig-fee', (job, send) => mineShearShare({
+    const hash = (header) => live.node.dag.shareHash(header);
+    const feeShare = await loginShare(live.port, 'rig-fee', (job, send) => shareOnly(hash, (keep) => mineShearShare({
       job,
       tag: minerTag,
       tier: shareFloorTier(job.bits),
       feeBps: job.feeBps,
       poolCommitment: Buffer.from(job.poolCommitment, 'hex'),
       dir,
-      send,
-    }));
+      send: keep,
+    }), send));
     assert.equal(feeShare.coinbase.feeBps, FEE_BPS);
     // A share that pays no pool reaches the node by another way than this pool's miner
     // port, which takes only shares at its own fee.
     const soloJob = await loginJob(live.port, 'rig-solo');
-    const soloShare = mineShearShare({ job: soloJob, tag: minerTag, tier: shareFloorTier(soloJob.bits), feeBps: 0, poolCommitment: Buffer.alloc(48), dir, send: () => {} });
+    const soloShare = shareOnly(hash, (keep) => mineShearShare({ job: soloJob, tag: minerTag, tier: shareFloorTier(soloJob.bits), feeBps: 0, poolCommitment: Buffer.alloc(48), dir, send: keep }));
     assert.equal(live.node.submitShare({ header: soloShare.header, coinbase: soloShare.coinbase, template: soloShare.template }).ok, true);
     // The pool's secret for its fee: the one line of its fee file, which only the owner reads.
     const feeFile = join(dir, 'pool-fee-shares.ndjson');

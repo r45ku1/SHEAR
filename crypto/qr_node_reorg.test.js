@@ -11,20 +11,27 @@ import { dirname, join } from 'node:path';
 import { H } from './qr/suite.js';
 import { MAX_FRESH_BLOCK_BYTES } from './qr/params.js';
 import { ASERT_HALFLIFE_MS } from './qr/difficulty.js';
-import { PROOF_PRUNE_DEPTH, decodeHeader, headerId } from './qr/block.js';
-import { blockWork, shareTopTier, HEADER_AHEAD_MS } from './qr/share_dag.js';
-import { REORG_MAX_DEPTH } from './qr/node.js';
+import { PROOF_PRUNE_DEPTH, blockBody, decodeHeader, headerId, tierRoots } from './qr/block.js';
+import { blockWork, shareFloorTier, shareTopTier, HEADER_AHEAD_MS } from './qr/share_dag.js';
+import { blockBytes } from './qr/ledger.js';
+import * as nodeRules from './qr/node.js';
 import { DiskStore, MemoryStore } from './qr/store.js';
 import { encodeState } from './qr/state_codec.js';
 import {
-  referenceVerifySpend,
-  walletKeys, devNode, honestNodeMiner, honestNodeBlock, attackNodeBlock, attackDagWire, attackQTx, honestDagShare, settleNode, honestQClaim, honestQTx,
+  referenceVerifySpend, referenceProofBytes, referenceProofWire,
+  walletKeys, devNode, honestNodeMiner, honestNodeBlock, attackNodeBlock, attackDagWire, attackQTx, honestDagShare, settleNode, honestQClaim, honestQTx, honestQBatch,
 } from './qr/dev_kit.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WORK = join(process.env.QUILL_WORK_DIR ?? here, `.qr-reorg-unit-${process.pid}`);
 test.after(() => rmSync(WORK, { recursive: true, force: true }));
 
+const { REORG_MAX_DEPTH } = nodeRules;
+// How long a node waits, on one tip, before it tries again a branch it could not take for a reason
+// that is no verdict on it.
+const AGAIN_MS = 30_000n;
+// The answer to a block of such a branch until then: nothing was judged, and no fault is named.
+const TRIED = { ok: false, reason: 'reorg_tried', index: -1 };
 const stateOf = (node) => encodeState(node.dumpState());
 const timeOf = (block) => decodeHeader(block.header).timeMs;
 
@@ -324,6 +331,97 @@ test('a block off the tip is held only whole and as its header names it: another
   w.same();
 });
 
+// (The lists of a block name its shares and seats by their headers alone, so each is held to its own
+// header before the block is held.)
+test('a copy of a branch block with a seat, a share or its own coinbase changed is refused before it is held, and the honest block of that id is taken: the node goes over to the heavier branch as one that never saw the copy', () => {
+  const w = world();
+  const first = w.common();
+  const share = () => honestDagShare({ dag: w.b.node.dag, keys: w.bob, tier: 1, template: { ...w.b.node.block(w.b.node.height).template } });
+  const seating = w.b.miner.mine({ seats: [share()] });
+  assert.equal(w.give(w.a, seating.block).ok, true);
+  const fork = w.a.node.height;
+  const a1 = w.a.miner.mine();
+  const branch = [];
+  for (let i = 0; i < 2; i++) branch.push(w.b.miner.mine({ seats: [share()] }));
+  for (const m of branch) assert.deepEqual([m.block.shares.length, m.block.seats.length], [1, 1]);
+
+  const flipped = (b) => Buffer.concat([b.subarray(0, -1), Buffer.from([b[b.length - 1] ^ 1])]);
+  const other = (s) => attackDagWire(s, 'coinbase', (cb) => attackDagWire(cb, 'commitment', flipped));
+  const more = (x) => attackDagWire(x, 'more', () => 1n);
+  const lies = [
+    ['a seat with another coinbase', 'seats', ([s]) => [other(s)], 'block_parts', -1],
+    ['a seat with a part more', 'seats', ([s]) => [more(s)], 'block_parts', -1],
+    ['a seat with a part more in its coinbase', 'seats', ([s]) => [attackDagWire(s, 'coinbase', more)], 'block_parts', -1],
+    ['a share with another coinbase', 'shares', ([s]) => [other(s)], 'share_coinbase', 0],
+    ['a share with a part more', 'shares', ([s]) => [more(s)], 'malformed:share', 0],
+    ['a part more in its own coinbase', 'coinbase', more, 'block_parts', -1],
+  ];
+  const before = stateOf(w.a.node);
+  for (const [i, m] of branch.entries()) {
+    for (const [what, field, breakIt, reason, index] of lies) {
+      assert.deepEqual(w.give(w.a, attackDagWire(m.block, field, breakIt)), { ok: false, reason, index }, `block ${i + 1}: ${what}`);
+      assert.deepEqual([w.a.node.side.size, w.a.node.bad.size], [i, 0], `block ${i + 1}: ${what}`);
+    }
+    assert.ok(stateOf(w.a.node).equals(before));
+    const r = w.give(w.a, m.block);
+    if (i === 0) assert.deepEqual(r, { ok: true, side: true, id: m.id });
+    else assert.deepEqual(r.reorg, { fork, left: 1, taken: 2, returned: 0 }, r.reason);
+  }
+  w.same();
+  // A node that never saw a copy.
+  const c = devNode();
+  for (const { block } of [first, seating, a1, ...branch]) assert.equal(w.give(c, block).ok, true);
+  assert.deepEqual(c.node.tip.id, w.a.node.tip.id);
+  assert.ok(stateOf(c.node).equals(stateOf(w.a.node)));
+});
+
+// (What is thrown while a block is judged is called `malformed:`, whoever's fault it is; and a node
+// may lack a verifier, or fail to write a proof's public inputs. None of it is the block's.)
+test('a branch block that could not be judged for a fault of the node itself is not known as bad: given again when the fault is over, the branch is taken', () => {
+  const crash = () => { throw new Error('x'); };
+  const faults = [
+    ['malformed:x', (v) => { v.answer = crash; }],
+    ['malformed:x', (v, dag, header) => {
+      const rule = dag.checkBlock;
+      dag.checkBlock = (block) => (block.header.equals(header) ? crash() : rule.call(dag, block));
+    }],
+    ['spend_proof:no_verifier', (v) => { v.answer = () => ({ ok: false, reason: 'no_verifier' }); }],
+    ['spend_proof:public_inputs', (v) => { v.answer = () => ({ ok: false, reason: 'public_inputs' }); }],
+  ];
+  for (const [i, [reason, fail]] of faults.entries()) {
+    const v = { answer: null };
+    const w = world({ a: { verifiers: { verifySpend: (pub, proof) => (v.answer ? v.answer() : referenceVerifySpend(pub, proof)) } } });
+    const [c1] = w.fund(1);
+    // b sends a spend and mines the block that names it, which a takes too: the fork.
+    assert.deepEqual(w.b.node.submitTx(w.spend(w.b, c1, w.bob)), { ok: true });
+    assert.equal(w.give(w.a, w.b.miner.mine({ limit: w.b.node.ledger.blockBytesLimit() }).block).ok, true);
+    const fork = w.a.node.height;
+    const a1 = w.a.miner.mine();
+    const [b1, b2] = [w.b.miner.mine(), w.b.miner.mine()];
+    assert.equal(b1.txs.length, 1);
+    const before = stateOf(w.a.node);
+    fail(v, w.a.node.dag, b1.block.header);
+    for (const time of [1, 2]) {
+      const what = `fault ${i}, time ${time}`;
+      if (time === 2) w.a.clock.ms += AGAIN_MS;
+      assert.deepEqual(w.give(w.a, b1.block), { ok: true, side: true, id: b1.id }, what);
+      assert.equal(w.give(w.a, b2.block).reason, `reorg_refused:${reason}`, what);
+      assert.deepEqual([w.a.node.halted, w.a.node.bad.size, w.a.node.side.size], [null, 0, 0], what);
+      assert.deepEqual(w.a.node.tip.id, a1.id, what);
+      assert.ok(stateOf(w.a.node).equals(before), what);
+      // Given again at once, the block that could not be judged or the one after it: tried, no more.
+      for (const again of [b1, b2, b1]) assert.deepEqual(w.give(w.a, again.block), TRIED, what);
+      assert.deepEqual([w.a.node.halted, w.a.node.bad.size, w.a.node.side.size], [null, 0, 0], what);
+    }
+    v.answer = null;
+    delete w.a.node.dag.checkBlock;
+    w.a.clock.ms += AGAIN_MS;
+    assert.deepEqual(w.give(w.a, b1.block), { ok: true, side: true, id: b1.id }, `fault ${i} over`);
+    assert.deepEqual(w.give(w.a, b2.block).reorg, { fork, left: 1, taken: 2, returned: 0 }, `fault ${i} over`);
+    w.same();
+  }
+});
+
 test('a reorg on disk: from an older snapshot, the folder follows, and the node comes back on the new chain', () => {
   const dir = join(WORK, 'reorg');
   const store = () => new DiskStore({ dir, keepRecent: 2, sparseEvery: 4 });
@@ -431,17 +529,19 @@ test('a fault of the node itself is no verdict on a branch: the branch stays hel
   v.down = true;
   assert.deepEqual(w.give(w.a, b2.block), { ok: false, reason: 'reorg_refused:spend_proof:verifier_error', index: 0 });
   unmoved();
-  // Asked again while the verifier is still down: the same answer, and nothing is given up.
-  assert.equal(w.give(w.a, b2.block).reason, 'reorg_refused:spend_proof:verifier_error');
+  // Asked again while the verifier is still down: tried a moment ago, and nothing is given up.
+  assert.deepEqual(w.give(w.a, b2.block), TRIED);
   unmoved();
   v.down = false;
+  w.a.clock.ms += AGAIN_MS;
   assert.deepEqual(w.give(w.a, b2.block).reorg, { fork, left: 1, taken: 2, returned: 0 });
   w.same();
   // A held block that is not owed another try is known, as before.
   assert.equal(w.give(w.a, a1.block).reason, 'block_known');
 
   // A share a little ahead of the clock seated in a branch block (R163, SY-15 A): the branch
-  // waits for the clock.
+  // waits for the clock. Where its time comes sooner than the wait between two tries on one tip is
+  // over, it waits that out.
   const t = w.b.node.tip.timeMs + 90_000n;
   w.b.clock.ms = t + 1n;
   const template = { ...w.b.node.block(w.b.node.height).template };
@@ -456,7 +556,12 @@ test('a fault of the node itself is no verdict on a branch: the branch stays hel
   assert.deepEqual(w.a.node.acceptBlock(y2.block), { ok: false, reason: 'reorg_refused:seat:share_time_ahead', index: 0 });
   assert.deepEqual(w.a.node.tip.id, x1.id);
   assert.equal(w.a.node.bad.size, 0);
-  w.a.clock.ms = t + 1n;
+  for (const wait of [1n, AGAIN_MS - 1n]) {
+    w.a.clock.ms = t + wait;
+    assert.deepEqual(w.a.node.acceptBlock(y2.block), TRIED);
+    assert.deepEqual(w.a.node.tip.id, x1.id);
+  }
+  w.a.clock.ms = t + AGAIN_MS;
   assert.deepEqual(w.a.node.acceptBlock(y2.block).reorg, { fork: fork + 2, left: 1, taken: 2, returned: 0 });
   w.same();
 });
@@ -488,6 +593,7 @@ test('a verifier that gives no verdict on the node\'s own stored block does not 
   assert.equal(w.a.node.store.height(), fork + 1);
   assert.equal(w.a.node.side.size, 2);
   v.down = false;
+  w.a.clock.ms += AGAIN_MS;
   assert.deepEqual(w.give(w.a, b2.block).reorg, { fork, left: 1, taken: 2, returned: 0 });
   w.same();
 });
@@ -543,4 +649,185 @@ test('the shares of the blocks a node leaves go back to its share pool, as far a
   assert.equal(w.give(w.b, after.block).ok, true);
   w.same();
   assert.equal(w.a.node.shares.size, 0);
+});
+
+// ---- One try at a time ---------------------------------------------------------------------------
+//
+// A branch that could not be taken, for a reason that is no verdict on it, is tried again only when
+// the tip has moved or AGAIN_MS have passed: each try is the way back to the fork, the branch judged
+// and the way back to the tip. Until then every giver is told that it was tried (TRIED), at no work.
+
+// How often the node went back to a stored state, and how many blocks it judged, since last asked.
+function triesOf(node, store) {
+  const did = { back: 0, judged: 0 };
+  const state = store.state.bind(store);
+  store.state = (height) => {
+    did.back += 1;
+    return state(height);
+  };
+  const applyBlock = node.payout.applyBlock.bind(node.payout);
+  node.payout.applyBlock = (...args) => {
+    did.judged += 1;
+    return applyBlock(...args);
+  };
+  return () => {
+    const { back, judged } = did;
+    Object.assign(did, { back: 0, judged: 0 });
+    return [back, judged];
+  };
+}
+// a on a block of its own, and b's two blocks beside it, a heavier branch a cannot take. how:
+// 'late': the first seats a share dated ahead of the clock, whose time comes at `come`; 'size': the
+// second holds a batch of a size no rule allows (over(timeMs): another such block, of this time).
+function untaken(how) {
+  const store = new MemoryStore({ snapshotEvery: 1, keepRecent: 1000 });
+  const w = world({ a: { store } });
+  const coins = how === 'size' ? w.fund(2) : [];
+  w.common();
+  const { node, clock } = w.b;
+  const t = node.tip.timeMs + 90_000n;
+  const come = t + 400_000n;
+  w.a.miner.mine({ timeMs: t });
+  let over = null;
+  const blocks = [];
+  const add = (block) => {
+    blocks.push({ block, id: headerId(block.header) });
+    return block;
+  };
+  if (how === 'late') {
+    const seat = honestDagShare({ dag: node.dag, keys: w.bob, tier: shareFloorTier(node.dag.bitsRule(node.tip, come)), template: { ...node.block(node.height).template }, timeMs: come });
+    clock.ms = come;
+    const first = add(honestNodeBlock({ node, keys: w.carol, seats: [seat], timeMs: t, tier: shareTopTier(node.dag.bitsRule(node.tip, t)) }).block);
+    assert.equal(node.acceptBlock(first).ok, true);
+    const second = add(honestNodeBlock({ node, keys: w.carol, timeMs: t + 90_000n, tier: shareTopTier(node.dag.bitsRule(node.tip, t + 90_000n)) }).block);
+    assert.deepEqual([first.seats.length, second.shares.length], [1, 1]);
+    assert.equal(node.acceptBlock(second).ok, true);
+  } else {
+    add(w.b.miner.mine({ timeMs: t }).block);
+    const pay = (coin) => ({ inputs: [coin], fee: 100n, outputs: [{ addr: w.bob.address(1).addr, value: 1_000n }, { addr: w.alice.address(2).addr, value: coin.note.value - 1_100n }] });
+    const { batch } = honestQBatch({ ledger: node.ledger, spends: coins.map(pay) });
+    const nine = attackQTx(batch, 'txs', ([one]) => Array(9).fill(one));
+    const roots = tierRoots(blockBody([nine], referenceProofWire));
+    const bytes = BigInt(blockBytes([nine], referenceProofBytes));
+    over = (timeMs) => {
+      const { block } = attackNodeBlock({ node, keys: w.carol, timeMs, tier: shareTopTier(node.dag.bitsRule(node.tip, timeMs)) }, 'template', (own) => ({
+        ...own, coreRoot: roots.core, deliveryRoot: roots.delivery, proofRoot: roots.proof, items: 1n, bytes: own.bytes + bytes,
+      }));
+      return attackDagWire(block, 'txs', () => [nine]);
+    };
+    add(over(t + 90_000n));
+  }
+  w.a.clock.ms = timeOf(blocks[1].block);
+  const reason = how === 'late' ? 'reorg_refused:seat:share_time_ahead' : 'reorg_refused:malformed:qr_batch_size';
+  return { w, store, blocks, over, refusal: { ok: false, reason, index: 0 } };
+}
+const HOW = ['late', 'size'];
+
+test('a branch that could not be taken, for a reason that is no verdict on it, is tried once on a tip, however often its last block is given: after that the answer is that it was tried, at no work, and the node stays where it is', () => {
+  assert.equal(nodeRules.REORG_AGAIN_MS, AGAIN_MS);
+  for (const how of HOW) {
+    const { w, store, blocks: [b1, b2], refusal } = untaken(how);
+    const { node, clock } = w.a;
+    const before = stateOf(node);
+    const tries = triesOf(node, store);
+    assert.deepEqual(node.acceptBlock(b1.block), { ok: true, side: true, id: b1.id }, how);
+    assert.deepEqual(tries(), [0, 0], how);
+    const stays = (what) => {
+      assert.ok(stateOf(node).equals(before), what);
+      assert.deepEqual([node.halted, node.bad.size], [null, 0], what);
+    };
+    assert.deepEqual(node.acceptBlock(b2.block), refusal, how);
+    const [back, judged] = tries();
+    assert.deepEqual([back, judged > 0], [1, true], how);
+    stays(how);
+    const from = clock.ms;
+    for (const wait of [0n, 0n, 1n, AGAIN_MS - 1n]) {
+      clock.ms = from + wait;
+      // (The block before it is held still: known.)
+      assert.equal(node.acceptBlock(b1.block).reason, 'block_known', `${how}, after ${wait} ms`);
+      assert.deepEqual(node.acceptBlock(b2.block), TRIED, `${how}, after ${wait} ms`);
+      assert.deepEqual(tries(), [0, 0], `${how}, after ${wait} ms`);
+      stays(`${how}, after ${wait} ms`);
+    }
+    // The time has passed: tried once more, and the wait begins again.
+    clock.ms = from + AGAIN_MS;
+    for (const [answer, back2] of [[refusal, 1], [TRIED, 0]]) {
+      assert.deepEqual(node.acceptBlock(b2.block), answer, how);
+      assert.equal(tries()[0], back2, how);
+      stays(how);
+    }
+  }
+});
+
+test('a branch that could not be taken is tried again at once when the node\'s clock has gone back since: the wait is counted from a time that has been', () => {
+  for (const how of HOW) {
+    const { w, store, blocks: [b1, b2], refusal } = untaken(how);
+    const { node, clock } = w.a;
+    const tries = triesOf(node, store);
+    node.acceptBlock(b1.block);
+    assert.deepEqual(node.acceptBlock(b2.block), refusal, how);
+    assert.equal(tries()[0], 1, how);
+    clock.ms -= 1n;
+    assert.deepEqual(node.acceptBlock(b2.block), refusal, how);
+    assert.equal(tries()[0], 1, `${how}: tried again`);
+    // And the wait begins there.
+    node.acceptBlock(b2.block);
+    assert.equal(tries()[0], 0, how);
+  }
+});
+
+test('a branch that could not be taken is tried again when the tip has moved, and by a node opened anew, however little time has passed', () => {
+  const { w, store, blocks: [b1, b2], refusal } = untaken('late');
+  const { node, clock } = w.a;
+  // The branch's third block: still heavier than a's chain when that has two.
+  const third = w.b.node.tip.timeMs + 1n;
+  const b3 = honestNodeBlock({ node: w.b.node, keys: w.carol, timeMs: third, tier: shareTopTier(w.b.node.dag.bitsRule(w.b.node.tip, third)) }).block;
+  const tries = triesOf(node, store);
+  const now = clock.ms;
+  node.acceptBlock(b1.block);
+  // (Each block that makes the branch longer is one try of its own.)
+  for (const block of [b2.block, b3]) {
+    assert.deepEqual(node.acceptBlock(block), refusal);
+    assert.equal(tries()[0], 1);
+    assert.deepEqual(node.acceptBlock(block), TRIED);
+    assert.equal(tries()[0], 0);
+  }
+  const x2 = w.a.miner.mine({ timeMs: node.tip.timeMs + 90_000n });
+  clock.ms = now;
+  tries();
+  assert.deepEqual(node.acceptBlock(b3), refusal);
+  assert.equal(tries()[0], 1, 'the tip has moved: tried again');
+  assert.deepEqual(node.acceptBlock(b3), TRIED);
+  assert.equal(tries()[0], 0);
+  assert.deepEqual([node.tip.id, node.halted], [x2.id, null]);
+  // Nothing of it is kept past a restart.
+  const again = devNode({ store, clock });
+  const after = triesOf(again.node, store);
+  for (const block of [b1.block, b2.block]) assert.equal(again.node.acceptBlock(block).side, true);
+  after();
+  assert.deepEqual(again.node.acceptBlock(b3), refusal);
+  assert.equal(after()[0], 1);
+});
+
+test('a node remembers no more than 1,024 branches it could not take: past that the one it has held longest is tried again', () => {
+  const { w, store, blocks: [b1, b2], over, refusal } = untaken('size');
+  const { node } = w.a;
+  const tries = triesOf(node, store);
+  node.acceptBlock(b1.block);
+  const time = timeOf(b2.block);
+  assert.deepEqual(node.acceptBlock(b2.block), refusal);
+  let last;
+  for (let i = 1n; i <= 1023n; i += 1n) {
+    last = over(time + i);
+    assert.deepEqual(node.acceptBlock(last), refusal);
+  }
+  assert.equal(tries()[0], 1024);
+  for (const block of [b2.block, last]) assert.deepEqual(node.acceptBlock(block), TRIED);
+  assert.equal(tries()[0], 0);
+  assert.deepEqual(node.acceptBlock(over(time + 1024n)), refusal);
+  assert.equal(tries()[0], 1);
+  assert.deepEqual(node.acceptBlock(last), TRIED);
+  assert.equal(tries()[0], 0);
+  assert.deepEqual(node.acceptBlock(b2.block), refusal);
+  assert.equal(tries()[0], 1);
 });

@@ -95,10 +95,11 @@ test('attack: a send with one output or three is refused at the mempool and in a
   assert.equal(node.mempool.size, 0);
   assert.deepEqual(node.submitTx(tx), { ok: true });
   const made = blockOnTip(s);
+  // (No body can be written with such a send: the block is refused before it is judged.)
   for (const f of [one, three]) {
     const before = nodeState(node);
     const block = attackDagWire(made.block, 'txs', (list) => list.map((item) => (item === tx ? attackQTx(item, 'cms', f) : item)));
-    assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'malformed:qr_tx_shape:cms', index: made.txs.indexOf(tx) });
+    assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'malformed:qr_tx_shape:cms', index: -1 });
     assert.deepEqual(nodeState(node), before, 'a refused block changes nothing');
   }
   assert.equal(node.acceptBlock(made.block).ok, true);
@@ -118,10 +119,11 @@ test('attack: a send whose ciphertext is a byte short or long, or missing, is re
   assert.equal(node.mempool.size, 0);
   assert.deepEqual(node.submitTx(tx), { ok: true });
   const made = blockOnTip(s);
-  for (const [f, reason] of breaks) {
+  // (Refused before the block is judged, as no body can be written with it: one reason for all.)
+  for (const [f] of breaks) {
     const before = nodeState(node);
     const block = attackDagWire(made.block, 'txs', (list) => list.map((item) => (item === tx ? attackQTx(item, 'cts', f) : item)));
-    assert.deepEqual(node.acceptBlock(block), { ok: false, reason, index: made.txs.indexOf(tx) });
+    assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'malformed:qr_body_cts', index: -1 });
     assert.deepEqual(nodeState(node), before, 'a refused block changes nothing');
   }
   assert.equal(node.acceptBlock(made.block).ok, true);

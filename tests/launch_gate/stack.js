@@ -232,11 +232,11 @@ function traceHeld(node, peers) {
     return fromWire(p);
   };
   const anew = node.verifyAnew.bind(node);
-  node.verifyAnew = (fn) => {
+  node.verifyAnew = (fn, keep) => {
     const open = new Error().stack.includes('openRead');
     const s = at();
     try {
-      return anew(fn);
+      return anew(fn, keep);
     } finally {
       if (open) push(`check ${s}..${at()} (${at() - s} ms)`);
     }

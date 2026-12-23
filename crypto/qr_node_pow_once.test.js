@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { HASH_MEMO } from './qr/node.js';
 import { CLEAR_WITNESS, HASH_ANEW } from './qr/ledger.js';
-import { walletKeys, devNode, devShareHash, honestNodeMiner, honestDagShare } from './qr/dev_kit.js';
+import { walletKeys, devNode, devShareHash, honestNodeBlock, honestNodeMiner, honestDagShare, honestQClaim, referenceVerifyClaim } from './qr/dev_kit.js';
 
 // A node that counts the hashes it makes.
 function counting(opts = {}) {
@@ -146,4 +146,199 @@ test('the hashes a node keeps: so many, only whole ones, and none where a check 
   const k = devNode({ shareHash: keeping }).node;
   assert.ok(k.dag.shareHash(first).equals(hash) && k.verifyAnew(() => k.dag.shareHash(first)).equals(hash) && k.dag.shareHash(first).equals(hash));
   assert.deepEqual(ways, { kept: 1, anew: 1 });
+});
+
+// (What a check of something on the stem makes is not kept. The
+// peers' side: qr_peer_stem_unkept.test.js.)
+// A node that counts the hashes it makes and the claim proofs it verifies, on a hash that keeps
+// what it made unless it is told not to, as the real one does; and a transaction it can check.
+function unkeptScene() {
+  const did = { hashes: 0, runs: 0 };
+  const kept = new Set();
+  const make = (header, keep) => {
+    did.hashes += 1;
+    if (keep) kept.add(header.toString('hex'));
+    return devShareHash(header);
+  };
+  const shareHash = (header, keep = true) => (kept.has(header.toString('hex')) ? devShareHash(header) : make(header, keep));
+  Object.defineProperty(shareHash, HASH_ANEW, { value: (header, keep = true) => make(header, keep) });
+  const verifyClaim = (pub, proof) => {
+    did.runs += 1;
+    return referenceVerifyClaim(pub, proof);
+  };
+  const { node, clock } = devNode({ shareHash, verifiers: { verifyClaim } });
+  const keys = walletKeys();
+  const miner = honestNodeMiner({ node, keys, clock });
+  while (miner.credits.length < 1) miner.mine();
+  miner.settle();
+  const { tx } = honestQClaim({ ledger: node.ledger, shares: miner.credits.splice(0, 1), addr: keys.address(0).addr, fee: 1n });
+  // One check of the transaction and one hash of this header: [verifier runs, hashes made].
+  const check = (header) => {
+    const was = { ...did };
+    assert.equal(node.mempool.checkOffered(tx).ok, true);
+    assert.ok(node.dag.shareHash(header).equals(devShareHash(header)));
+    return [did.runs - was.runs, did.hashes - was.hashes];
+  };
+  return { node, check, did };
+}
+
+test('a check whose results are not kept leaves no verdict and no hash behind; one that keeps them does, as before', () => {
+  const { node, check } = unkeptScene();
+  const header = randomBytes(128);
+  for (let time = 1; time <= 2; time++) assert.deepEqual(node.verifyAnew(() => check(header), false), [1, 1], `anew, time ${time}`);
+  for (let time = 1; time <= 2; time++) assert.deepEqual(node.unkept(() => check(header)), [1, 1], `unkept, time ${time}`);
+  // Kept by a check made anew that keeps what it makes: the next needs neither.
+  assert.deepEqual(node.verifyAnew(() => check(header)), [1, 1]);
+  assert.deepEqual(check(header), [0, 0]);
+  // What is kept is used by an unkept check, not by one made anew; and neither takes it away.
+  assert.deepEqual(node.unkept(() => check(header)), [0, 0]);
+  assert.deepEqual(node.verifyAnew(() => check(header), false), [1, 1]);
+  assert.deepEqual(check(header), [0, 0]);
+});
+
+test('what is taken into the open inside a check that keeps nothing is kept, and the check keeps nothing again after it', () => {
+  for (const around of ['anew', 'unkept']) {
+    const { node, check } = unkeptScene();
+    const inside = (fn) => (around === 'anew' ? node.verifyAnew(fn, false) : node.unkept(fn));
+    const [first, second] = [randomBytes(128), randomBytes(128)];
+    inside(() => {
+      assert.deepEqual(node.keeping(() => check(first)), [1, 1], around);
+      assert.ok(node.dag.shareHash(second).equals(devShareHash(second)));
+    });
+    // The verdict and the first hash are kept; the second hash, made after, is not.
+    assert.deepEqual([check(first), check(second)], [[0, 0], [0, 1]], around);
+  }
+});
+
+test('a check that throws leaves the node keeping, or not keeping, what it did before it', () => {
+  const stop = () => { throw new Error('stop'); };
+  const ways = { anew: (n) => n.verifyAnew(stop, false), unkept: (n) => n.unkept(stop), keeping: (n) => n.keeping(stop) };
+  for (const [way, run] of Object.entries(ways)) {
+    const { node, check } = unkeptScene();
+    const header = randomBytes(128);
+    assert.throws(() => run(node), /stop/);
+    assert.deepEqual([check(header), check(header)], [[1, 1], [0, 0]], way);
+  }
+  // One that keeps, inside one that does not.
+  const { node, check } = unkeptScene();
+  const header = randomBytes(128);
+  node.unkept(() => {
+    assert.throws(() => node.keeping(stop), /stop/);
+    assert.deepEqual(check(header), [1, 1]);
+  });
+  assert.deepEqual(check(header), [1, 1]);
+});
+
+// How many hashes the node makes when it is asked for this header's.
+function hashesOf({ node, did }, header) {
+  const was = did.hashes;
+  assert.ok(node.dag.shareHash(header).equals(devShareHash(header)));
+  return did.hashes - was;
+}
+
+test('inside one check that keeps nothing a header is hashed once, also by a check inside it; after it the header is hashed again', () => {
+  const s = unkeptScene();
+  const { node } = s;
+  const [first, second] = [randomBytes(128), randomBytes(128)];
+  for (let time = 1; time <= 2; time++) {
+    node.unkept(() => {
+      assert.deepEqual([hashesOf(s, first), hashesOf(s, first)], [1, 0], `time ${time}`);
+      // What is given is the caller's own copy.
+      node.dag.shareHash(first).fill(0);
+      assert.equal(hashesOf(s, first), 0);
+      // A check inside it reads what was made before it, and what it makes serves the rest.
+      node.unkept(() => assert.deepEqual([hashesOf(s, first), hashesOf(s, second)], [0, 1]));
+      assert.deepEqual([hashesOf(s, first), hashesOf(s, second)], [0, 0]);
+    });
+  }
+  // Nothing of either is left: each is made again, and kept from then on.
+  assert.deepEqual([hashesOf(s, first), hashesOf(s, second)], [1, 1]);
+  assert.deepEqual([hashesOf(s, first), hashesOf(s, second)], [0, 0]);
+});
+
+test('a check made anew inside one that keeps nothing hashes the header itself, whatever was hashed before it there', () => {
+  const s = unkeptScene();
+  const { node } = s;
+  const header = randomBytes(128);
+  node.unkept(() => {
+    assert.equal(hashesOf(s, header), 1);
+    for (let time = 1; time <= 2; time++) assert.equal(node.verifyAnew(() => hashesOf(s, header), false), 1, `anew, time ${time}`);
+  });
+  assert.equal(hashesOf(s, header), 1);
+});
+
+test('a check that keeps nothing and throws leaves no hash behind; one that throws inside another leaves that one what it had', () => {
+  const s = unkeptScene();
+  const { node } = s;
+  const header = randomBytes(128);
+  const thrown = () => node.unkept(() => {
+    hashesOf(s, header);
+    throw new Error('stop');
+  });
+  assert.throws(thrown, /stop/);
+  node.unkept(() => {
+    assert.equal(hashesOf(s, header), 1);
+    assert.throws(thrown, /stop/);
+    assert.equal(hashesOf(s, header), 0);
+  });
+  assert.equal(hashesOf(s, header), 1);
+});
+
+test('a hash made inside a check that keeps nothing is the caller\'s own copy, the first one too: what the caller does with it is not in the next', () => {
+  const s = unkeptScene();
+  const { node } = s;
+  const header = randomBytes(128);
+  node.unkept(() => {
+    node.dag.shareHash(header).fill(0);
+    assert.equal(hashesOf(s, header), 0);
+  });
+});
+
+test('a check made anew that keeps what it makes keeps nothing inside a check that keeps nothing', () => {
+  const { node, check } = unkeptScene();
+  const header = randomBytes(128);
+  assert.deepEqual(node.unkept(() => node.verifyAnew(() => check(header), true)), [1, 1]);
+  assert.deepEqual(check(header), [1, 1]);
+  assert.deepEqual(check(header), [0, 0]);
+});
+
+// (shearHashPow(header, kept, timed) and its way made anew (header, kept), pow.js: a miner's search
+// asks for neither. The way made anew makes the cover, once a minute; the timed one never does.)
+test('a node hashes what it checks and keeps nothing of the way a stem passed on is hashed, the cover made when one is due; the judging of a block, kept or on trial, asks for the timed hash and makes no cover', () => {
+  const asked = [];
+  const covers = { due: false, made: 0 };
+  const shareHash = (header, ...how) => {
+    asked.push(['plain', ...how]);
+    return devShareHash(header);
+  };
+  Object.defineProperty(shareHash, HASH_ANEW, { value: (header, ...how) => {
+    asked.push(['anew', ...how]);
+    if (covers.due) covers.made += 1;
+    covers.due = false;
+    return devShareHash(header);
+  } });
+  const { node } = devNode({ shareHash });
+  const hash = () => node.dag.shareHash(randomBytes(128));
+  // [how the hash was asked for, covers made], with a cover due.
+  const how = (run) => {
+    asked.length = 0;
+    Object.assign(covers, { due: true, made: 0 });
+    run();
+    return [[...asked], covers.made];
+  };
+  const stem = how(() => node.verifyAnew(hash, false));
+  assert.deepEqual(stem, [[['anew', false]], 1], 'a stem passed on');
+  assert.deepEqual(how(() => node.unkept(hash)), stem, 'a check of the node\'s own that keeps nothing');
+  // One minute, one cover, whichever of the two comes first.
+  assert.deepEqual(how(() => {
+    node.unkept(hash);
+    node.verifyAnew(hash, false);
+  }), [[['anew', false], ['anew', false]], 1]);
+  assert.deepEqual(how(hash), [[['plain', true, true]], 0], 'kept');
+  assert.deepEqual(how(() => node.keeping(hash)), [[['plain', false, true]], 0], 'on trial');
+  assert.deepEqual(how(() => node.unkept(() => node.keeping(hash))), [[['plain', false, true]], 0], 'on trial, inside a check that keeps nothing');
+  const { header } = honestNodeBlock({ node, keys: walletKeys(), tier: 1, timeMs: node.tip.timeMs + 1n }).block;
+  const [checks, made] = how(() => node.checkHeader(header));
+  assert.equal(made, 0);
+  assert.ok(checks.every(([way, , timed]) => way === 'plain' && timed === true));
 });

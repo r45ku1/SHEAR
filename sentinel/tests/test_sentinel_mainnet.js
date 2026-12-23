@@ -69,7 +69,8 @@ test('every port a public network listens on or serves wallets on is one the hos
 test('the shipped seeds are dialled at 30303 on mainnet and 2690 on the testnet', () => {
   const text = readFileSync(fileURLToPath(new URL('../../config/public_hosts.json', import.meta.url)), 'utf8');
   const main = seedsFrom(text, 'mainnet');
-  assert.equal(main.length, 4);
+  assert.equal(main.length, 1);
+  assert.equal(main[0].name, 'pool.shear.digital', 'the seed is dialled by name when its address does not answer');
   for (const s of main) assert.equal(s.port, 30303);
   for (const s of seedsFrom(text, 'testnet')) assert.equal(s.port, 2690);
 });

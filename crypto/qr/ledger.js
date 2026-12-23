@@ -85,6 +85,15 @@ export const HASH_ANEW = Symbol('shear.qr.hash-anew');
 // to its caller: a check reads a hash from the hash itself, so what this makes is the hash's
 // own and a check is the same with it and without it (share_dag.js, SHARE_AHEAD).
 export const HASH_AHEAD = Symbol('shear.qr.hash-ahead');
+// The same way, not waited for (pow.js shearHashPowLater): a function of a list of headers and
+// the most threads to use, giving a promise of how many hashes were made, with stop(). For a
+// node that makes the hashes of a sync off its one thread (QNode.hashesAhead).
+export const HASH_AHEAD_LATER = Symbol('shear.qr.hash-ahead-later');
+// Work of this program that runs beside its one thread, for as long as it runs: one entry for
+// each piece (a verifier process that checks proofs ahead, binius.js). A hash that is timed
+// (pow.js hashAnew, the stem's rule) is made another way while there is any, so that what it
+// tells does not depend on the node's own work beside it.
+export const BESIDE = new Set();
 // A hash with a several-core way marks under this a function of a list of headers that gives
 // back what that way made for them and no one has asked the hash for since: it keeps those
 // no longer. It returns how many it gave back. A list that is refused part way has headers
@@ -488,6 +497,34 @@ export class QLedger {
     const v = proofs !== true ? PRUNED : lock ? this.verifyLock(pub, tx.proof) : this.verifySpend(pub, tx.proof);
     if (!v || v.ok !== true) return fail(`${what}:${v && v.reason ? v.reason : 'refused'}`);
     return { ok: true, pubs: [pub] };
+  }
+
+  // The proof check of a transaction that its own bytes fix: { kind, pub, proof }, the verifier
+  // (`kind`: 'spend', 'lock', 'batch', 'claim' or 'reserve') and what `check` hands it, made by the same
+  // functions. For a check of proofs ahead of the blocks that hold them (QNode.proofsAhead): no
+  // rule is checked here and no verifier is run. The public inputs of a Reserve transaction
+  // carry what the chain mints for it: they are made here with what the chain would mint for it
+  // as the ledger stands now (reserveMint, which changes nothing). Where the chain mints
+  // something else when its block is taken, the check then has other public inputs, the
+  // verdict made ahead is not its own, and the verifier runs as ever. null for a transaction
+  // that cannot be read, and for a Reserve action for which the chain names no mint as the
+  // ledger stands (reserveMint: for example a period or an epoch that has not come yet).
+  proofCheck(tx) {
+    try {
+      if (tx?.kind === QBATCH_KIND) return { kind: 'batch', pub: batchPublicInputs(tx, this.book), proof: tx.proof };
+      if (tx?.kind === QCLAIM_KIND) return { kind: 'claim', pub: claimPublicInputs(tx, this.book), proof: tx.proof };
+      if (tx?.kind === QRESERVE_KIND) {
+        encodeReserveCore(tx);
+        const minted = this.reserveMint(tx, new Set());
+        if (minted.reason || typeof minted.mint !== 'bigint') return null;
+        return { kind: 'reserve', pub: reservePublicInputs(tx, this.book, minted.mint), proof: tx.proof };
+      }
+      if (tx?.kind === QLOCK_KIND) return { kind: 'lock', pub: lockPublicInputs(tx, this.book), proof: tx.proof };
+      encodeCore(tx);
+      return { kind: 'spend', pub: publicInputs(tx, this.book), proof: tx.proof };
+    } catch {
+      return null;
+    }
   }
 
   // A batch: the levy floor over the batch (levyRefuse), every spend keeps the other rules of a

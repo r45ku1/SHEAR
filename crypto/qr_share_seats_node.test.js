@@ -109,7 +109,7 @@ test('attack: a block whose seats are not the ones its template names, out of or
   assert.equal(s.node.acceptBlock(mineOn(s, { pool: true }, ['seats', (seats) => [seats[1], seats[0]]]).block).reason, 'seat_order');
   assert.equal(s.node.acceptBlock(mineOn(s, { pool: true }, ['seats', (seats) => [seats[0], seats[0]]]).block).reason, 'seat:share_repeat');
   assert.equal(s.node.acceptBlock(mineOn(s, { pool: true }, ['seats', (seats) => new Array(MAX_BLOCK_SHARES + 1).fill(seats[0])]).block).reason, 'seat_count');
-  assert.equal(s.node.acceptBlock({ ...cut.block, seats: null }).reason, 'malformed:block');
+  assert.equal(s.node.acceptBlock({ ...cut.block, seats: null }).reason, 'malformed:seats');
   assert.equal(s.node.height, h);
   take(s, cut);
 });

@@ -6,12 +6,26 @@ import net from 'node:net';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { headerId } from '../../crypto/qr/block.js';
+import { decodeHeader, headerId } from '../../crypto/qr/block.js';
 import { honestQClaim } from '../../crypto/qr/dev_kit.js';
 import { claimKeySecret, claimKeyTag } from '../../crypto/qr/dins.js';
 import { QR_REGTEST_NAME } from '../../crypto/qr/params.js';
-import { shareFloorTier, shareTopTier } from '../../crypto/qr/share_dag.js';
+import { blockWork, meetsWork, shareFloorTier, shareTopTier } from '../../crypto/qr/share_dag.js';
 import { honestNodeBlock, settleNode, walletKeys } from '../../crypto/qr/tx_build.js';
+
+// A mined share that is not the block as well, its bytes given to `send`. On this book a share's
+// work meets the block's one time in sixty-four, and such a share is the header of the block:
+// what is asked of a share below is asked of one that is a share only. `mine(send)` mines one.
+function shareOnly(hash, mine, send = () => {}) {
+  for (;;) {
+    let bytes = null;
+    const share = mine((b) => { bytes = b; });
+    if (!meetsWork(hash(share.header), blockWork(decodeHeader(share.header).bits))) {
+      send(bytes);
+      return share;
+    }
+  }
+}
 
 function readLine(sock) {
   return new Promise((resolve, reject) => {
@@ -89,15 +103,15 @@ test('a pooled share is credited by the node and claimed into a note', async () 
     const login = JSON.parse(await loginWait);
     assert.equal(login.ok, true);
     const replyWait = readLine(sock);
-    const share = mineShearShare({
+    const share = shareOnly((header) => live.node.dag.shareHash(header), (keep) => mineShearShare({
       job: login.job,
       tag,
       tier: shareFloorTier(login.job.bits),
       feeBps: 0,
       poolCommitment: Buffer.alloc(48),
       dir,
-      send: (bytes) => sock.write(bytes),
-    });
+      send: keep,
+    }), (bytes) => sock.write(bytes));
     const reply = JSON.parse(await replyWait);
     assert.equal(reply.ok, true, reply.reason);
     const want = share.coinbase.commitment;

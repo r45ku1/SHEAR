@@ -171,8 +171,10 @@ test('the work folder is private: made for its owner alone, and one that others 
   };
   while (alive(gone)) gone -= 1;
   const tag = 'ab'.repeat(8);
-  const left = [`verify-${gone}-${tag}.json`, `verify-${gone}-${tag}.proof`, `prove-${gone}-${tag}.json`, `prove-${gone}-${tag}.proof`];
-  const kept = [`verify-${process.ppid}-${tag}.json`, `prove-${process.pid}-${tag}.proof`, `verify-${gone}-short.json`, `notes-${gone}-${tag}.json`, 'other.txt'];
+  // (A file of this process that no check is using is a left-over too: a program that is
+  // always process 1, in a container, has the same number every start.)
+  const left = [`verify-${gone}-${tag}.json`, `verify-${gone}-${tag}.proof`, `prove-${gone}-${tag}.json`, `prove-${gone}-${tag}.proof`, `prove-${process.pid}-${tag}.proof`];
+  const kept = [`verify-${process.ppid}-${tag}.json`, `verify-${gone}-short.json`, `notes-${gone}-${tag}.json`, 'other.txt'];
   for (const f of [...left, ...kept]) writeFileSync(join(sweep, f), 'x');
   biniusVerifiers({ bin: 'x', workDir: sweep });
   assert.deepEqual(readdirSync(sweep).sort(), [...kept].sort());

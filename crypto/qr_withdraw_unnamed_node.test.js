@@ -11,9 +11,10 @@ import { RESERVE_LOCK_UNITS } from './qr/params.js';
 import { lockOutputRho, lockTxDigest } from './qr/lock.js';
 import { firstLockLeaf } from './qr/reserve_tx.js';
 import { shareTopTier } from './qr/share_dag.js';
+import { blockBody, tierRoots } from './qr/block.js';
 import {
   walletKeys, devNode, honestNodeMiner, honestNodeBlock, honestQClaim, honestQLockTx, honestLockStates, honestQReserve,
-  attackQTx, attackDagWire,
+  attackQTx, attackDagWire, attackNodeBlock, referenceProofWire,
 } from './qr/dev_kit.js';
 
 const PI = RESERVE_LOCK_UNITS[0];
@@ -110,7 +111,12 @@ test('attack: a withdrawal that names its lock in place of the nullifier is refu
   const at = made.txs.indexOf(w.tx);
   const height = node.height;
   const block = attackDagWire(made.block, 'txs', (list) => list.map((tx, i) => (i === at ? attackQTx(tx, 'lockNf', () => named[0]) : tx)));
-  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'reserve_proof:binding', index: at });
+  // (Under the honest header it is not the header's: refused before a proof is checked.)
+  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'block_template', index: -1 });
+  // And in a block really mined over that body, so that its header names it: the ledger says why.
+  const roots = tierRoots(blockBody(block.txs, referenceProofWire));
+  const mined = attackNodeBlock({ node, keys: s.alice, timeMs, tier: shareTopTier(node.dag.bitsRule(node.tip, timeMs)), limit: ledger.blockBytesLimit() }, 'template', (t) => ({ ...t, coreRoot: roots.core, deliveryRoot: roots.delivery, proofRoot: roots.proof })).block;
+  assert.deepEqual(node.acceptBlock(attackDagWire(mined, 'txs', () => block.txs)), { ok: false, reason: 'reserve_proof:binding', index: at });
   assert.equal(node.height, height);
   assert.equal(node.acceptBlock(made.block).ok, true);
 });

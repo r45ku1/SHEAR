@@ -7,7 +7,10 @@
   finish_pack.py windows STAGE OUT   the .zip and its .sha256, and SHA256SUMS
 
 STAGE is the staged folder (its name is the pack's name, shear-sentinel-<version>-<platform>);
-build_linux.sh and build_windows.sh make it and check it first. Every archive is reproducible
+build_linux.sh and build_windows.sh make it and check it first. For linux the lowest glibc the
+pack runs on is read from the pack's own ELF files, written into STAGE as runtime/GLIBC (the
+launchers read it), into the sentences "glibc N or newer" of its README.txt and DEPENDENCIES.md,
+and into every package. Every archive is reproducible
 on one builder: sorted names, owner 0/0, every time set to SOURCE_DATE_EPOCH. Nothing here
 starts the node, enables the unit or downloads anything.
 """
@@ -26,6 +29,8 @@ import tarfile
 import tempfile
 import time
 import zipfile
+
+from pack_check import GLIBC_DOCS, GLIBC_SAID, glibc_floor, version_text
 
 EPOCH = int(os.environ.get("SOURCE_DATE_EPOCH", "1700000000"))
 PREFIX = "/opt/shear-sentinel"
@@ -66,6 +71,26 @@ def version_of(stage: str) -> str:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit(f"finish_pack: version {version!r} is not N.N.N")
     return version
+
+
+def write_glibc_floor(stage: str) -> str:
+    """The lowest glibc the pack runs on, measured: runtime/GLIBC, and what the pack's documents
+    say. With none found, or a document that does not say it, nothing is made. (The miner pack is
+    measured with this too.)"""
+    floor = glibc_floor(stage)
+    if floor is None:
+        raise SystemExit(f"finish_pack: no ELF file under {stage} names a glibc version")
+    with open(os.path.join(stage, "runtime", "GLIBC"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(version_text(floor) + "\n")
+    for rel in GLIBC_DOCS:
+        path = os.path.join(stage, rel)
+        with open(path, encoding="utf-8", newline="") as fh:
+            text, said = GLIBC_SAID.subn(f"glibc {version_text(floor)} or newer", fh.read())
+        if not said:
+            raise SystemExit(f"finish_pack: {rel} does not say which glibc the pack needs (glibc N or newer)")
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+    return version_text(floor)
 
 
 def write_sha256(path: str) -> str:
@@ -171,7 +196,7 @@ def install_tree(stage: str, root: str) -> None:
             os.utime(os.path.join(dirpath, name), (EPOCH, EPOCH), follow_symlinks=False)
 
 
-def write_deb(stage: str, out: str, version: str) -> str | None:
+def write_deb(stage: str, out: str, version: str, glibc: str) -> str | None:
     if not shutil.which("dpkg-deb"):
         print("finish_pack: no dpkg-deb on this builder, no .deb")
         return None
@@ -188,7 +213,10 @@ def write_deb(stage: str, out: str, version: str) -> str | None:
                 "Priority: optional\n"
                 "Architecture: amd64\n"
                 f"Maintainer: {MAINTAINER}\n"
-                "Depends: libc6 (>= 2.28), libstdc++6, libgcc-s1, systemd\n"
+                # Pre-Depends: dpkg reads it before it unpacks over a node that is there, and
+                # Depends only after.
+                f"Pre-Depends: libc6 (>= {glibc})\n"
+                "Depends: libstdc++6, libgcc-s1, systemd\n"
                 f"Description: {DESCRIPTION}\n"
                 " A self-contained node with its own Node.js runtime, in /opt/shear-sentinel.\n"
                 " The unit shear-sentinel.service is installed, not enabled, and runs as\n"
@@ -206,7 +234,7 @@ def write_deb(stage: str, out: str, version: str) -> str | None:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def write_rpm(stage: str, out: str, version: str) -> str | None:
+def write_rpm(stage: str, out: str, version: str, glibc: str) -> str | None:
     if not shutil.which("rpmbuild"):
         print("finish_pack: no rpmbuild on this builder, no .rpm")
         return None
@@ -234,8 +262,9 @@ def write_rpm(stage: str, out: str, version: str) -> str | None:
                 "BuildArch: x86_64\n"
                 "AutoProv: no\n"
                 # libstdc++ and libgcc_s by soname, from rpm's own scan of the binaries: the
-                # package names differ between Fedora and openSUSE.
-                "Requires: glibc, systemd\n"
+                # package names differ between Fedora and openSUSE. (rpm checks Requires before
+                # it unpacks anything.)
+                f"Requires: glibc >= {glibc}, systemd\n"
                 "\n"
                 "%description\n"
                 "A self-contained node with its own Node.js runtime, in /opt/shear-sentinel.\n"
@@ -279,7 +308,7 @@ def write_rpm(stage: str, out: str, version: str) -> str | None:
         shutil.rmtree(top, ignore_errors=True)
 
 
-def write_pkgbuild(out: str, tar_name: str, tar_sha: str, version: str) -> str:
+def write_pkgbuild(out: str, tar_name: str, tar_sha: str, version: str, glibc: str) -> str:
     """Arch: the source is the tarball beside this file, by name, with its real SHA-256."""
     top = tar_name[: -len(".tar.gz")]
     lines = [
@@ -290,7 +319,7 @@ def write_pkgbuild(out: str, tar_name: str, tar_sha: str, version: str) -> str:
         f'pkgdesc="{DESCRIPTION}"',
         "arch=('x86_64')",
         "license=('MIT')",
-        "depends=('glibc' 'gcc-libs' 'systemd')",
+        f"depends=('glibc>={glibc}' 'gcc-libs' 'systemd')",
         "options=('!strip' '!debug')",
         f"source=('{tar_name}')",
         f"sha256sums=('{tar_sha}')",
@@ -335,14 +364,16 @@ def main(argv: list[str]) -> int:
         write_sha256(archive)
         made.append(archive)
     else:
+        glibc = write_glibc_floor(stage)
+        print(f"finish_pack: the pack needs glibc {glibc}")
         archive = os.path.join(out, want + ".tar.gz")
         write_tar(stage, archive)
         tar_sha = write_sha256(archive)
         made.append(archive)
-        for extra in (write_deb(stage, out, version), write_rpm(stage, out, version)):
+        for extra in (write_deb(stage, out, version, glibc), write_rpm(stage, out, version, glibc)):
             if extra:
                 made.append(extra)
-        made.append(write_pkgbuild(out, os.path.basename(archive), tar_sha, version))
+        made.append(write_pkgbuild(out, os.path.basename(archive), tar_sha, version, glibc))
     write_sums(out, made)
     for p in made:
         print("wrote", p)

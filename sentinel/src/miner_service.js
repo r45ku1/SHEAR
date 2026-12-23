@@ -23,12 +23,20 @@
 // are not a request, a bad login, a request before login or a second login, or a third waiting
 // request is hung up on. Nothing is held against it: it can dial again at once. Past
 // `maxConnections` a new connection is closed at once.
+//
+// A job shows what the node holds in the open. A miner on this machine is the node's own: its job
+// is built from all of it at once, as the node's own mining is. The port does not ask who a miner
+// is, so for one on any other machine the job is built only from what has been in the open here
+// for the longest telling wait (crypto/qr/shown.js). It is given as soon as
+// it is asked for, all the same.
 import net from 'node:net';
 import { linkOver } from '../../crypto/qr/link.js';
 import { wireEncode, wireDecode } from '../../crypto/qr/wire.js';
 import { parseMinerLogin } from '../../crypto/qr/miner_login.js';
 import { encodeHeader, headerId, bodyRootFrom, QHEADER_VERSION } from '../../crypto/qr/block.js';
 import { blockWork, tierWork, meetsWork, shareFloorTier, shareTopTier, coinbaseDigest } from '../../crypto/qr/share_dag.js';
+import { PEER, peerOnThisMachine } from '../../crypto/qr/peer.js';
+import { jobTime } from './solo.js';
 
 export const MINER_MSG = Object.freeze({ login: 1, tip: 2, getJob: 3, job: 4, share: 5, result: 6 });
 export const MINER_MAX_CONNECTIONS = 64;
@@ -71,9 +79,10 @@ export function minerRequest(frame, loggedIn) {
 
 // node: the QNode. peers: its QPeers (acceptBlock, submitShare). hash(header): the proof-of-work
 // hash, 32 bytes. now(): wall clock, ms. holdMs: a test's delay before each answer.
+// remoteOf(socket): the remote address of a connection (a test names its own).
 export function minerService({
   node, peers, book, hash, host = '127.0.0.1', port, now = () => Date.now(),
-  maxConnections = MINER_MAX_CONNECTIONS, pollMs = MINER_TIP_POLL_MS, holdMs = 0, log = () => {},
+  maxConnections = MINER_MAX_CONNECTIONS, pollMs = MINER_TIP_POLL_MS, holdMs = 0, remoteOf = (socket) => socket.remoteAddress,
 }) {
   if (!node || !peers || !Buffer.isBuffer(book) || typeof hash !== 'function') throw new Error('sentinel_miner_service');
   const open = new Set();
@@ -81,11 +90,8 @@ export function minerService({
   let timer = null;
   let lastTip = node.tip.id;
 
-  // The time a job is made at: the clock, and after the tip.
-  const timeNow = () => {
-    const wall = BigInt(Math.floor(now()));
-    return wall > node.tip.timeMs ? wall : node.tip.timeMs + 1n;
-  };
+  // The time a job made now carries: the minute's start, or just after the tip (solo.js jobTime).
+  const timeNow = () => jobTime(now(), node.tip.timeMs);
 
   function tipFrame() {
     const bits = node.dag.bitsRule(node.tip, timeNow());
@@ -108,7 +114,7 @@ export function minerService({
     if (bits === null) return { t: M.job, reason: Buffer.from('job_no_bits') };
     if (msg.tier < shareFloorTier(bits) || msg.tier > shareTopTier(bits)) return { t: M.job, reason: Buffer.from('job_tier') };
     const coinbase = { commitment: msg.commitment, tier: msg.tier };
-    const made = node.candidate({ timeMs, coinbase });
+    const made = node.candidate({ timeMs, coinbase, ...(conn.here ? {} : { openBy: Number(node.now()) - (peers.limits?.fluffMaxMs ?? PEER.fluffMaxMs) }) });
     if (!made.ok) return { t: M.job, reason: Buffer.from(String(made.reason), 'latin1') };
     const id = ++conn.jobCount;
     conn.jobs.set(id, {
@@ -119,25 +125,43 @@ export function minerService({
     return { t: M.job, id, prev: tip.id, height: tip.height + 1, bits: made.bits, timeMs, template: made.template };
   }
 
+  // A share of this node's own miners is taken with nothing kept of its check (QNode.unkept):
+  // it goes to its stem like one passed on, and costs the node's thread what that costs.
+  // One hash, the node's own, serves the whole taking; a block is kept as any block.
+  const unkept = (fn) => (typeof node.unkept === 'function' ? node.unkept(fn) : fn());
+  const keeping = (fn) => (typeof node.keeping === 'function' ? node.keeping(fn, (r) => r?.ok === true) : fn());
+  // The hash counts in what a new peer connection owes, as every check does (QPeers.ownCheck).
+  const ownCheck = (fn) => (typeof peers.ownCheck === 'function' ? peers.ownCheck(fn) : fn());
   function takeShare(conn, msg) {
+    return unkept(() => takeShareNow(conn, msg));
+  }
+
+  function takeShareNow(conn, msg) {
     const refuse = (reason) => ({ t: M.result, job: msg.job, reason: Buffer.from(String(reason), 'latin1') });
     const job = conn.jobs.get(msg.job);
     if (!job) return refuse('job_unknown');
     if (!job.tipId.equals(node.tip.id)) return refuse('job_stale');
     const header = encodeHeader({ version: QHEADER_VERSION, prev: job.tipId, bodyRoot: job.bodyRoot, timeMs: job.timeMs, bits: job.bits, nonce: msg.nonce });
-    const digest = hash(header);
+    // (The node's own hash, which the check that follows reads: `unkept` above.)
+    let digest = null;
+    try {
+      digest = ownCheck(() => (typeof node.dag?.shareHash === 'function' ? node.dag.shareHash(header) : hash(header)));
+    } catch {
+      digest = null;
+    }
     // A failed hash must never read as a digest: all zeros would meet any target.
     if (!Buffer.isBuffer(digest) || digest.length !== 32 || digest.every((x) => x === 0)) return refuse('share_hash');
     if (!meetsWork(digest, tierWork(job.coinbase.tier))) return refuse('share_work');
     const isBlock = meetsWork(digest, blockWork(job.bits));
     const wire = { header, coinbase: job.coinbase, template: job.made.template };
     const r = isBlock
-      ? peers.acceptBlock({ ...wire, shares: job.made.shares, seats: job.made.seats, txs: job.made.txs, next: job.made.next })
+      ? keeping(() => peers.acceptBlock({ ...wire, shares: job.made.shares, seats: job.made.seats, txs: job.made.txs, next: job.made.next }))
       : peers.submitShare(wire);
     if (!r || !r.ok) return refuse(r?.reason ?? 'share_refused');
     const id = headerId(header);
-    log({ type: isBlock ? 'block' : 'share', worker: conn.worker, height: job.height });
-    if (isBlock) tellTip();
+    // The miner that made a block is told the tip it led to, with its result: its next job builds
+    // on that. The port's other miners are told by the poll, as of a block from anywhere.
+    if (isBlock) conn.link.send(tipFrame());
     return { t: M.result, job: msg.job, kind: isBlock ? 2 : 1, id };
   }
 
@@ -147,7 +171,7 @@ export function minerService({
       socket.destroy();
       return;
     }
-    const conn = { socket, link: null, queue: [], busy: false, closed: false, worker: null, loginAsked: false, jobs: new Map(), jobCount: 0 };
+    const conn = { socket, here: peerOnThisMachine(remoteOf(socket)), link: null, queue: [], busy: false, closed: false, worker: null, loginAsked: false, jobs: new Map(), jobCount: 0 };
     open.add(conn);
     const hangUp = () => (conn.link ? conn.link.close('miner_request') : socket.destroy());
 
@@ -208,6 +232,10 @@ export function minerService({
           resolve(server.address().port);
         });
       });
+    },
+    // The address the open socket has.
+    get address() {
+      return server.address().address;
     },
     close() {
       if (timer) clearInterval(timer);

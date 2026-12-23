@@ -10,7 +10,7 @@ import { coinbaseDigest, shareTopTier } from './qr/share_dag.js';
 import { HEADER_AHEAD_MS } from './qr/node.js';
 import { QMempool } from './qr/mempool.js';
 import {
-  walletKeys, devNode, honestNodeMiner, honestNodeBlock, attackNodeBlock, attackDagWire, honestDagShare, honestQClaim, honestQTx, attackQTx,
+  walletKeys, devNode, honestNodeMiner, honestNodeBlock, attackNodeBlock, attackDagWire, honestDagShare, honestQClaim, honestQTx, honestQReplace, attackQTx,
   referenceProofWire, REFERENCE_SPEND_PROOF_BYTES,
 } from './qr/dev_kit.js';
 
@@ -122,7 +122,8 @@ test('a block on a node: its header commits to its body, its coinbase, its share
   const honest = honestNodeBlock(base);
   assert.deepEqual(honest.txs, [tx2]);
   assert.equal(refused(attackDagWire(honest.block, 'txs', () => [])), 'block_template');
-  assert.match(refused(attackDagWire(honest.block, 'txs', (t) => [attackQTx(t[0], 'fee', (f) => f + 1n)])), /^spend_proof:/);
+  // (Held to its header before a proof of it is checked.)
+  assert.equal(refused(attackDagWire(honest.block, 'txs', (t) => [attackQTx(t[0], 'fee', (f) => f + 1n)])), 'block_template');
   assert.equal(refused(attackDagWire(honest.block, 'extra', () => 1)), 'malformed:block');
   assert.equal(refused({ ...honest.wire, shares: [] }), 'malformed:block');
   // A header too far ahead of the node's clock waits; the same block is taken in time.
@@ -193,6 +194,90 @@ test('a full mempool makes room only for a transaction that pays more per byte',
   assert.equal(pool.size, 2);
   assert.ok(pool.bytes <= 1_000_000 && pool.bytes > 900_000);
   assert.throws(() => new QMempool({ ledger: node.ledger, maxBytes: 0 }), /qr_mempool/);
+});
+
+test('the mempool tells of each transaction it holds no more, once, whatever the reason, and of no other', () => {
+  const s = scene();
+  const { node, miner } = s;
+  const [a, b, c, d, e] = s.fund(5);
+  const out = [];
+  const poolOf = (more = {}) => {
+    const pool = new QMempool({ ledger: node.ledger, ...more });
+    pool.onOut = (tx) => out.push(tx);
+    return pool;
+  };
+  const told = (txs, why) => {
+    assert.equal(out.length, txs.length, why);
+    txs.forEach((tx, i) => assert.equal(out[i], tx, why));
+    out.length = 0;
+  };
+
+  // Out to make room (room for two spends and not three), and replaced.
+  const full = poolOf({ maxBytes: 1_000_000 });
+  const outputs = [{ addr: s.bob.address(1).addr, value: 1_000n }, { addr: s.alice.address(2).addr, value: a.note.value - 1_300n }];
+  const first = honestQTx({ ledger: node.ledger, inputs: [a], outputs, fee: 300n }).tx;
+  const low = s.spend(b, 200n);
+  const high = s.spend(c, 400n);
+  assert.deepEqual([full.add(first), full.add(low)], [{ ok: true }, { ok: true }]);
+  told([], 'taken');
+  assert.deepEqual(full.add(high), { ok: true });
+  told([low], 'out to make room');
+  assert.deepEqual(full.add(s.spend(d, 100n)), { ok: false, reason: 'mempool_full' });
+  assert.deepEqual(full.add(s.spend(a, 300n)), { ok: false, reason: 'replace_levy' });
+  told([], 'refused on the way in');
+  const next = honestQReplace({ ledger: node.ledger, inputs: [a], outputs, fee: 300n, replaced: 0 }).tx;
+  assert.deepEqual(full.add(next), { ok: true });
+  told([first], 'replaced');
+
+  // One that listens and fails changes nothing.
+  full.onOut = () => { throw new Error('listener'); };
+  const richest = s.spend(d, 2_000n);
+  assert.deepEqual(full.add(richest), { ok: true });
+  assert.deepEqual([full.size, full.entries.some((x) => x.tx === richest), full.bytes], [2, true, full.entries.reduce((sum, x) => sum + x.bytes, 0)]);
+
+  // After a block: the mined one and the one whose coin another spent; what stays is not told.
+  const after = poolOf();
+  const mined = s.spend(a);
+  const other = s.spend(b);
+  const rival = s.spend(b, 150n);
+  const stays = s.spend(c);
+  for (const tx of [mined, rival, stays]) assert.deepEqual(after.add(tx), { ok: true });
+  for (const tx of [mined, other]) assert.deepEqual(node.submitTx(tx), { ok: true });
+  miner.mineHeld({ limit: node.ledger.blockBytesLimit() });
+  assert.equal(node.mempool.size, 0);
+  assert.equal(after.afterBlock(), 2);
+  told([mined, rival], 'mined, and spent by another');
+  assert.equal(after.afterBlock(), 0);
+  told([], 'nothing more to drop');
+  assert.deepEqual(after.entries.map((x) => x.tx), [stays]);
+
+  // After a reorg: what the ledger takes no more, and what there is no room for now. What is
+  // held again is not told, nor is one of the left blocks that is not taken.
+  const back = poolOf();
+  const [p, q, r] = [s.spend(c, 120n), s.spend(d, 200n), s.spend(e, 300n)];
+  for (const tx of [p, q]) assert.deepEqual(back.add(tx), { ok: true });
+  assert.deepEqual(node.submitTx(p), { ok: true });
+  miner.mineHeld({ limit: node.ledger.blockBytesLimit() });
+  assert.equal(back.afterReorg([r, mined]), 1);
+  told([p], 'mined on the new chain');
+  assert.deepEqual(back.entries.map((x) => x.tx), [q, r]);
+  back.maxBytes = back.entries[0].bytes + 10;
+  assert.equal(back.afterReorg(), 0);
+  told([q], 'no room for it beside a richer one');
+  assert.equal(back.add(q).reason, 'mempool_full');
+  back.maxBytes = 1;
+  back.afterReorg();
+  told([r], 'no room for it at all');
+
+  // Too old: its anchor holds no more.
+  back.maxBytes = 1_000_000;
+  assert.deepEqual(back.add(q), { ok: true });
+  for (let i = 0; i < 80 && back.size > 0; i++) {
+    miner.mine({ limit: 0 });
+    back.afterBlock();
+  }
+  assert.equal(back.size, 0);
+  told([q], 'too old');
 });
 
 test('proofs are dropped only 1,000 blocks below the tip, and a newer block without its proofs is refused', () => {

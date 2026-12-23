@@ -13,7 +13,9 @@
   "submitted": 9,
   "getWaiting": 10,
   "waiting": 11,
-  "waitingEnd": 12
+  "waitingEnd": 12,
+  "getRefused": 17,
+  "refused": 18
  },
  "range": 16,
  "genesis": {

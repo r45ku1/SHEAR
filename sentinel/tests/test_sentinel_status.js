@@ -9,11 +9,11 @@
 // it does not skip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
 import net from 'node:net';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { linkOver } from '../../crypto/qr/link.js';
 import { QR_REGTEST_BOOK } from '../../crypto/qr/params.js';
@@ -46,6 +46,67 @@ test('the status reply names the open mempool by rate, at most STATUS_WAITING_MA
   assert.equal(r.tip, '01'.repeat(48));
   assert.equal(r.peers, 2);
   assert.equal(r.halted, null);
+  // Why a node halted is told by its code and the system's word, without the file's name: the
+  // name holds the data folder, and with it the account of who runs the node, and the line
+  // that says it is what an operator shows when asking for help.
+  for (const [said, shown] of [
+    ["qr_node_store:EACCES: permission denied, open '/home/user/.shear/shear-mainnet-q1/chain/blocks/7.head'", 'qr_node_store:EACCES: permission denied, open a file of the data folder'],
+    ["qr_node_store:EPERM: operation not permitted, rename 'C:\\Users\\user\\a.tmp' -> 'C:\\Users\\user\\a'", 'qr_node_store:EPERM: operation not permitted, rename a file of the data folder'],
+    // (A folder's name may have the mark in it that the system puts around the name.)
+    ["qr_node_store:ENOENT: no such file or directory, open '/srv/o'neil's/shear-mainnet-q1/chain/blocks/7.head'", 'qr_node_store:ENOENT: no such file or directory, open a file of the data folder'],
+    ["qr_node_prune:EPERM: operation not permitted, rename '/srv/o'neil/a.tmp' -> '/srv/o'neil/a'", 'qr_node_prune:EPERM: operation not permitted, rename a file of the data folder'],
+    ['qr_node_store:ENOSPC: no space left on device, write', 'qr_node_store:ENOSPC: no space left on device, write'],
+  ]) {
+    assert.equal(sentinel.statusReply({ ...running, node: { ...running.node, halted: said } }).halted, shown);
+    assert.equal(sentinel.faultWords(said), shown);
+  }
+  assert.equal(sentinel.faultWords(null), null);
+  // (The line a node writes each minute is made with the same words.)
+  assert.match(readFileSync(new URL('../src/sentinel.js', import.meta.url), 'utf8'), /HALTED: \$\{faultWords\(node\.halted\)\}.*proof pruning waits: \$\{faultWords\(node\.pruneFault\)\}/);
+  // So is the line of the wallet service for a fault on a wallet's link.
+  assert.match(readFileSync(new URL('../src/wallet_service.js', import.meta.url), 'utf8'), /wallet link: \$\{faultWords\(String\(e\?\.message \?\? e\)\)\}/);
+  // So is the line of a node whose own mining stopped on a fault.
+  assert.match(readFileSync(new URL('../src/sentinel.js', import.meta.url), 'utf8'), /mining stopped: \$\{faultWords\(e\.reason\)\}/);
+  // A fault that ends the program is told the same way, with where in the program it was by
+  // file and line and no folder: the fault of a real file call here.
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? WORK, ".o'neil-"));
+  try {
+    let fault = null;
+    try {
+      readFileSync(join(dir, 'chain', '7.head'));
+    } catch (e) {
+      fault = e;
+    }
+    const text = sentinel.faultText(fault);
+    assert.match(text, /^Error: ENOENT: no such file or directory, open a file of the data folder\n {4}at .*\(test_sentinel_status\.js:\d+:\d+\)/);
+    for (const part of [dir, 'neil', dirname(fileURLToPath(import.meta.url)), '7.head', 'file:']) assert.equal(text.includes(part), false, `nothing of a folder: ${part}`);
+    assert.equal(sentinel.faultText('a word'), 'Error: a word');
+    // The kind of fault is kept, and a thing thrown that cannot be read is still told.
+    assert.match(sentinel.faultText(new TypeError("no 'x' of it")), /^TypeError: no a file of the data folder of it\n/);
+    assert.equal(sentinel.faultText({ get message() { throw new Error(dir); } }), 'Error: a fault that cannot be told');
+    assert.equal(sentinel.faultText(null), 'Error: null');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // The command itself, to its end: a file fault thrown from a timer, as one met on a link or
+  // in a look at the chain is, ends the program with 1 and that line, and with nothing more.
+  // (The program has work left, as a node has: it is the fault that ends it, at once. The fault
+  // comes once the command has set what tells it, however long the command took to load.)
+  const run = mkdtempSync(join(process.env.TMPDIR ?? WORK, ".o'neil-run-"));
+  try {
+    const pre = join(run, 'pre.mjs');
+    writeFileSync(pre, `import { readFileSync } from 'node:fs';\nconst go = () => { if (process.listenerCount('uncaughtException') === 0) setTimeout(go, 5); else setTimeout(() => { readFileSync(${JSON.stringify(join(run, 'chain', '7.head'))}); }, 0); };\nsetTimeout(go, 5);\nsetInterval(() => {}, 1000);\n`);
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(pre).href, fileURLToPath(new URL('../bin/shear-sentinel.js', import.meta.url)), '--help'], { encoding: 'utf8', timeout: 20_000 });
+    const said = r.stderr.split('\n').filter((l) => !l.startsWith('ShearK-Miner:')).join('\n');
+    assert.equal(r.status, 1, said);
+    assert.match(said, /^shear-sentinel: fault: Error: ENOENT: no such file or directory, open a file of the data folder\n {4}at [\w.]+ \(pre\.mjs:2:\d+\)\n$/);
+    for (const part of [run, 'neil', '7.head', 'file:']) assert.equal(said.includes(part), false, `nothing of a folder: ${part}`);
+  } finally {
+    rmSync(run, { recursive: true, force: true });
+  }
+  // (The command tells every fault that ends it this way, one thrown from a timer or a link too.)
+  const bin = readFileSync(new URL('../bin/shear-sentinel.js', import.meta.url), 'utf8');
+  assert.ok(/process\.on\('uncaughtException', ended\)/.test(bin) && /faultText\(e\)/.test(bin) && !/e\?\.stack/.test(bin));
   assert.equal(r.mined, null);
   assert.equal(r.waiting.length, sentinel.STATUS_WAITING_MAX);
   assert.deepEqual(r.waiting, byRate.slice(0, sentinel.STATUS_WAITING_MAX).map((e) => e.id));
@@ -164,4 +225,20 @@ test('the node program answers its status with `waiting`, and logs a peer that b
     await gone;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the node\'s own shares are logged as a count now and then: at every hundred, and at a tick with any since', () => {
+  const lines = [];
+  const own = sentinel.ownShareLog((line) => lines.push(line));
+  own.tick();
+  for (let i = 0; i < 99; i++) own.share();
+  assert.deepEqual(lines, []);
+  own.share();
+  assert.deepEqual(lines, ['own shares since the last count: 100']);
+  own.share();
+  own.share();
+  own.tick();
+  own.tick();
+  assert.deepEqual(lines, ['own shares since the last count: 100', 'own shares since the last count: 2']);
+  assert.equal(sentinel.OWN_SHARES_MS, 600_000);
 });

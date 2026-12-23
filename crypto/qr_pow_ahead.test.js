@@ -87,6 +87,17 @@ test('what the several-core way made and no one asked for is given back: it is k
   assert.equal(pow.powStats().kept, before.kept);
 });
 
+test('a hash made ahead that only a check which keeps nothing asked for is given back all the same: that check leaves nothing kept behind it', () => {
+  const headers = [header(), header()];
+  assert.equal(pow.shearHashPow[HASH_AHEAD](headers), 2);
+  assert.deepEqual(pow.shearHashPow(headers[0], false), shearHash(headers[0]));
+  assert.equal(pow.shearHashPow[HASH_AHEAD_DROP](headers), 2);
+  const before = pow.powStats();
+  pow.shearHashPow(headers[0], false);
+  pow.shearHashPow(headers[0], false);
+  assert.deepEqual([pow.powStats().hashed - before.hashed, pow.powStats().kept], [2, before.kept]);
+});
+
 test('the way is off where it is turned off, and where the memory for its threads is not there: each header is then hashed by itself', () => {
   const ahead = pow.shearHashPow[HASH_AHEAD];
   const kept = { ...pow.powAhead };
@@ -98,8 +109,10 @@ test('the way is off where it is turned off, and where the memory for its thread
     assert.equal(ahead(a), 0);
     assert.deepEqual(pow.powStats(), before);
     // Not held yet and too little memory free: nothing is made. With enough, it is.
+    // (Nor by the way that is not waited for, whose threads these are: pow.js aheadMay.)
     pow.powAhead.env = () => ({});
     pow.powAhead.held = false;
+    pow.powLater.held = 0;
     pow.powAhead.spare = () => hashBatchNowBytes() + pow.AHEAD_SPARE_BYTES - 1;
     assert.equal(ahead(a), 0);
     assert.deepEqual(pow.powStats(), before);

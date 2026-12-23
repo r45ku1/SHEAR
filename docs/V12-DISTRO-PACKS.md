@@ -1,12 +1,21 @@
 # v12 distro packs
 
+This page is a record of an earlier testnet run. It is not how this release is built or packed:
+the node's packs of this release come from `sentinel/pack` (the node, with the miner beside
+it), and the root `README.md` says how to get and check them.
+The tarballs, version numbers and checks named below are those of that run; `scripts/packaging`
+no longer runs the miner self-test or the config print this page lists, and of the tarballs
+listed it still writes only the desktop wallet's, under today's version number: no node, miner or
+command-line wallet tarball.
+
+The command-line wallet is no longer built or packed. The build record at the end still lists the `-cli` tarballs of that earlier run.
+
 Packs for the testnet-v12 soak. Build them with `scripts/packaging/build-all.sh`. The script does not tag, deploy, SSH, or cut genesis. Tarballs and `SHA256SUMS` are written under `scripts/packaging/out/` and are not committed.
 
 Each image builds from this tree, on that distro:
 
 - Shear Sentinel v19 (product pin 19.0), including `shearhash.node` and `shearadmit.node`
 - ShearK 2.9
-- Wallet CLI 0.72
 - Wallet desktop 0.72 (GTK), for an operator machine on that distro
 
 `crypto/native/admit` depends on zeroize 1.9, which needs Rust edition 2024. Every image runs `rustup update stable` before `cargo build --locked`. RandomX is built with `-DARCH=default` (not `-march=native`).
@@ -43,7 +52,6 @@ On the matching host, as root, after `sha256sum -c SHA256SUMS` in the directory 
 install -d -m 0755 /opt/shear-v12 /var/lib/shear/testnet-v12
 tar -xzf shear-node-v19-<distro>.tar.gz -C /opt/shear-v12
 tar -xzf ShearK-Miner-2.9-<distro>.tar.gz -C /opt/shear-v12
-tar -xzf shear-wallet-0.72-<distro>-cli.tar.gz -C /opt/shear-v12
 # Optional GUI. The host needs the distro GTK 3 and libsecret packages.
 # tar -xzf shear-wallet-0.72-<distro>-desktop.tar.gz -C /opt/shear-v12
 
@@ -61,11 +69,10 @@ Check the binaries before enabling units:
 ```bash
 /opt/shear-v12/bin/node --version
 /opt/shear-v12/bin/ShearK-Miner --selftest
-/opt/shear-v12/bin/shear version
 SHEAR_NETWORK=shear-testnet-v12 /opt/shear-v12/bin/node /opt/shear-v12/node/src/node.js --print-config
 ```
 
-`ShearK-Miner --selftest` must print `e9e9dee13e2240383e0bdfb65ae962f52d9962a2e3bebd7623d418464ceb8cd4` (R40: FIPS 180-4 SHA-512 key; builds before R40 printed `98818c31…`). `shear version` must print pin `0.72` and magic `shear-testnet-v12`. `--print-config` must show `Shear Sentinel v19`.
+`ShearK-Miner --selftest` must print `e9e9dee13e2240383e0bdfb65ae962f52d9962a2e3bebd7623d418464ceb8cd4` (R40: FIPS 180-4 SHA-512 key; builds before R40 printed `98818c31…`). `--print-config` must show `Shear Sentinel v19`.
 
 Desktop runtime packages, only if the GUI tarball is extracted:
 
@@ -75,7 +82,7 @@ Desktop runtime packages, only if the GUI tarball is extracted:
 | Fedora | `gtk3 libsecret libsodium` |
 | openSUSE Leap | `gtk3 libsecret libsodium` |
 
-The CLI does not need GTK. Soak hosts can skip the desktop tarball.
+Soak hosts can skip the desktop tarball.
 
 ### Units
 
@@ -103,7 +110,7 @@ Do not start the soak clock from this document. There is no soak stamp here. Can
 2. No `v19`, `0.72`, or ShearK tag is cut from these packs. Do not move `0.70`, `0.71`, or `v18`.
 3. `sha256sum -c SHA256SUMS` passes for the distro you are installing.
 4. `/etc/os-release` matches the pack id in the host table.
-5. `node --version`, `ShearK-Miner --selftest`, and `shear version` pass on the host, as above.
+5. `node --version` and `ShearK-Miner --selftest` pass on the host, as above.
 6. `--print-config` shows Shear Sentinel v19, magic `shear-testnet-v12`, and `mainnet: false`.
 7. `/var/lib/shear/testnet-v12` is empty. Do not copy `tip.json` into it. Do not point the unit at a v11 datadir.
 8. `/etc/default/sheark-miner` exists only on the five p2p hosts, mode `0600`, with that host's own `SHEARK_USER`. The pool host has no miner unit enabled.
@@ -119,7 +126,7 @@ From a clean checkout of this branch, with Docker available:
 bash scripts/packaging/build-all.sh
 ```
 
-One distro: `bash scripts/packaging/build-all.sh ubuntu`. Images are tagged `shear-v12-pack:<distro>`. The image entrypoint is the smoke test: `node --version`, `ShearK-Miner --selftest`, `shear version`, a Sentinel `--print-config`, and a load of both native addons. When the desktop pack is enabled, `ldd` must not report a missing library for `shear_wallet`.
+One distro: `bash scripts/packaging/build-all.sh ubuntu`. Images are tagged `shear-v12-pack:<distro>`. The image entrypoint is the smoke test: `node --version`, `ShearK-Miner --selftest`, a Sentinel `--print-config`, and a load of both native addons. When the desktop pack is enabled, `ldd` must not report a missing library for `shear_wallet`.
 
 ## Build record
 

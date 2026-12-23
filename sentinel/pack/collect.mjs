@@ -93,20 +93,22 @@ export function specifiersOf(text) {
   return { imports, addons, data, computed };
 }
 
-// root: the repository (or a pack) to walk. Returns { js, addons, data, bin }, each a sorted
+// root: the repository (or a pack) to walk. entries: the programs to walk from; with the miner
+// alone (the miner pack's own list) the node's seeds and verifier are not named. Returns { js, addons, data, bin }, each a sorted
 // list of root-relative paths; throws CollectRefused listing every problem.
-export function collect(root, { exe = false } = {}) {
+export function collect(root, { exe = false, entries = ENTRIES } = {}) {
   const top = resolve(root);
   const problems = [];
   const js = new Set();
   const addons = new Set();
-  const data = new Set(DATA);
+  const node = entries.includes(ENTRY);
+  const data = new Set(node ? DATA : []);
   const inTree = (abs) => {
     const rel = relative(top, abs);
     return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) ? posix(rel) : null;
   };
   const devKit = (rel) => rel === DEV_KIT || rel.startsWith(DEV_DIR);
-  const todo = [...ENTRIES];
+  const todo = [...entries];
   while (todo.length > 0) {
     const rel = todo.pop();
     if (js.has(rel)) continue;
@@ -161,7 +163,7 @@ export function collect(root, { exe = false } = {}) {
   }
   if (problems.length > 0) throw new CollectRefused(problems.sort());
   const sorted = (s) => [...s].sort();
-  return { js: sorted(js), addons: sorted(addons), data: sorted(data), bin: [`${VERIFIER}${exe ? '.exe' : ''}`] };
+  return { js: sorted(js), addons: sorted(addons), data: sorted(data), bin: node ? [`${VERIFIER}${exe ? '.exe' : ''}`] : [] };
 }
 
 export function listing(found) {

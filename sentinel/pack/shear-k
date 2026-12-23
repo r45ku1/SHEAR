@@ -1,12 +1,27 @@
 #!/bin/sh
 # ShearK-Miner. Starts the miner with the Node.js runtime this pack carries, and with no other:
-# runtime/node must be there and must be the version runtime/PIN names. It sets nothing in the
-# environment and adds no option: what you pass is what the miner gets (see --help).
+# runtime/node must be there and must be the version runtime/PIN names. The
+# system's glibc must be the one runtime/GLIBC names (what this pack's files need) or newer; that
+# is asked first, of getconf or else ldd, before anything of the pack is run. This sets nothing
+# in the environment and adds no option: what you pass is what the miner gets (see --help).
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 NODE="$ROOT/runtime/node"
 if [ ! -x "$NODE" ] || [ ! -f "$ROOT/runtime/PIN" ]; then
   echo "shear-k: this pack has no runtime/node or runtime/PIN; unpack the whole pack again" >&2
+  exit 1
+fi
+need=$(sed -n '1s/^\([0-9][0-9]*\.[0-9][0-9]*\)[.0-9]*$/\1/p' "$ROOT/runtime/GLIBC" 2>/dev/null || true)
+if [ -z "$need" ]; then
+  echo "shear-k: this pack has no runtime/GLIBC, or it names no version; unpack the whole pack again" >&2
+  exit 1
+fi
+have=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n '1s/^glibc \([0-9][0-9]*\.[0-9][0-9]*\).*$/\1/p')
+if [ -z "$have" ]; then
+  have=$(ldd --version 2>/dev/null | sed -n '1s/^ldd (.*) \([0-9][0-9]*\.[0-9][0-9]*\).*$/\1/p')
+fi
+if [ -z "$have" ] || [ "${have%.*}" -lt "${need%.*}" ] || { [ "${have%.*}" -eq "${need%.*}" ] && [ "${have#*.}" -lt "${need#*.}" ]; }; then
+  echo "ShearK-Miner needs glibc $need or newer; this system has ${have:-no glibc}. Debian 12 and Ubuntu 22.04 are not supported in this release." >&2
   exit 1
 fi
 want=$(tr -d '[:space:]' < "$ROOT/runtime/PIN")

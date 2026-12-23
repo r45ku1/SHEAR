@@ -4,7 +4,11 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 
 import { encodeClaimTag } from '../../crypto/qr/claim_tag_text.js';
-import { sentinelConfig, parseHostPort, parseClaimKey, defaultDatadir, configText, SentinelConfigError, NETWORKS, MAX_NAMED_PEERS, TESTNET_LABEL, networkLabel, USAGE } from '../src/config.js';
+import { sentinelConfig, parseHostPort, parseClaimKey, defaultDatadir, configText, SentinelConfigError, NETWORKS, MAX_NAMED_PEERS, MAX_SYNC_THREADS, MIN_PLACES, MAX_PLACES, placesLimits, TESTNET_LABEL, networkLabel, USAGE } from '../src/config.js';
+import { PEER } from '../../crypto/qr/peer.js';
+import { settled, newClock, closePeers, peerNode, rogue, knock } from '../../crypto/qr_dev/peer_kit.js';
+
+test.after(closePeers);
 
 const TAG_BYTES = Buffer.alloc(48, 0xab);
 const TAG = encodeClaimTag(TAG_BYTES);
@@ -219,4 +223,74 @@ test('own peers are addresses the node keeps a place for: none by default, named
   assert.throws(() => sentinelConfig(['--config', 'node.json'], { ...at, readFile: () => '{"ownPeers":"127.0.0.1"}' }), /ownPeers/);
   assert.throws(() => sentinelConfig(Array(9).fill(0).flatMap((_, i) => ['--own-peer', `10.0.0.${i + 1}`]), at), /own-peer: more than 8/);
   assert.match(USAGE, /--own-peer <address>/);
+});
+
+test('the threads of a sync: none named by default, 1 to 64 on the command line or in the file, and the command line wins', () => {
+  assert.equal(MAX_SYNC_THREADS, 64);
+  assert.equal(cfg([]).syncThreads, null);
+  for (const n of [1, 2, 10, 64]) assert.equal(cfg(['--sync-threads', String(n)]).syncThreads, n);
+  assert.equal(cfg(['--sync-threads=3']).syncThreads, 3);
+  const file = (v) => ({ readFile: () => JSON.stringify({ syncThreads: v }) });
+  for (const n of [1, 5, 64]) assert.equal(cfg(['--config', 'c.json'], file(n)).syncThreads, n);
+  assert.equal(cfg(['--config', 'c.json', '--sync-threads', '2'], file(5)).syncThreads, 2);
+  assert.equal(JSON.parse(configText(cfg(['--sync-threads', '2']))).syncThreads, 2);
+  assert.equal(JSON.parse(configText(cfg([]))).syncThreads, null);
+  assert.match(USAGE, /--sync-threads <1-64>/);
+  assert.match(USAGE, /verifier, syncThreads,/, 'named among the keys of the config file');
+});
+
+test('the places for nodes that come: none named by default, 24 to 120 on the command line or in the file, and the command line wins', () => {
+  assert.deepEqual([MIN_PLACES, MAX_PLACES], [24, 120]);
+  assert.equal(cfg([]).places, null);
+  for (const n of [24, 25, 99, 120]) assert.equal(cfg(['--places', String(n)]).places, n);
+  assert.equal(cfg(['--places=64']).places, 64);
+  const file = (v) => ({ readFile: () => JSON.stringify({ places: v }) });
+  for (const n of [24, 120]) assert.equal(cfg(['--config', 'c.json'], file(n)).places, n);
+  assert.equal(cfg(['--config', 'c.json', '--places', '30'], file(100)).places, 30);
+  assert.equal(JSON.parse(configText(cfg(['--places', '120']))).places, 120);
+  assert.match(USAGE, /--places <24-120>/);
+  assert.match(USAGE, /syncThreads, places,/, 'named among the keys of the config file');
+  for (const text of ['0', '23', '121', '1000', 'x', '24.5', '-24', '+30', '030', ' 30', '1e2']) refused(['--places', text], /places: .*is not a number from 24 to 120/);
+  refused(['--places'], /--places needs a value/);
+  refused(['--places', '30', '--places', '40'], /--places is given twice/);
+  for (const v of [23, 121, 30.5]) refused(['--config', 'c.json'], /places: .*is not a number from 24 to 120/, file(v));
+  refused(['--config', 'c.json'], /config file: places is not a whole number/, file('30'));
+});
+
+test('the limits of a node with more places: a link\'s part of what the node holds for its peers is what it is by default, and none named changes nothing', () => {
+  assert.deepEqual(placesLimits(null, PEER), {});
+  assert.deepEqual(placesLimits(24, PEER), { maxPeers: PEER.maxPeers, joinBytes: PEER.joinBytes, serveBytes: PEER.serveBytes });
+  const most = placesLimits(120, PEER);
+  assert.deepEqual(most, { maxPeers: 128, joinBytes: 4 * PEER.joinBytes, serveBytes: 4 * PEER.serveBytes });
+  for (const n of [25, 77, 120]) {
+    const l = placesLimits(n, PEER);
+    assert.equal(l.maxPeers - PEER.outboundReserve, n);
+    assert.ok(Number.isSafeInteger(l.joinBytes) && Number.isSafeInteger(l.serveBytes));
+    assert.ok(l.joinBytes / l.maxPeers >= PEER.joinBytes / PEER.maxPeers && l.serveBytes / l.maxPeers >= PEER.serveBytes / PEER.maxPeers, String(n));
+  }
+});
+
+test('a node with 120 places takes 120 nodes that come, eight of an address group at most, turns the next away, and still dials its own eight', async () => {
+  const h = await peerNode(newClock(), { limits: placesLimits(120, PEER) });
+  const came = [];
+  for (let g = 0; g < 15; g++) for (let i = 1; i <= 8; i++) came.push(await rogue(h, { from: `127.0.${g + 1}.${i}` }));
+  await settled(() => h.peers.list().length === 120, 'all greeted');
+  const refusals = () => h.events.filter((e) => e.type === 'refused').map((e) => e.reason);
+  const ninth = knock(h, '127.0.1.9');
+  await settled(() => ninth.closed, 'a ninth of one group is turned away', 5000);
+  const next = knock(h, '127.0.16.1');
+  await settled(() => next.closed, 'the 121st is turned away', 5000);
+  assert.deepEqual([h.peers.list().length, refusals(), came.filter((r) => r.closed).length], [120, ['group', 'full'], 0]);
+  for (let i = 0; i < PEER.outboundReserve; i++) await rogue(h, { listen: true });
+  assert.equal(h.peers.list().length, 128);
+});
+
+test('a number of sync threads that is not a whole number from 1 to 64 is refused', () => {
+  for (const text of ['0', '65', '100', 'x', '1.5', '-1', '+2', '02', ' 2', '1e1']) refused(['--sync-threads', text], /sync.threads: .*is not a number from 1 to 64/);
+  refused(['--sync-threads'], /--sync-threads needs a value/);
+  refused(['--sync-threads='], /--sync-threads needs a value/);
+  refused(['--sync-threads', '2', '--sync-threads', '3'], /--sync-threads is given twice/);
+  const file = (v) => ({ readFile: () => JSON.stringify({ syncThreads: v }) });
+  for (const v of ['8', 1.5, true, null, [2]]) refused(['--config', 'c.json'], /syncThreads is not a whole number/, file(v));
+  for (const v of [0, -1, 65]) refused(['--config', 'c.json'], /sync threads: -?\d+ is not a number from 1 to 64/, file(v));
 });

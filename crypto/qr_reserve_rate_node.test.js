@@ -10,9 +10,10 @@ import { RESERVE_LOCK_UNITS } from './qr/params.js';
 import { RESERVE_PERIODS, periodReturnRho } from './qr/reserve.js';
 import {
   walletKeys, devNode, honestNodeMiner, honestNodeBlock, honestQClaim, honestQLockTx, honestLockStates, honestQReserve,
-  attackDagWire,
+  attackDagWire, attackNodeBlock, referenceProofWire,
 } from './qr/dev_kit.js';
 import { shareTopTier } from './qr/share_dag.js';
+import { blockBody, tierRoots } from './qr/block.js';
 
 const PI = RESERVE_LOCK_UNITS[0];
 const RATE = 281;
@@ -125,7 +126,12 @@ test('attack: a claim that mints more than the fixed rate gives is refused at th
   assert.ok(at >= 0);
   const before = nodeState(node);
   const block = attackDagWire(made.block, 'txs', (list) => list.map((tx, i) => (i === at ? own.tx : tx)));
-  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'reserve_proof:balance', index: at });
+  // (Under the honest header it is not the header's: refused before a proof is checked.)
+  assert.deepEqual(node.acceptBlock(block), { ok: false, reason: 'block_template', index: -1 });
+  // And in a block really mined over that body, so that its header names it: the ledger says why.
+  const roots = tierRoots(blockBody(block.txs, referenceProofWire));
+  const mined = attackNodeBlock({ node, keys: s.alice, timeMs, tier: shareTopTier(node.dag.bitsRule(node.tip, timeMs)), limit: ledger.blockBytesLimit() }, 'template', (t) => ({ ...t, coreRoot: roots.core, deliveryRoot: roots.delivery, proofRoot: roots.proof })).block;
+  assert.deepEqual(node.acceptBlock(attackDagWire(mined, 'txs', () => block.txs)), { ok: false, reason: 'reserve_proof:balance', index: at });
   assert.deepEqual(nodeState(node), before, 'a refused block changes nothing');
   assert.equal(node.acceptBlock(made.block).ok, true);
   assert.equal(ledger.reserveMinted - before.minted, fair);

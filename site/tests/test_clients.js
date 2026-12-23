@@ -10,7 +10,7 @@ const html = fs.readFileSync(
 );
 
 describe('shear.digital client buttons', () => {
-  it('home stays on the SaaS dark theme and pins Continuum 11.2.0', () => {
+  it('home stays on the SaaS dark theme and pins Continuum 11.3.0', () => {
     assert.match(html, /data-theme="dark"/);
     assert.match(html, /Domain=\.shear\.digital/);
     assert.match(html, /css\/saas-dark\.css/);
@@ -21,7 +21,7 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(html, /She Is Private|onfidential/);
     assert.match(html, /ADMITv3/);
     assert.doesNotMatch(html, /ADMITv2/);
-    assert.match(html, /Continuum 11\.2\.0/);
+    assert.match(html, /Continuum 11\.3\.0/);
     assert.doesNotMatch(html, /Continuum 0\.71/);
     assert.match(html, /shear-mainnet-q1/);
     assert.doesNotMatch(html, /shear-testnet-v12/);
@@ -29,7 +29,7 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(html, /shear-testnet-v6/);
     assert.doesNotMatch(html, /testnet-v6/);
     assert.doesNotMatch(html, /Continuum 0\.55/);
-    assert.match(html, /cui-ver">11\.2\.0</);
+    assert.match(html, /cui-ver">11\.3\.0</);
     assert.match(html, /ShearK-Miner/);
     assert.doesNotMatch(html, /ShearK(?:-Miner)? 3\.1/);
     assert.doesNotMatch(html, /ShearK 2\.8/);
@@ -55,7 +55,7 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(html, /unsigned build/);
     assert.doesNotMatch(html, /right-click the zip/);
     assert.doesNotMatch(html, /Downloads: Continuum/);
-    assert.match(html, /Download Continuum 11\.2\.0 from the wallet page and Shear Sentinel 11\.2\.0 from the node page/);
+    assert.match(html, /Download Continuum 11\.3\.0 from the wallet page and Shear Sentinel 11\.3\.1 from the node page/);
     assert.doesNotMatch(html, /not published yet/);
     assert.match(html, /<code>ShearK-Miner-11\.2\.0-win-x64\.zip<\/code> at <a href="https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest"/);
     assert.doesNotMatch(html, /from source\.[^<]{0,160}from source/);
@@ -68,7 +68,7 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(html, /Continuum 0\.51/);
     const wallet = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../wallet/index.html'), 'utf8');
     assert.match(wallet, /css\/saas-dark\.css/);
-    assert.match(wallet, /Continuum 11\.2\.0/);
+    assert.match(wallet, /Continuum 11\.3\.0/);
     assert.match(wallet, /shear-mainnet-q1/);
     assert.doesNotMatch(wallet, /shear-testnet-v12/);
     assert.doesNotMatch(wallet, /shear-testnet-v11/);
@@ -81,9 +81,9 @@ describe('shear.digital client buttons', () => {
     assert.doesNotMatch(wallet, /ShearK-Miner is 2\.8/);
     assert.match(wallet, /The miner is ShearK-Miner\./);
     assert.doesNotMatch(wallet, /Git tag v16|tag 0\.66/);
-    assert.match(wallet, /Download Continuum 11\.2\.0/);
+    assert.match(wallet, /Download Continuum 11\.3\.0/);
     assert.doesNotMatch(wallet, /not published yet/);
-    assert.match(wallet, /Continuum <a href="\/wallet\/">11\.2\.0<\/a>/);
+    assert.match(wallet, /Continuum <a href="\/wallet\/">11\.3\.0<\/a>/);
     assert.doesNotMatch(wallet, /Download Continuum 0\.72/);
     assert.doesNotMatch(wallet, /release <a href="\/wallet\/">0\.72<\/a>/);
     assert.doesNotMatch(wallet, /archive\/refs\/tags\/0\.71/);

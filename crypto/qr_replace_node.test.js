@@ -98,7 +98,7 @@ function thrice(s, inputs) {
   return sent;
 }
 
-test('the count of three outlives the copy leaving the mempool: a copy that made room for richer sends, and a reorg that gives the send back (C-933 item 4)', () => {
+test('the count of three outlives the copy leaving the mempool: a copy that made room for richer sends, and a reorg that gives the send back', () => {
   // Room for two sends only, once the coins are mined (the room devNode's mempoolBytes sets).
   const t = scene(3);
   t.node.mempool.maxBytes = 2 * t.node.ledger.checkBlock([sendOf(t, [t.coins[0]]).tx]).bytes;
@@ -147,7 +147,46 @@ test('the count of three outlives the copy leaving the mempool: a copy that made
   assert.deepEqual(a.node.submitTx(another(a, last).tx), { ok: false, reason: 'replace_limit' });
 });
 
-test('a send still waiting is never forgotten by the count: the record of copies fills with other sends, and the waiting send keeps its count (C-934 item 4)', () => {
+test('a replaced copy is kept for those that were shown it no longer than its coin is unspent and its replacement held: not once a block or a branch the node goes over to spends the coin, nor once the replacement makes room for others', () => {
+  const kept = (t) => t.node.mempool.aside.map((e) => e.tx);
+  const replaced = (t) => {
+    const first = sendOf(t, [t.coins[0]]);
+    const second = bump(t, first);
+    for (const { tx } of [first, second]) assert.deepEqual(t.node.submitTx(tx), { ok: true });
+    assert.deepEqual([kept(t), held(t.node)], [[first.tx], [second.tx]]);
+    return second;
+  };
+  // Mined.
+  const m = scene(1);
+  replaced(m);
+  m.miner.mineHeld({ limit: m.node.ledger.blockBytesLimit() });
+  assert.deepEqual([kept(m), held(m.node)], [[], []]);
+  // Mined on a branch the node goes over to.
+  const a = scene(1);
+  const b = devNode({ clock: { ms: a.clock.ms } });
+  assert.equal(b.node.syncChain(a.node.headers(1, a.node.height), (h) => a.node.serve(h)).ok, true);
+  const second = replaced(a);
+  assert.deepEqual(b.node.submitTx(second.tx), { ok: true });
+  const fork = a.node.height;
+  a.miner.mine();
+  assert.equal(kept(a).length, 1);
+  const other = honestNodeMiner({ node: b.node, keys: walletKeys(), clock: b.clock });
+  const side = [1, 2].map(() => other.mine({ limit: b.node.ledger.blockBytesLimit() }));
+  assert.equal(side.flatMap((x) => x.txs).length, 1);
+  if (a.clock.ms < b.clock.ms) a.clock.ms = b.clock.ms;
+  for (const { block } of side) a.node.acceptBlock(block);
+  assert.ok(a.node.height === fork + 2 && a.node.tip.id.equals(b.node.tip.id), 'a went over to the branch');
+  assert.deepEqual([kept(a), held(a.node)], [[], []]);
+  // Out to make room.
+  const t = scene(3);
+  t.node.mempool.maxBytes = 2 * t.node.ledger.checkBlock([sendOf(t, [t.coins[0]]).tx]).bytes;
+  replaced(t);
+  const more = t.coins.slice(1).map((coin) => sendOf(t, [coin], 1_000n).tx);
+  for (const tx of more) assert.deepEqual(t.node.submitTx(tx), { ok: true });
+  assert.deepEqual([kept(t), t.node.mempool.size, more.every((tx) => held(t.node).includes(tx))], [[], 2, true]);
+});
+
+test('a send still waiting is never forgotten by the count: the record of copies fills with other sends, and the waiting send keeps its count', () => {
   const t = scene(4);
   // A record of one send only (MEMPOOL_COPIES_MAX in a node), so that the next send fills it.
   t.node.mempool.copiesMax = 1;

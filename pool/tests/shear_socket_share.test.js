@@ -6,11 +6,25 @@ import net from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { QHEADER_LEN, headerId } from '../../crypto/qr/block.js';
+import { QHEADER_LEN, decodeHeader, headerId } from '../../crypto/qr/block.js';
 import { claimKeySecret, claimKeyTag } from '../../crypto/qr/dins.js';
 import { QR_REGTEST_NAME } from '../../crypto/qr/params.js';
-import { COINBASE_LEN, shareFloorTier } from '../../crypto/qr/share_dag.js';
+import { COINBASE_LEN, blockWork, meetsWork, shareFloorTier } from '../../crypto/qr/share_dag.js';
 import { walletKeys } from '../../crypto/qr/tx_build.js';
+
+// A mined share that is not the block as well, its bytes given to `send`. On this book a share's
+// work meets the block's one time in sixty-four, and such a share is the header of the block:
+// what is asked of a share below is asked of one that is a share only. `mine(send)` mines one.
+function shareOnly(hash, mine, send = () => {}) {
+  for (;;) {
+    let bytes = null;
+    const share = mine((b) => { bytes = b; });
+    if (!meetsWork(hash(share.header), blockWork(decodeHeader(share.header).bits))) {
+      send(bytes);
+      return share;
+    }
+  }
+}
 
 function readLine(sock) {
   return new Promise((resolve, reject) => {
@@ -72,17 +86,17 @@ test('a share the miner sends on the login socket is admitted', async () => {
     assert.equal(live.node.shares.size, 0);
 
     const replyWait = readLine(sock);
-    const share = mineShearShare({
+    const share = shareOnly((header) => live.node.dag.shareHash(header), (keep) => mineShearShare({
       job: login.job,
       tag,
       tier: shareFloorTier(login.job.bits),
       feeBps: 0,
       poolCommitment: Buffer.alloc(48),
       dir,
-      send: (bytes) => {
-        assert.equal(bytes.length, QHEADER_LEN + COINBASE_LEN);
-        sock.write(bytes);
-      },
+      send: keep,
+    }), (bytes) => {
+      assert.equal(bytes.length, QHEADER_LEN + COINBASE_LEN);
+      sock.write(bytes);
     });
     let text = null;
     let failed = null;
@@ -138,15 +152,15 @@ test('a full share pool does not keep every nonce', async () => {
     sock.write('{"worker":"rig-a"}\n');
     const login = JSON.parse(await loginWait);
     assert.equal(login.ok, true);
-    const mine = () => mineShearShare({
+    const mine = () => shareOnly((header) => live.node.dag.shareHash(header), (keep) => mineShearShare({
       job: login.job,
       tag,
       tier: shareFloorTier(login.job.bits),
       feeBps: 0,
       poolCommitment: Buffer.alloc(48),
       dir,
-      send: () => {},
-    });
+      send: keep,
+    }));
     const first = mine();
     const firstAdmit = live.desk.admit(first);
     assert.equal(firstAdmit.ok, true, firstAdmit.reason);

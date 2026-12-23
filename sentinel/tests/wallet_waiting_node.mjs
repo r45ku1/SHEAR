@@ -42,6 +42,8 @@ const pay = honestQTx({
   ],
 });
 assert.deepEqual(node.submitTx(pay.tx), { ok: true });
+// In the open for the longest telling wait: shown to every asker (crypto/qr/shown.js).
+a.clock.ms += 15_000n;
 const { core } = blockBody([pay.tx], node.proofWire).items[0];
 
 const svc = walletService({ node, book: QR_REGTEST_BOOK, host: '127.0.0.1', port: 0 });

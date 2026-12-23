@@ -89,6 +89,13 @@ export class QPayout {
   // work, in rho; 1 at launch, moved only by Reserve vote, and never below 1 (C-792).
   // dag: the ShareDag of the same chain; with it applyBlock takes a block, never a pay statement.
   // proofWire(proof) -> a proof's wire bytes, for the body root (block.js blockBody).
+  // Where the last block applied was refused ('dag': by the share DAG; applyBlock). Not part
+  // of the payout's state: a payout read back from a store is the payout that was written.
+  #refusedAt = null;
+  get refusedAt() {
+    return this.#refusedAt;
+  }
+
   constructor({ ledger, hashBonusRho = 1n, dag = null, proofWire = (p) => p, ...other } = {}) {
     if (!ledger || !ledger.reserve || Object.keys(other).length > 0 || !isAmount(hashBonusRho, HASH_BONUS_FLOOR_RHO)) throw new Error('qr_payout');
     if (dag !== null && (typeof dag.checkBlock !== 'function' || !Buffer.isBuffer(dag.book) || !dag.book.equals(ledger.book))) throw new Error('qr_payout_dag');
@@ -176,6 +183,9 @@ export class QPayout {
       if (pruned !== null) throw new Error('qr_payout_dag');
       return this.#pay(txs, block);
     }
+    // Where the last block was refused: 'dag' when the share DAG refused it (its header
+    // parts, shares and seats), before its body was looked at; null otherwise.
+    this.#refusedAt = null;
     if (pruned !== null) {
       if (txs !== null || !hasOnly(pruned, 'body')) throw new Error('qr_payout_pruned');
       txs = prunedTxs(pruned.body);
@@ -187,7 +197,10 @@ export class QPayout {
     const { next } = block;
     const listed = NEXT_DIGEST_BYTES * next.length;
     const checked = this.dag.checkBlock(block);
-    if (!checked.ok) return checked;
+    if (!checked.ok) {
+      this.#refusedAt = 'dag';
+      return checked;
+    }
     // The template is under the header now (the DAG checked that). A body without proofs is
     // sized by it; a whole one is sized by its own bytes and held to it below.
     let counted = null;
