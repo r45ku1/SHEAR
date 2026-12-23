@@ -15,6 +15,7 @@ import 'package:shear_wallet/qr_shell.dart';
 import 'package:shear_wallet/shear_identity.dart';
 import 'package:shear_wallet/shear_ledger.dart';
 import 'package:shear_wallet/shear_session.dart';
+import 'package:shear_wallet/shear_view_key_ui.dart';
 
 const _pw = 'test-pass-1';
 
@@ -182,21 +183,27 @@ void main() {
     expect(find.text('Closure  G_{μν}'), findsOneWidget);
     expect(find.byType(QrPrivateCodesSection), findsNothing, reason: 'private codes stay on Flow');
     expect(find.byType(QrMinerStats, skipOffstage: false), findsNothing, reason: 'miner stats stay on Flux');
-    await tester.ensureVisible(find.byKey(const Key('rbf-every-send'), skipOffstage: false));
-    expect(find.byKey(const Key('rbf-every-send'), skipOffstage: false), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('settings-biometrics'), skipOffstage: false));
     expect(find.byKey(const Key('settings-biometrics'), skipOffstage: false), findsOneWidget);
     expect(find.byKey(const Key('qr-import-shares'), skipOffstage: false), findsNothing, reason: 'the share import is in Flux, not in Closure');
     expect(find.text('Import mined shares', skipOffstage: false), findsNothing);
     await tester.ensureVisible(find.byKey(const Key('qr-node-choice'), skipOffstage: false));
     expect(find.byKey(const Key('qr-node-choice'), skipOffstage: false), findsOneWidget);
-    expect(find.text('Shear 11.2', skipOffstage: false), findsOneWidget);
+    expect(find.text('Shear 11.3', skipOffstage: false), findsOneWidget);
     // Owner ruling C-1245: on the new chain the wallet follows the public Sentinels from first
     // launch by design, so the old chain's two lines, which say no node is asked until a yes,
     // are not shown there.
     expect(find.byKey(const Key('settings-public-node'), skipOffstage: false), findsNothing);
     expect(find.byKey(const Key('closure-remote-consent'), skipOffstage: false), findsNothing);
     expect(find.textContaining('Remote-node warning', skipOffstage: false), findsNothing);
+    // Nor what only the old chain's wallet has: its resend at a higher levy, its second reading of the chain, and
+    // its view key, which sees nothing of the new chain.
+    final offered = [
+      for (final key in ['rbf-every-send', 'chain-reread', 'view-key-import-open'])
+        if (tester.any(find.byKey(Key(key), skipOffstage: false))) key,
+      if (tester.any(find.byType(ViewKeyExportPanel, skipOffstage: false))) 'the view key export',
+    ];
+    expect(offered, isEmpty, reason: 'each does nothing on the new chain');
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

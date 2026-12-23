@@ -231,7 +231,7 @@ void main() {
     expect(main, isNot(contains(
       'ledger.recheckRestFrameSpendableNanos(id!.address, paymentCode: id!.paymentCode)',
     )));
-    expect(kWalletVersion, '11.2');
+    expect(kWalletVersion, '11.3');
   });
 }
 

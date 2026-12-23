@@ -201,10 +201,16 @@ class _QrShellState extends State<QrShell> {
         const SizedBox(height: 12),
         Text('Claimable', style: t.titleMedium),
         SheText(qrClaimableFigure(_c), key: const Key('qr-claimable'), style: t.titleLarge),
+        if (qrClaimingLine(_c) case final claiming?) Text(claiming, key: const Key('qr-claiming'), style: t.bodySmall),
+        if (qrSelfMergeLine(_c) case final merging?) Text(merging, key: const Key('qr-self-merge'), style: t.bodySmall),
+        if (qrCoinGoalLine(_c) case final merging?) Text(merging, key: const Key('qr-goal-merge'), style: t.bodySmall),
         const SizedBox(height: 12),
         Text(_followLine(h), key: const Key('qr-follow'), style: t.bodySmall),
         if (widget.wallet.startedAgain != null)
-          Text('The saved wallet state was of another chain, so this wallet reads this chain from its start.',
+          Text(
+              widget.wallet.startedAgain == 'qr_state_chain'
+                  ? 'The saved wallet state was of another chain, so this wallet reads this chain from its start.'
+                  : 'The saved wallet state did not check, so this wallet reads this chain from its start.',
               key: const Key('qr-started-again'), style: t.bodySmall),
       ],
     );

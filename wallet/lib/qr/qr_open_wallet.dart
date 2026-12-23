@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import '../shear_v3_ffi.dart';
 import 'qr_keys.dart';
 import 'qr_networks.dart';
+import 'qr_outbox.dart';
 import 'qr_private_codes.dart';
 import 'qr_reserve.dart';
 import 'qr_suite.dart';
@@ -39,7 +40,7 @@ Future<QrNetwork?> qrJoinNetwork(
   List<QrNodeAddress> nodes,
   Future<QrWalletSource> Function(QrNodeAddress address) connect, {
   Map<String, QrGenesisPin?>? pinned,
-  Duration timeout = const Duration(seconds: 5),
+  Duration timeout = qrNodeLinkWait,
 }) async {
   final use = pinned ?? qrPinnedGenesis;
   final home = qrHomeNetwork(pinned: use);
@@ -114,6 +115,11 @@ QrWalletLedger qrStartLedger({
   return ledger;
 }
 
+// Whether a wallet file says that it is of the chain of `network`, by what a state is first held to
+// (QrWalletSync.resume): read for itself, for a file may be refused before that is looked at.
+bool _ofChain(Map<String, dynamic> saved, QrNetwork network) =>
+    saved['chain'] == qrHexOf(network.genesis.id) && saved['genesisTimeMs'] == network.genesis.timeMs.toString();
+
 QrOpenWallet qrOpenWallet({
   required Uint8List seed,
   required QrNetwork network,
@@ -122,10 +128,25 @@ QrOpenWallet qrOpenWallet({
   required Future<void> Function(Map<String, Object?> state) save,
   Future<QrWalletSource> Function(QrNodeAddress address)? connect,
   Uint8List? Function(Uint8List header) hash = shearV3Native,
+  // The same hash off the UI isolate (qr_hash_off_ui.dart qrHashOffUi): the app gives it.
+  Future<Uint8List?> Function(Uint8List header)? hashOff,
+  // A turn of the event loop between two blocks of a range (QrWalletSync.breath): the app gives it.
+  Future<void> Function()? breath,
   BigInt Function()? nowMs,
   bool restored = false,
   bool hold = false,
+  // How long a node may take to be picked; by default the internet's wait for the wallet's own
+  // dial, and a test's short one for a connect of its own. An app that dials the internet through
+  // a connect of its own gives the internet's.
+  Duration? pickTimeout,
   Future<Uint8List> Function(Map<String, Object?> inputs)? prove,
+  // Where the bytes of what the wallet hands in are kept until the chain settles it (qr_outbox.dart); the
+  // app gives the wallet file's own (ShearSession.qrOutbox).
+  QrOutbox? outbox,
+  // Whether a payment that was not asked for at a form may still go (QrWalletController.payable).
+  bool? Function(String tx)? payable,
+  // The time since some moment, that only goes on; a test names its own.
+  Duration Function()? clock,
 }) {
   final keys = QrWalletKeys.fromSeed(seed);
   final now = nowMs ?? () => BigInt.from(DateTime.now().millisecondsSinceEpoch);
@@ -138,6 +159,10 @@ QrOpenWallet qrOpenWallet({
       again = e.reason;
     }
   }
+  // What the wallet has on its way is no part of the state that was refused: a node may have it, and a block
+  // of this chain may take it. So it is held while the chain is read again, each record checked for itself,
+  // and the blocks read say what became of it. Of another chain nothing is kept.
+  final ours = saved != null && (again == null || (again != 'qr_state_chain' && _ofChain(saved, network)));
   sync ??= QrWalletSync(
     ledger: qrStartLedger(
       keys: keys,
@@ -154,17 +179,36 @@ QrOpenWallet qrOpenWallet({
     nowMs: now,
     checkpoint: network.checkpoint,
   );
+  sync.hashOff = hashOff;
+  sync.breath = breath;
   final controller = QrWalletController(
     sync: sync,
     nodes: nodes,
     connect: connect ??
         (a) async => QrWalletSession(await QrWalletLinkTransport.dial(a.host, a.port, book: network.book, handshake: qrPublicPickTimeout)),
     save: save,
-    // A real dial crosses the internet; a test's own connect keeps the short wait.
-    pickTimeout: connect == null ? qrPublicPickTimeout : const Duration(seconds: 5),
+    // A real dial crosses the internet; another connect has the wait every node is given.
+    pickTimeout: pickTimeout ?? (connect == null ? qrPublicPickTimeout : qrNodeLinkWait),
     hold: hold,
     // The votes the wallet was still to cast when it was closed, and what they are proved with.
     votes: saved?['votes'],
+    // What the wallet was merging coins for when it was closed (qr_coin_plan.dart). Not of a saved
+    // state the wallet refused (`again`: another chain, a file that does not read): a goal of the
+    // old chain would pay its payee on this one.
+    coinGoal: again == null ? (saved?['coinGoal']) : null,
+    // The send or lock the wallet was making by itself when it was closed: said, never made again.
+    coinEnding: ours ? saved['coinEnding'] : null,
+    // The transactions on their way when it was closed, and so what they spend: held until a block has
+    // them or none can any more.
+    handed: ours ? saved['handed'] : null,
+    // Which ballot tag a lock's leaf was shown with.
+    shownTags: ours ? saved['shownTags'] : null,
+    // What the user asked for that did not go: said until it is read.
+    unfinished: ours ? saved['unfinished'] : null,
+    paymentsLapsed: ours ? saved['paymentsLapsed'] : null,
+    outbox: outbox,
+    payable: payable,
+    clock: clock,
     voteBook: network.book,
     voteProve: prove,
   );

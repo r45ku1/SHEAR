@@ -11,6 +11,7 @@ import 'package:crypto/crypto.dart' as c;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shear_wallet/qr/qr_header_check.dart';
+import 'package:shear_wallet/qr/qr_hold.dart' show qrHandInRefused;
 import 'package:shear_wallet/qr/qr_keys.dart';
 import 'package:shear_wallet/qr/qr_pay_code.dart';
 import 'package:shear_wallet/qr/qr_private_codes.dart';
@@ -67,10 +68,10 @@ void main() {
     expect(qrSendFaultLine('qr_send_not_at_tip'), kQrSendNotAtTip);
     expect(qrSendFaultLine('qr_prover_missing'), kQrSendNoProver);
     expect(qrSendFaultLine('qr_prover_failed'), kQrSendProofFailed);
-    expect(qrSendFaultLine('qr_send_refused:wallet_submit_off'), kQrSendNodeTakesNone);
-    expect(qrSendFaultLine('qr_wallet_closed'), kQrSendNodeTakesNone);
-    expect(qrSendFaultLine('qr_send_refused:wallet_submit_rate'), kQrSendNodeWait);
-    expect(qrSendFaultLine('qr_send_refused:spend_proof:binding'), 'The node refused this send (spend_proof:binding).');
+    // A link that dropped under the hand-in: the node may hold the send.
+    expect(qrSendFaultLine('qr_wallet_closed'), kQrSendLinkDropped);
+    expect(kQrSendLinkDropped, isNot(contains('Nothing was sent')));
+    expect(qrSendFaultLine(qrHandInRefused), allOf(kQrSendRefused, contains('may still land')));
     expect(qrSendFaultLine('qr_spend_many_notes'), kQrSendManyNotes);
   });
 
@@ -167,15 +168,15 @@ void main() {
     expect(w.node.handed, isEmpty);
   }, skip: skip != null);
 
-  testWidgets('a node that refuses, and a proof that fails, are told plainly and nothing is cleared', (tester) async {
+  testWidgets('a send a node refused is told plainly: it may still land', (tester) async {
     final w = await pump(tester);
     w.node.answer = const QrSubmitAnswer(false, 'wallet_submit_off');
     await tester.enterText(find.byKey(const Key('flow-to')), qrEncodePayCode(to));
     await tester.enterText(find.byKey(const Key('flow-amount')), '0.00001');
     await tester.pump();
     await tapSend(tester);
-    expect(textOf(tester, 'flow-send-result'), kQrSendNodeTakesNone);
-    expect(tester.widget<TextField>(find.byKey(const Key('flow-amount'))).controller!.text, '0.00001');
+    expect(textOf(tester, 'flow-send-result'), kQrSendRefused);
+    expect(tester.widget<TextField>(find.byKey(const Key('flow-amount'))).controller!.text, isEmpty, reason: 'nothing is left to send');
   }, skip: skip != null);
 
   testWidgets('a failed proof is told plainly', (tester) async {

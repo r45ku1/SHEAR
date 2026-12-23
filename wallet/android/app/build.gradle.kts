@@ -38,7 +38,7 @@ android {
         minSdk = 29
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
-        versionName = "11.2"
+        versionName = "11.3"
         ndk {
             abiFilters.clear()
             abiFilters.add("arm64-v8a")

@@ -3,11 +3,8 @@
 # verifier needs shearadmit.node, which this job builds.
 name: wallet-dart
 on:
-  pull_request:
-  push:
-    branches:
-      - feat/shear-testnet-v12
-      - cursor/vault-fs1-funding-66bd
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
+  workflow_dispatch:
 
 jobs:
   dart:

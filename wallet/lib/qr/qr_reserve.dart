@@ -93,6 +93,14 @@ Uint8List qrLockNullifier(Uint8List nk, Uint8List rho) => qrH('lockNf', [qrNeed4
 Uint8List qrBallotTag(Uint8List sk, Uint8List id, int epoch, {bool second = false}) =>
     qrH(second ? 'ballotTag2' : 'ballotTag', [qrNeed48(sk, 'sk'), qrNeed48(id, 'lock_id'), _u64(epoch, 'epoch')]);
 
+/// Which of the two ballot tags of a lock of 5.17 SHE this wallet shows first on the ballot that names
+/// `epoch`: true for the second. One bit under the nullifier key, so it is the same for the whole ballot
+/// whatever becomes of a hand-in, after a restart and from the seed alone; and nobody without the key can
+/// work it out from the tag, which is public. The hash is the wallet-only one of [qrLockBlind]: a tag is
+/// never a commitment's rho.
+bool qrVoteSecondFirst({required Uint8List sk, required Uint8List nk, required Uint8List id, required int epoch}) =>
+    qrLockBlind(nk, qrBallotTag(sk, id, epoch)).first & 1 == 1;
+
 /// The blinding this wallet gives a lock commitment of its own (lock.js lockBlind): fixed by its
 /// nullifier key and the commitment's rho, so it finds its locks again from its seed alone.
 Uint8List qrLockBlind(Uint8List nk, Uint8List rho) => Uint8List.fromList(qrH('lockBlind', [qrNeed48(nk, 'nk'), qrNeed48(rho, 'rho')]).sublist(0, 32));

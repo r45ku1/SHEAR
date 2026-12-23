@@ -18,7 +18,7 @@ void main() {
     final confirm = File('lib/shear_public_confirm.dart').readAsStringSync();
     expect(confirm.contains('walletConnectReady'), isFalse);
     expect(File('lib/main.dart').readAsStringSync(), contains('armWalletConnect()'));
-    expect(File('bin/shear.dart').readAsStringSync(), contains('armWalletConnect()'));
+    expect(File('bin/shear.dart').existsSync(), isFalse, reason: 'the old command-line wallet has no entry point');
     expect(File('lib/shear_cli.dart').readAsStringSync(), contains('armWalletConnect()'));
     final ledgerSrc = File('lib/shear_ledger.dart').readAsStringSync();
     expect(ledgerSrc, contains('armWalletConnect()'));
@@ -153,7 +153,7 @@ void main() {
     armWalletConnect();
 
     ownNodeLookup = (host) async {
-      if (host == 'alias.example') return [InternetAddress('77.42.91.84')];
+      if (host == 'alias.example') return [InternetAddress('62.83.53.101')];
       throw const SocketException('dns');
     };
     final aliased = ShearPoolClient(baseUrl: 'https://alias.example');
@@ -228,7 +228,7 @@ void main() {
     });
     ownNodeLookup = (host) async {
       if (host == 'target.example') return [InternetAddress('127.0.0.1')];
-      if (host == 'bad.proxy') return [InternetAddress('77.42.91.84')];
+      if (host == 'bad.proxy') return [InternetAddress('62.83.53.101')];
       throw const SocketException('dns');
     };
     final client = ShearPoolClient(baseUrl: 'http://target.example:${target.port}');
@@ -339,7 +339,7 @@ void main() {
       throwsA(isA<SocketException>().having((e) => e.message, 'message', 'public node refused')),
     );
     await expectLater(
-      walletConnectTask(Uri.parse('https://77.42.91.84/book'), allowPublic: false),
+      walletConnectTask(Uri.parse('https://62.83.53.101/book'), allowPublic: false),
       throwsA(isA<SocketException>().having((e) => e.message, 'message', 'public node refused')),
     );
     expect(lookups, 0);

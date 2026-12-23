@@ -3,7 +3,7 @@
 # nothing; publishes nothing.
 name: windows-scripts
 on:
-  pull_request:
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
   workflow_dispatch:
 
 jobs:

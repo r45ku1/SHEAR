@@ -42,6 +42,10 @@ const kQrHistoryVote = 'Vote';
 const kQrHistoryReserve = 'Reserve';
 const kQrHistoryOpening = 'Opening note';
 
+/// Two of the wallet's coins merged into one of its own (qr_coin_plan.dart): nothing left the
+/// wallet but the levy.
+const kQrHistoryMerged = 'Coins merged';
+
 /// Shown in place of the height of a row whose block has not come.
 const kQrHistoryWaiting = 'waiting for block';
 
@@ -56,7 +60,7 @@ typedef QrWaitingNote = ({Uint8List cm, BigInt? value});
 /// ([QrHandedTx.kind]: 'send', 'lock', 'mined' (a claim of mined credit), or a Reserve action's
 /// mode).
 (int, int?) _handedKind(String kind) => switch (kind) {
-      'send' => (qrKindSpend, null),
+      'send' || 'merge' => (qrKindSpend, null),
       'lock' => (qrKindLock, null),
       'mined' => (qrKindClaim, null),
       'withdraw' => (qrKindReserve, _withdraw),
@@ -71,6 +75,7 @@ typedef QrWaitingNote = ({Uint8List cm, BigInt? value});
 BigInt? _handedAmount(QrHandedTx t) => switch (t.kind) {
       'claim' || 'withdraw' => t.mint,
       'vote' => null,
+      'merge' => t.change,
       _ => t.amount,
     };
 
@@ -202,7 +207,7 @@ List<QrHistoryRow> qrHistoryRows(QrWalletLedger ledger, {BigInt? Function(int he
     final inSum = _sum(made), outSum = _sum(spent);
     final fee = l.fee;
     // Another wallet's lock transaction or Reserve action that pays this wallet: a payment in.
-    final kind = own(l) ? _kindOf(l.kind, l.mode, spends: spent.isNotEmpty) : kQrHistoryReceived;
+    var kind = own(l) ? _kindOf(l.kind, l.mode, spends: spent.isNotEmpty) : kQrHistoryReceived;
     BigInt? amount;
     // Whether the levy is the wallet's: it spent into the transaction, or the levy comes out of
     // what the transaction gives the wallet (a claim, a Reserve action).
@@ -226,6 +231,12 @@ List<QrHistoryRow> qrHistoryRows(QrWalletLedger ledger, {BigInt? Function(int he
         amount = null;
       default:
         amount = (inSum - outSum).abs();
+    }
+    // A spend of two or more of the wallet's coins that paid nobody: its coins merged into one of
+    // its own. Its amount is the coin it made.
+    if (kind == kQrHistorySent && amount == BigInt.zero && spent.length >= 2) {
+      kind = kQrHistoryMerged;
+      amount = inSum;
     }
     if (!she) amount = null;
     rows.add(QrHistoryRow._(
@@ -275,7 +286,7 @@ List<QrHistoryRow> qrHistoryRows(QrWalletLedger ledger, {BigInt? Function(int he
       id: 'w.$id',
       height: w.handedAt,
       order: 0,
-      kind: kind < 0 ? kSheUnknown : _kindOf(kind, mode, spends: true),
+      kind: w.kind == 'merge' ? kQrHistoryMerged : (kind < 0 ? kSheUnknown : _kindOf(kind, mode, spends: true)),
       amount: _handedAmount(w),
       fee: w.fee,
       timeMs: null,

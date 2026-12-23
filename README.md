@@ -8,23 +8,29 @@ Site: https://shear.digital. Docs: https://shear.digital/docs/. Pool: https://po
 
 ## Download
 
-Version 11.2.0. Every file is on the latest release page of this repository, in both of its homes:
+Continuum is at version 11.3.0, on the latest release page of this repository, in both of its homes. Shear Sentinel and ShearK-Miner stay at their current versions, on the release pages of those versions:
 
 - https://git.shear.digital/russell/SHEAR/releases/latest
 - https://github.com/r45ku1/SHEAR/releases/latest
 
 | Program | Platform | File |
 | --- | --- | --- |
-| Continuum (wallet) | Windows | `shear-wallet-11.2-windows.zip` |
-| Continuum (wallet) | Linux | `shear-wallet-11.2-linux.zip` |
-| Continuum (wallet) | Arch Linux | `shear-wallet-11.2-archlinux.zip` |
-| Continuum (wallet) | Android | `shear-wallet-11.2-android.apk` |
+| Continuum (wallet) | Windows | `shear-wallet-11.3-windows.zip` |
+| Continuum (wallet) | Linux | `shear-wallet-11.3-linux.zip` |
+| Continuum (wallet) | Arch Linux | `shear-wallet-11.3-archlinux.zip` |
+| Continuum (wallet) | Android | `shear-wallet-11.3-android.apk` |
 | Shear Sentinel (node, with ShearK-Miner) | Linux x64 | `shear-sentinel-11.2.0-linux-x64.tar.gz` |
 | Shear Sentinel (node, with ShearK-Miner) | Debian package | `shear-sentinel_11.2.0_amd64.deb` |
 | Shear Sentinel (node, with ShearK-Miner) | Arch Linux | `PKGBUILD` |
 | Shear Sentinel (node, with ShearK-Miner) | Windows x64 | `shear-sentinel-11.2.0-win-x64.zip` |
 | ShearK-Miner (miner only) | Linux x64 | `ShearK-Miner-11.2.0-linux-x64.tar.gz` |
 | ShearK-Miner (miner only) | Windows x64 | `ShearK-Miner-11.2.0-win-x64.zip` |
+
+On Linux, Continuum needs glibc 2.38 or newer, GTK 3 and libsecret; `NEEDS.txt` in its zip names them. It makes no check of its own: on an older system it does not start.
+
+On Windows, Continuum needs 64-bit Windows 10 or newer.
+
+On Android, Continuum needs Android 10 or newer on a 64-bit ARM phone (arm64-v8a).
 
 The SHA-256 of every file is in `SHA256SUMS.txt` on the same page. Put it in the folder with the files you downloaded, then check them:
 

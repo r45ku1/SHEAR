@@ -87,7 +87,7 @@ window.SHEAR_DOCS = {
       '<tr><th>Mining pay</th><td>Each block pays its whole total as credit across the share DAG by work. A miner collects its credit with private claims of twenty-six share slots. Claimed notes become Spendable after 9 confirmations, once an anchor holds them.</td></tr>' +
       '<tr><th>Levy cap</th><td>0.001 SHE for each spend</td></tr>' +
       '<tr><th>Pool</th><td>public <code>pool.shear.digital:3334</code> (TLS), login with a worker name</td></tr>' +
-      '<tr><th>Wallet</th><td>Continuum 11.2.0</td></tr>' +
+      '<tr><th>Wallet</th><td>Continuum 11.3.0</td></tr>' +
       '<tr><th>Miner</th><td>ShearK-Miner 11.2.0</td></tr></table>' +
       '<p>How-to lives in this tree. Docs live under <a href="https://shear.digital/docs/">https://shear.digital/docs/</a> (typed docs.shear.digital may fail TLS). The <a href="#/techpaper">Shear Technical Paper</a> at <a href="https://shear.digital/techpaper/">https://shear.digital/techpaper/</a> is the source of truth. The <a href="#/whitepaper">Shear White Paper</a> at <a href="https://shear.digital/whitepaper/">https://shear.digital/whitepaper/</a> is a concise plain-English explanation of the project. Neither paper is in the navbar, on purpose.</p>' +
       '<p>Open Continuum. It reads a local Sentinel on this machine (<code>127.0.0.1:44044</code>) or a public or added node, and follows the chain from the first block through the tip. Seals made while the wallet was closed are still on the book and show up when you open it. Reading your balance and history sends a node nothing about your addresses or keys. Empty blocks do not create Shearview rows. A payment to another dest stays out. Spendable waits until the coin has 9 confirmations and a send can prove it against an anchor. Younger coins, and coins still waiting for an anchor, are not Spendable.</p>'
@@ -98,7 +98,7 @@ window.SHEAR_DOCS = {
     crumb: 'start / pages',
     html:
       '<p>Each public host is one job. Version <strong>11.2.0</strong>: Continuum, Shear Sentinel and ShearK-Miner. Every pack is on the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>), with the SHA-256 of each file in <code>SHA256SUMS.txt</code>; each also builds from source. The node is the book. The wallet reads that book. The pool is a convenience in front of a node, never an authority.</p>' +
-      '<table><tr><th>Wallet</th><td><a href="https://shear.digital/wallet/">shear.digital/wallet</a> — Continuum 11.2.0 for Windows, Linux, Arch Linux and Android: <code>shear-wallet-11.2-windows.zip</code>, <code>shear-wallet-11.2-linux.zip</code>, <code>shear-wallet-11.2-archlinux.zip</code> or <code>shear-wallet-11.2-android.apk</code>. Android has no full node, so it reads a public or added node.</td></tr>' +
+      '<table><tr><th>Wallet</th><td><a href="https://shear.digital/wallet/">shear.digital/wallet</a> — Continuum 11.3.0 for Windows, Linux, Arch Linux and Android: <code>shear-wallet-11.3-windows.zip</code>, <code>shear-wallet-11.3-linux.zip</code>, <code>shear-wallet-11.3-archlinux.zip</code> or <code>shear-wallet-11.3-android.apk</code>. Android has no full node, so it reads a public or added node.</td></tr>' +
       '<tr><th>Node</th><td><a href="https://shear.digital/node/">shear.digital/node</a> — Shear Sentinel 11.2.0: <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code>, <code>shear-sentinel_11.2.0_amd64.deb</code>, the Arch <code>PKGBUILD</code> or <code>shear-sentinel-11.2.0-win-x64.zip</code>, or build it from source. It syncs height 1, 2, 3, … and serves wallets on this machine at <code>127.0.0.1:44044</code>.</td></tr>' +
       '<tr><th>Get started</th><td><a href="https://shear.digital/get-started.html">get-started</a> — password, a local Sentinel or a public or added node, <code>shewall.bin</code>, then mine.</td></tr>' +
       '<tr><th>Pool</th><td><a href="https://pool.shear.digital/">pool.shear.digital</a> — public <code>pool.shear.digital:3334</code>, with TLS. A miner logs in with a worker name only; what it mines is claimed with the wallet\'s claim key. The pool HUD is not spendable.</td></tr>' +
@@ -190,20 +190,20 @@ window.SHEAR_DOCS = {
     title: 'Install the wallet',
     crumb: 'wallet / install',
     html:
-      '<ol><li>Download Continuum 11.2.0 from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-wallet-11.2-windows.zip</code>, <code>shear-wallet-11.2-linux.zip</code>, <code>shear-wallet-11.2-archlinux.zip</code> or <code>shear-wallet-11.2-android.apk</code>. Check it against <code>SHA256SUMS.txt</code> on the same page. Or build it from <code>wallet/</code> in this tree. On Android, sideload the APK.</li>' +
+      '<ol><li>Download Continuum 11.3.0 from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-wallet-11.3-windows.zip</code>, <code>shear-wallet-11.3-linux.zip</code>, <code>shear-wallet-11.3-archlinux.zip</code> or <code>shear-wallet-11.3-android.apk</code>. Check it against <code>SHA256SUMS.txt</code> on the same page. Or build it from <code>wallet/</code> in this tree. On Android, sideload the APK.</li>' +
       '<li>Choose a password of at least eight characters, type it again, tap <strong>Set password</strong>. That creates the wallet.</li>' +
       '<li>You will enter that password each time. If it is lost, the wallet cannot be opened. Fingerprint or face unlock, where the device offers it, only works on this device.</li>' +
       '<li>Continuum shows spendable SHE and your <code>she1</code>. Copy that when someone needs to pay you. Incoming coin lands on a revolving <code>ssa1</code>. Never share a <code>shear1</code> string.</li>' +
-      '<li>Open Closure and export <code>shewall.bin</code>. Keep that file with the password. <code>shear restore</code> imports that sealed file. It does not import a raw spend seed.</li>' +
+      '<li>Open Closure and export <code>shewall.bin</code>. Keep that file with the password. Import in Closure opens that sealed file. It does not import a raw spend seed.</li>' +
       '<li>Run a Shear Sentinel on this machine and Continuum reads it at <code>127.0.0.1:44044</code>; without one it reads a public or added node: Shear\'s public Sentinels, or a node you add in Closure. Mining is ShearK-Miner, from the miner page, not from Continuum.</li></ol>' +
-      '<p>Continuum 11.2.0 is this wallet. There is no version phone-home.</p>'
+      '<p>Continuum 11.3.0 is this wallet. There is no version phone-home.</p>'
   };
 
   P.android = {
     title: 'Android APK',
     crumb: 'wallet / android',
     html:
-      '<p>Install Continuum 11.2.0: <code>shear-wallet-11.2-android.apk</code> from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>, or an APK you built from <code>wallet/</code>. Package id is <code>com.shear.shear_wallet</code>. The APK is one package for 64-bit ARM phones (arm64-v8a), not a split APK, with INTERNET granted. Packed on Windows (Flutter + Android SDK).</p>' +
+      '<p>Install Continuum 11.3.0: <code>shear-wallet-11.3-android.apk</code> from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a>, or an APK you built from <code>wallet/</code>. Package id is <code>com.shear.shear_wallet</code>. The APK is one package for 64-bit ARM phones (arm64-v8a), not a split APK, with INTERNET granted. Packed on Windows (Flutter + Android SDK).</p>' +
       '<p>If a phone still says <strong>App not installed</strong>: uninstall the old debug-signed build first, then sideload this Continuum wallet. Do not install a Darwin zip or an unsigned copy. Camera and biometrics need the permissions already in the manifest.</p>'
   };
 
@@ -211,7 +211,7 @@ window.SHEAR_DOCS = {
     title: 'Node-sync',
     crumb: 'wallet / node-sync',
     html:
-      '<p>Continuum 11.2.0 reads the chain from a Shear Sentinel\'s wallet service on <code>shear-mainnet-q1</code>. On a desktop it asks a local Sentinel on this machine at <code>127.0.0.1:44044</code>: run <code>node sentinel/bin/shear-sentinel.js</code>, or the Shear Sentinel pack, and it serves wallets on that port. The wallet needs no setup for it.</p>' +
+      '<p>Continuum 11.3.0 reads the chain from a Shear Sentinel\'s wallet service on <code>shear-mainnet-q1</code>. On a desktop it asks a local Sentinel on this machine at <code>127.0.0.1:44044</code>: run <code>node sentinel/bin/shear-sentinel.js</code>, or the Shear Sentinel pack, and it serves wallets on that port. The wallet needs no setup for it.</p>' +
       '<p>The wallet verifies headers and proof of work itself, checks compact block bodies against those headers, and fetches the admit set and the share DAG in fixed-size aligned ranges, so the ranges it asks for never depend on which notes or shares it holds. It builds its own proofs and claims locally. Summary proofs of chain work (such as FlyClient) never decide on their own whether a coin is safe.</p>' +
       '<p>Mining credit shows in the wallet as it grows. The wallet collects it with private claims: each claim covers twenty-six share slots, filling unused ones with dummy slots, so a claim does not reveal how many real shares it holds. A claimed note becomes Spendable after 9 confirmations, once an anchor holds it.</p>' +
       '<p>With no node on this device (always on Android, where no node runs), Continuum asks a public or added node: Shear\'s public Sentinels, or a node you add in Closure under Nodes. Reading your balance and history sends a node nothing about your addresses or keys. A node that is not on this device sees your IP address, when you sync and each transaction you send through it.</p>' +
@@ -268,7 +268,7 @@ window.SHEAR_DOCS = {
     title: 'shewall.bin',
     crumb: 'wallet / backup',
     html:
-      '<p>Export from Closure. The file plus the password restore the same wallet on another machine. <code>shear restore</code> opens that password-sealed file. It does not import a raw spend seed. There is nothing to copy onto paper. Lose the password and the file does not open. On Android, export before you uninstall an older debug-signed build, then sideload the current APK.</p>'
+      '<p>Export from Closure. The file plus the password restore the same wallet on another machine. Import in Closure opens that password-sealed file. It does not import a raw spend seed. There is nothing to copy onto paper. Lose the password and the file does not open. On Android, export before you uninstall an older debug-signed build, then sideload the current APK.</p>'
   };
 
   P.fees = {
@@ -427,7 +427,7 @@ window.SHEAR_DOCS = {
     title: 'Run a node',
     crumb: 'network / node',
     html:
-      '<p>Shear Sentinel 11.2.0. Download it from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code>, <code>shear-sentinel_11.2.0_amd64.deb</code>, the Arch <code>PKGBUILD</code> or <code>shear-sentinel-11.2.0-win-x64.zip</code>. Or build it from source. A node is the book. It verifies every block and transaction, keeps the chain, relays to its peers and serves wallets. No other component can override what a node accepts. It appends, verifies, speaks P2P, and runs the GATE that lets native Flow and pinned Reserve bytecode land in the same block. Continuum 11.2.0 reads this node\'s wallet service.</p>' +
+      '<p>Shear Sentinel 11.2.0. Download it from the <a href="https://git.shear.digital/russell/SHEAR/releases/latest" rel="noopener">latest release</a> (mirror: <a href="https://github.com/r45ku1/SHEAR/releases/latest" rel="noopener">GitHub</a>): <code>shear-sentinel-11.2.0-linux-x64.tar.gz</code>, <code>shear-sentinel_11.2.0_amd64.deb</code>, the Arch <code>PKGBUILD</code> or <code>shear-sentinel-11.2.0-win-x64.zip</code>. Or build it from source. A node is the book. It verifies every block and transaction, keeps the chain, relays to its peers and serves wallets. No other component can override what a node accepts. It appends, verifies, speaks P2P, and runs the GATE that lets native Flow and pinned Reserve bytecode land in the same block. Continuum 11.3.0 reads this node\'s wallet service.</p>' +
       '<pre>git clone https://git.shear.digital/russell/SHEAR.git\n' +
       'cd SHEAR\ngit checkout main\nnpm ci\n' +
       'cmake -S crypto/randomx -B crypto/randomx/build -DARCH=native\n' +
@@ -447,7 +447,7 @@ window.SHEAR_DOCS = {
     title: 'Consensus',
     crumb: 'network / consensus',
     html:
-      "<p>More work wins, whoever mined it. No pool, website or explorer can overrule the most-work chain; nodes own the tip. Book <code>shear-mainnet-q1</code>, Continuum 11.2.0. Every spend uses a live ADMITv3 proof under Shear's Quantum-Immune Ledger Locks. Besides mining, only The Reserve may create SHE, as the locked return on its locks. Every node settles mining rounds by DINS and pays each block's whole total as credit across the share DAG by work.</p>"
+      "<p>More work wins, whoever mined it. No pool, website or explorer can overrule the most-work chain; nodes own the tip. Book <code>shear-mainnet-q1</code>, Continuum 11.3.0. Every spend uses a live ADMITv3 proof under Shear's Quantum-Immune Ledger Locks. Besides mining, only The Reserve may create SHE, as the locked return on its locks. Every node settles mining rounds by DINS and pays each block's whole total as credit across the share DAG by work.</p>"
   };
 
   P.header = {
@@ -521,7 +521,7 @@ window.SHEAR_DOCS = {
       '<p>Each block pays its whole total (pot, hash bonus and levy, less its own size penalty, plus its share of earlier penalties being released) across the most recent credited work, at one rate per unit of work. The mint is the pot plus the hash bonus, once. 1 SHE = 10^11 rho. The pot is 1.00 SHE in epoch 0 and falls by 0.01 SHE each epoch to a 0.20 SHE floor. The hash bonus is 1 rho per unit of share work at launch.</p>' +
       '<p>A miner collects its credit with private claims. A claim always covers twenty-six share slots, filling unused ones with dummy slots of credit zero, and creates one hidden-amount note. A twenty-six-slot claim is 603,189 bytes, with a 596,960-byte proof, for one share and for twenty-six alike; measured on three cores, proving takes 10.2 s and checking takes 3.28 s. Full twenty-six-slot claims carry a block\'s shares in about 33.9% of a free 6 MiB block. When blocks have no room for claims, a claim waits for a later block and its credit is unchanged.</p>' +
       '<p>The wallet does not claim each share as it comes. It waits until it can fill a claim, every slot a real share, or until its oldest share has waited thirty days, then waits a few more blocks of its own choosing, so wallets do not all claim at once. When many claims wait, a block builder gives claims at most half of a block\'s room while other transactions wait, and room the others do not use still goes to claims. Both are wallet and builder policy, not chain rules.</p>' +
-      '<p>Continuum 11.2.0. Miner: ShearK-Miner 11.2.0. BluNotes (BLU) is a link in the client navbar. Shear mainnet is live.</p>'
+      '<p>Continuum 11.3.0. Miner: ShearK-Miner 11.2.0. BluNotes (BLU) is a link in the client navbar. Shear mainnet is live.</p>'
   };
   // The old #/dins-dag link still opens this page (BluNotes rename, 27 Oct).
   P['dins-dag'] = P['dins'];

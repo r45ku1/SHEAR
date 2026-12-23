@@ -72,7 +72,9 @@ jobs:
           python3 - <<'PY'
           import os, shutil, sys, zipfile
           sys.path.insert(0, "scripts/licenses")
+          sys.path.insert(0, "wallet/pack")
           import release_notices
+          import zip_linux
           pin = os.environ["PIN"]
           bundle = "wallet/build/linux/x64/release/bundle"
           exe = os.path.join(bundle, "shear_wallet")
@@ -106,17 +108,10 @@ jobs:
           with open(os.path.join(bundle, release_notices.RUNTIME_VERSIONS), "w", encoding="utf-8") as f:
               f.write(release_notices.runtime_versions_text([os.path.realpath(p)]))
           dist = "dist"
-          os.makedirs(dist, exist_ok=True)
           pkgbuild = "wallet/pack/archlinux/PKGBUILD"
           pkg = open(pkgbuild, encoding="utf-8").read()
           if f"pkgver={pin}" not in pkg or f"pkgver={pin}.0" in pkg:
               sys.exit(f"PKGBUILD not two-part {pin}")
-
-          def add_tree(z, root):
-              for dp, _, fns in os.walk(root):
-                  for fn in fns:
-                      p = os.path.join(dp, fn)
-                      z.write(p, os.path.relpath(p, root))
 
           def assert_wallet_zip(path, arch=False):
               names = zipfile.ZipFile(path).namelist()
@@ -148,15 +143,7 @@ jobs:
                   sys.exit(f"refusing tiny zip {path}")
               print("ok", path, os.path.getsize(path), "members", len(names))
 
-          linux = os.path.join(dist, f"shear-wallet-{pin}-linux.zip")
-          arch = os.path.join(dist, f"shear-wallet-{pin}-archlinux.zip")
-          fedora = os.path.join(dist, f"shear-wallet-{pin}-fedora.zip")
-          with zipfile.ZipFile(linux, "w", zipfile.ZIP_DEFLATED) as z:
-              add_tree(z, bundle)
-          with zipfile.ZipFile(arch, "w", zipfile.ZIP_DEFLATED) as z:
-              z.write(pkgbuild, "PKGBUILD")
-              add_tree(z, bundle)
-          shutil.copyfile(linux, fedora)
+          linux, arch, fedora = zip_linux.pack(bundle, dist, pin, flavors=("linux", "archlinux", "fedora"))
           assert_wallet_zip(linux, arch=False)
           assert_wallet_zip(arch, arch=True)
           assert_wallet_zip(fedora, arch=False)

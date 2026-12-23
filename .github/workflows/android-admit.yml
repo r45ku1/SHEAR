@@ -10,38 +10,8 @@
 # (checked 2026-10-14). Pkg.ReleaseName in the zip is r27d.
 name: android-admit
 on:
-  push:
-    paths:
-      - '.github/workflows/android-admit.yml'
-      - 'crypto/native/**'
-      - 'crypto/android_arm64_libs.test.js'
-      - 'crypto/admit_wallet_symbols.test.js'
-      - 'crypto/fs1_member_keys.test.js'
-      - 'crypto/member_keys.js'
-      - 'wallet/android/**'
-      - 'wallet/pack/check_android_release.py'
-      - 'wallet/pack/test_check_android_release.py'
-      - 'wallet/lib/shear_admit_ffi.dart'
-      - 'wallet/lib/shear_admit_pin.dart'
-      - 'wallet/lib/shear_ledger.dart'
-      - 'wallet/test/android_apk_test.dart'
-      - 'wallet/test/admit_lib_load_test.dart'
-  pull_request:
-    paths:
-      - '.github/workflows/android-admit.yml'
-      - 'crypto/native/**'
-      - 'crypto/android_arm64_libs.test.js'
-      - 'crypto/admit_wallet_symbols.test.js'
-      - 'crypto/fs1_member_keys.test.js'
-      - 'crypto/member_keys.js'
-      - 'wallet/android/**'
-      - 'wallet/pack/check_android_release.py'
-      - 'wallet/pack/test_check_android_release.py'
-      - 'wallet/lib/shear_admit_ffi.dart'
-      - 'wallet/lib/shear_admit_pin.dart'
-      - 'wallet/lib/shear_ledger.dart'
-      - 'wallet/test/android_apk_test.dart'
-      - 'wallet/test/admit_lib_load_test.dart'
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

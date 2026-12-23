@@ -12,6 +12,7 @@ import 'package:crypto/crypto.dart' as c;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shear_wallet/qr/qr_header_check.dart';
+import 'package:shear_wallet/qr/qr_hold.dart' show qrHandInRefused;
 import 'package:shear_wallet/qr/qr_keys.dart';
 import 'package:shear_wallet/qr/qr_private_codes.dart';
 import 'package:shear_wallet/qr/qr_reserve.dart';
@@ -87,12 +88,16 @@ void main() {
     expect(qrLockTotalLine(0, 17), kQrLockTooMany);
     expect(qrVortexFaultLine('qr_lock_funds'), kQrLockNoFunds);
     expect(qrVortexFaultLine('qr_lock_many_notes'), kQrLockManyCoins);
+    expect(qrVoteAnchorLine(5), 'Your lock can vote in 5 blocks (waiting for anchor confirmation).');
+    expect(qrVoteAnchorLine(1), 'Your lock can vote in 1 block (waiting for anchor confirmation).');
+    expect(qrVoteAnchorLine(9, locks: 2), 'Your locks can vote in 9 blocks (waiting for anchor confirmation).');
     expect(qrVortexFaultLine('qr_prover_failed'), kQrVortexProofFailed);
     expect(qrVortexFaultLine('qr_prover_missing'), kQrVortexNoProver);
-    expect(qrVortexFaultLine('qr_reserve_refused:wallet_submit_off'), kQrVortexNodeTakesNone);
-    expect(qrVortexFaultLine('qr_lock_refused:wallet_submit_rate'), kQrVortexNodeWait);
-    expect(qrVortexFaultLine('qr_reserve_refused:reserve_clock'), kQrVortexClock);
-    expect(qrVortexFaultLine('qr_lock_refused:lock_proof:binding'), 'The node refused it (lock_proof:binding).');
+    // An action made again that a node did not take, whatever it said: it has left the wallet.
+    for (final said in ['lock_proof:binding', 'wallet_submit_off', 'wallet_submit_rate', 'reserve_clock']) {
+      expect(qrVortexFaultLine('qr_reserve_refused:$said'), 'The node refused it ($said). It has left this wallet all the same: that one, or the one before it, may still land.');
+    }
+    expect(qrVortexFaultLine(qrHandInRefused), allOf(kQrVortexRefused, contains('may still land')));
   });
 
   final skip = Platform.environment['SHEAR_QR_WALLET_LIB'] == null ? 'needs the wallet native library (SHEAR_QR_WALLET_LIB)' : null;
@@ -167,13 +172,11 @@ void main() {
     w.c.dispose();
   }, skip: skip);
 
-  test('a refused action frees its lock and its coin; a vote with no coin to pay its levy says so', () async {
+  test('an action not proved frees its lock and its coin; a vote with no coin to pay its levy says so', () async {
     final w = open(1);
     await toTip(w.c);
     final lock = w.c.sync.ledger.locks.live.first.position;
-    w.node.answer = const QrSubmitAnswer(false, 'reserve_clock');
-    expect(await refusal(w.c.reserve(mode: 'vote', lock: lock, choice: 'up', fee: BigInt.from(1000), book: book, prove: prove)), 'qr_reserve_refused:reserve_clock');
-    w.node.answer = const QrSubmitAnswer(true, null);
+    expect(await refusal(w.c.reserve(mode: 'vote', lock: lock, choice: 'up', fee: BigInt.from(1000), book: book, prove: (_) async => throw QrError('qr_prover_failed'))), 'qr_prover_failed');
     await w.c.reserve(mode: 'vote', lock: lock, choice: 'up', fee: BigInt.from(1000), book: book, prove: prove);
     // The same lock is on its way: it takes nothing more until the chain shows its new leaf.
     expect(await refusal(w.c.reserve(mode: 'claim', lock: lock, fee: BigInt.from(1000), book: book, prove: prove)), 'qr_reserve_on_the_way');
@@ -183,7 +186,7 @@ void main() {
     expect(await refusal(w.c.reserve(mode: 'vote', lock: others[1], choice: 'up', fee: BigInt.from(1000), book: book, prove: prove)), 'qr_reserve_no_coin');
     // A claim is paid from what it mints.
     await w.c.reserve(mode: 'claim', lock: others[1], fee: BigInt.from(1000), book: book, prove: prove);
-    expect(w.node.handed.map(_mode), [3, 3, 3, 2]);
+    expect(w.node.handed.map(_mode), [3, 3, 2]);
     w.c.dispose();
   }, skip: skip);
 
@@ -213,6 +216,33 @@ void main() {
     }
     expect(text(tester, 'reserve-claim-status'), kQrVortexNotKnown);
   });
+
+  // Owner order, 21 Dec 2026: a live lock that cannot vote only because no anchor holds it yet
+  // says exactly when it can, not "No lock of this wallet can vote now." The locks of the vector
+  // land in block 49; the first anchor that holds them is the tree after block 56, and a block
+  // may name it from block 65 (9 deep): at tip 50 that is 14 more blocks.
+  testWidgets('Vote: a fresh lock no anchor holds yet says the exact blocks until it can vote', (tester) async {
+    final w = open(0);
+    addTearDown(w.c.dispose);
+    w.node.tip = 50;
+    await tester.runAsync(() => toTip(w.c));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: QrVortexPanel(controller: w.c, book: book, prove: prove)))));
+    expect(w.c.sync.ledger.locks.live, isNotEmpty, reason: 'control: the locks are the chain\'s');
+    expect(text(tester, 'reserve-vote-status'), isNot(kQrVoteNone));
+    // Three locks, all in block 49: they can vote from the same block.
+    expect(text(tester, 'reserve-vote-status'), 'Your locks can vote in 14 blocks (waiting for anchor confirmation).');
+    // One block on, one fewer.
+    w.node.tip = 51;
+    await tester.runAsync(w.c.round);
+    await tester.pump();
+    expect(text(tester, 'reserve-vote-status'), 'Your locks can vote in 13 blocks (waiting for anchor confirmation).');
+    // Tip 64: the anchor after block 56 holds them, and the votes can be cast.
+    w.node.tip = 64;
+    await tester.runAsync(w.c.round);
+    await tester.pump();
+    expect(text(tester, 'reserve-vote-status'), isNot(contains('waiting for anchor')));
+    expect(text(tester, 'reserve-vote-status'), endsWith('can be cast.'));
+  }, skip: skip != null);
 
   testWidgets('Lock: the count typed is locked in one transaction and the panel says so', (tester) async {
     final w = await pump(tester, 0);
@@ -248,8 +278,8 @@ void main() {
 
   // Lanes C-1161 item 5. A lock of 5.17 SHE has two ballot tags and a vote shows one, so it
   // casts two votes. Both come from one press of Vote: the wallet casts the second by itself.
-  // Which tag goes first, and how long after the first the second follows, are drawn, so the
-  // chain does not tell a lock's size by the order or the distance of its votes.
+  // Which tag goes first is known to the wallet's key alone, and how long after the first the
+  // second follows is drawn, so the chain does not tell a lock's size by the order or the distance of its votes.
   testWidgets('Vote: one press takes every vote of every lock; those that cannot go yet follow by themselves', (tester) async {
     final w = await pump(tester, 1);
     expect(text(tester, 'reserve-vote-status'), '4 votes can be cast.', reason: 'two locks of pi SHE and the two tags of the lock of 5.17 SHE');
@@ -258,7 +288,7 @@ void main() {
     expect(w.node.handed.map(_choice), [2, 2], reason: 'hold is the choice shown first');
     expect(w.c.votesQueued, 2);
     expect(text(tester, 'reserve-vote-status'),
-        'Sent 2 votes. 2 more follow by themselves while the wallet is open: each waits for a coin to pay its levy, or for the chain to hold the vote before it. A wallet closed before then casts them when it is opened again.');
+        'Sent 2 votes. 2 more follow by themselves while the wallet is open: each waits for a coin to pay its levy, or for the chain to hold the vote before it. A wallet closed before then casts them when it is opened again in the same epoch.');
     expect(on(tester, 'reserve-vote-submit'), isFalse, reason: 'nothing is left to ask for');
   }, skip: skip != null);
 
@@ -266,7 +296,7 @@ void main() {
   Uint8List tagOf(Map<Object?, Object?> item) => Uint8List.sublistView(item['core'] as Uint8List, 4 + 6 * 48, 4 + 7 * 48);
 
   // One vote, down, with the lock of 5.17 SHE at stage 1, the wallet drawing `draws` in turn
-  // (the order, then the wait). Then the chain goes on a block at a time; in it the lock's
+  // (the wait). Then the chain goes on a block at a time; in it the lock's
   // second tag is cast, down, two blocks on. Returns which tag went first and the height at
   // which the wallet cast the other by itself (null if it never did).
   Future<({bool secondFirst, int? followedAt, int? drawnAt, _Node node, QrWalletController c, List<Uint8List> tags})> voteBig(List<int> draws) async {
@@ -290,26 +320,26 @@ void main() {
     final tags = [qrBallotTag(ledger.keys.sk, big.id, ballot), qrBallotTag(ledger.keys.sk, big.id, ballot, second: true)];
     expect(await ctl.vote(lock: big.position, choice: 'down', fee: BigInt.from(1000), book: book, prove: prove), 1, reason: 'one vote goes now');
     expect(node.handed.length, 1);
-    expect(asked, [2], reason: 'the order was drawn, of two');
+    expect(asked, isEmpty, reason: 'the order is not drawn');
     expect(ctl.votesQueued, 1, reason: 'the other tag is the wallet\'s to cast');
     final secondFirst = qrSameBytes(tagOf(node.handed[0]), tags[1]);
     expect(secondFirst || qrSameBytes(tagOf(node.handed[0]), tags[0]), isTrue);
+    expect(secondFirst, qrVoteSecondFirst(sk: ledger.keys.sk, nk: ledger.keys.nk, id: big.id, epoch: ballot));
     int? followedAt, drawnAt;
     final end = node.tip + 60;
     for (var h = node.tip + 1; h <= end && followedAt == null; h++) {
       node.tip = h;
       await ctl.round();
       // The height at which the lock could act again, where the wait was drawn.
-      if (asked.length > 1) drawnAt ??= h;
+      if (asked.isNotEmpty) drawnAt ??= h;
       if (node.handed.length > 1) followedAt = h;
     }
-    if (followedAt != null) expect(asked, [2, qrVoteSpreadBlocks], reason: 'the wait was drawn, in blocks');
+    if (followedAt != null) expect(asked, [qrVoteSpreadBlocks], reason: 'the wait was drawn, in blocks');
     return (secondFirst: secondFirst, followedAt: followedAt, drawnAt: drawnAt, node: node, c: ctl, tags: tags);
   }
 
   test('a lock of 5.17 SHE: one vote casts both its tags, the second by the wallet itself once the chain holds the first', () async {
-    final r = await voteBig([1, 0]);
-    expect(r.secondFirst, isTrue, reason: 'the draw put the second tag first');
+    final r = await voteBig([0]);
     expect(r.followedAt, isNotNull, reason: 'the other vote followed without a second press');
     expect(r.node.handed.length, 2);
     expect(_mode(r.node.handed[1]), 3);
@@ -324,12 +354,10 @@ void main() {
     r.c.dispose();
   }, skip: skip);
 
-  test('which tag goes first is drawn, and so is how many blocks later the second follows', () async {
-    final first = await voteBig([0, 0]);
-    expect(first.secondFirst, isFalse, reason: 'the other draw puts the first tag first');
-    first.c.dispose();
-    final soon = await voteBig([1, 0]);
-    final later = await voteBig([1, 5]);
+  test('which tag goes first is the same each time, and how many blocks later the second follows is drawn', () async {
+    final soon = await voteBig([0]);
+    final later = await voteBig([5]);
+    expect(later.secondFirst, soon.secondFirst);
     expect(later.followedAt, soon.followedAt! + 5, reason: 'the wait drawn is counted in blocks from when the lock can act again');
     // Lanes C-1162 (ME P3-1, PA P3-1). The wait is 1 to qrVoteSpreadBlocks blocks, never none:
     // the second vote never goes in the round in which the lock can first act again.
@@ -345,7 +373,7 @@ void main() {
   // choice, the tag not yet cast, and a wait drawn afresh.
   test('a queued second vote is saved with the wallet state and cast after the wallet is opened again', () async {
     final node = _Node(blocks, stages[1]['height'] as int, genesis.timeMs);
-    QrWalletController make(List<int> draws, List<int> asked, void Function(Map<String, dynamic>) onSave, {Object? votes}) => QrWalletController(
+    QrWalletController make(List<int> draws, List<int> asked, void Function(Map<String, dynamic>) onSave, {Object? votes, Object? handed}) => QrWalletController(
           sync: QrWalletSync(
             ledger: QrWalletLedger(keys: QrWalletKeys.fromSeed(qrHexBytes(v['seed'])), codes: QrPrivateCodes.fresh(birth: 0)),
             genesis: genesis,
@@ -360,20 +388,21 @@ void main() {
             return draws.removeAt(0);
           },
           votes: votes,
+          handed: handed,
           voteBook: book,
           voteProve: prove,
         );
     Map<String, dynamic>? file;
-    final a = make([1], [], (state) => file = state);
+    final a = make([], [], (state) => file = state);
     await toTip(a);
     final big = a.sync.ledger.locks.live.firstWhere((l) => l.value == qrLockUnits[1]);
     final ballot = a.sync.ledger.locks.voteEpoch! + 1;
     final tags = [qrBallotTag(a.sync.ledger.keys.sk, big.id, ballot), qrBallotTag(a.sync.ledger.keys.sk, big.id, ballot, second: true)];
     expect(await a.vote(lock: big.position, choice: 'down', fee: BigInt.from(1000), book: book, prove: prove), 1);
-    expect(qrSameBytes(tagOf(node.handed.single), tags[1]), isTrue, reason: 'the draw put the second tag first');
+    final secondFirst = qrSameBytes(tagOf(node.handed.single), tags[1]);
     expect(a.votesQueued, 1);
     expect(file!['votes'], [
-      {'lock': qrHexOf(big.id), 'choice': 'down', 'tags': [0], 'ballot': ballot, 'fee': '1000'},
+      {'lock': qrHexOf(big.id), 'choice': 'down', 'tags': [secondFirst ? 0 : 1], 'ballot': ballot, 'epoch': a.sync.ledger.locks.nextEpoch, 'fee': '1000'},
     ], reason: 'what is left to cast, and nothing of when');
     expect(file!['ledger'], isNotNull, reason: 'the vote is saved with the wallet state, not in place of it');
     // The wallet is closed before the other vote goes.
@@ -381,24 +410,16 @@ void main() {
 
     final asked = <int>[];
     Map<String, dynamic>? later;
-    final b = make([0, 0, 0], asked, (state) => later = state, votes: file!['votes']);
+    final b = make([0, 0, 0], asked, (state) => later = state, votes: file!['votes'], handed: file!['handed']);
     expect(b.votesQueued, 1, reason: 'read back before the wallet is at the tip');
     await toTip(b);
-    expect(node.handed.length, 1, reason: 'the wait is at least a block');
-    // The node holds a transaction of this lock already: the vote waits, it is not given up.
-    node.answer = const QrSubmitAnswer(false, 'mempool_conflict');
-    node.tip += 1;
-    await b.round();
-    expect(node.handed.length, 2, reason: 'tried once the wait drawn afresh had passed');
-    expect(b.votesQueued, 1);
-    expect(b.voteFault, isNull);
-    node.answer = const QrSubmitAnswer(true, null);
+    expect(node.handed.length, 1, reason: 'the first vote is still on its way');
     final end = node.tip + 60;
-    while (node.handed.length < 3 && node.tip < end) {
+    while (node.handed.length < 2 && node.tip < end) {
       node.tip += 1;
       await b.round();
     }
-    expect(node.handed.length, 3, reason: 'cast without a press');
+    expect(node.handed.length, 2, reason: 'cast without a press, once the wait drawn afresh had passed');
     expect(_mode(node.handed.last), 3);
     expect(_choice(node.handed.last), 3, reason: 'the same choice, down');
     expect(qrSameBytes(tagOf(node.handed.last), tags[0]), isTrue, reason: 'the tag not yet cast');
@@ -509,7 +530,7 @@ void main() {
       throwsA(isA<TimeoutException>()),
     );
     expect(w.node.closed, 1, reason: 'the link is closed');
-    expect(w.c.locksFree.any((l) => l.position == lock), isTrue, reason: 'the lock is free again');
+    expect(w.c.locksFree.any((l) => l.position == lock), isFalse, reason: 'the claim may still land: its lock is held');
     w.node.silent = false;
     await w.c.round();
     expect(w.c.phase, QrWalletPhase.atTip, reason: 'the next round dials again');

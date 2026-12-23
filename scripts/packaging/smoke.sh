@@ -1,5 +1,5 @@
 #!/bin/bash
-# In-image smoke: the Shear Sentinel pack's clean-machine check and the wallet CLI.
+# In-image smoke: the Shear Sentinel pack's clean-machine check and the desktop wallet.
 set -euo pipefail
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 
@@ -16,12 +16,6 @@ set -- /out/sentinel/shear-sentinel-*-linux-x64.tar.gz
 mkdir -p /root/sentinel-smoke
 python3 /src/sentinel/pack/pack_check.py "$1" --work /root/sentinel-smoke || fail "Shear Sentinel pack check"
 (cd /out/sentinel && sha256sum -c "$(basename "$1").sha256") || fail "Shear Sentinel tarball checksum"
-
-echo "SMOKE wallet CLI"
-WALLET=$(shear version 2>&1) || fail "shear version exited $?"
-printf '%s\n' "$WALLET"
-printf '%s\n' "$WALLET" | grep -q 'Shear wallet 0.72' || fail "wallet pin is not 0.72"
-printf '%s\n' "$WALLET" | grep -q 'shear-testnet-v12' || fail "wallet magic is not shear-testnet-v12"
 
 if [ "${SHEAR_PACK_DESKTOP:-1}" = "1" ]; then
   test -x /opt/shear-v12/wallet-desktop/shear_wallet || fail "desktop shear_wallet missing"

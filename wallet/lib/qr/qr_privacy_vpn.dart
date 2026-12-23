@@ -3,8 +3,8 @@
 // The tunnel never runs in the wallet (the guard in test/qr_guard_sites_test.dart stays):
 // it runs in the separate Shear Privacy VPN app, and this vortice asks that app, over its
 // loopback control API, what the tunnel is doing and to connect or disconnect it. The
-// one connection this file opens goes to 127.0.0.1:47830 and nowhere else. One country:
-// Finland.
+// one connection this file opens goes to 127.0.0.1:47830 and nowhere else. One exit, shown as
+// ShearVPN.
 //
 // Control API, api 2 (ShearPrivacyVPN docs/PROTOCOL.md): GET /v1/status, POST /v1/connect
 // {"country":"FI","killSwitch":bool}, POST /v1/disconnect {}; GET /v1/hello needs no code.
@@ -93,7 +93,7 @@ bool _same(String a, String b) {
 class QrVpnStatus {
   const QrVpnStatus({
     required this.state,
-    this.label = 'Finland',
+    this.label = 'ShearVPN',
     this.killSwitch = false,
     this.connectedFor = 0,
     this.error,
@@ -124,7 +124,7 @@ class QrVpnStatus {
     final s = j['state'];
     return QrVpnStatus(
       state: s is String && states.contains(s) ? s : 'error',
-      label: j['label'] == 'Finland' ? 'Finland' : 'Finland',
+      label: 'ShearVPN',
       killSwitch: j['killSwitch'] == true,
       connectedFor: j['connectedFor'] is int ? j['connectedFor'] as int : 0,
       error: j['error'] is String ? j['error'] as String : null,
@@ -154,6 +154,17 @@ class QrPrivacyVpnLink {
   /// How long one call may take, its whole answer included (a disconnect, three times this).
   final Duration callLimit;
 
+  final Set<Socket> _open = {};
+  int _cancels = 0;
+
+  /// Ends every call in flight (the wallet is closing). A later call dials as before.
+  void cancel() {
+    _cancels++;
+    for (final s in _open.toList()) {
+      s.destroy();
+    }
+  }
+
   /// code 0: nothing answered; -1: not an answer; -2: an answer that does not prove itself.
   /// [seal] names the body fields sealed for this call.
   /// [limit] bounds the whole answer, not only the gap between its bytes: a program that
@@ -162,6 +173,7 @@ class QrPrivacyVpnLink {
       [Map<String, Object?>? body, Set<String> seal = const {}, Duration? limit]) async {
     final within = limit ?? callLimit;
     final Socket s;
+    final cancels = _cancels;
     try {
       s = await _dial();
     } on SocketException {
@@ -169,6 +181,11 @@ class QrPrivacyVpnLink {
     } on TimeoutException {
       return (code: 0, body: null);
     }
+    if (cancels != _cancels) {
+      s.destroy();
+      return (code: 0, body: null);
+    }
+    _open.add(s);
     try {
       final key = code == null ? null : qrVpnControlKey(code);
       final nonce = List<int>.generate(16, (_) => _random.nextInt(256));
@@ -206,6 +223,7 @@ class QrPrivacyVpnLink {
     } catch (_) {
       return (code: -1, body: null);
     } finally {
+      _open.remove(s);
       s.destroy();
     }
   }
@@ -281,7 +299,7 @@ class QrPrivacyVpnLink {
 // ---- What the vortice says (the Restore Privacy app's words).
 
 const String kQrVpnIntro =
-    'Shear Privacy VPN sends this device\'s traffic through Finland. No account, no login, no logs. '
+    'Shear Privacy VPN sends this device\'s traffic through ShearVPN. No account, no login, no logs. '
     'The tunnel runs in the Shear Privacy VPN app; this vortice shows it and switches it on and off.';
 const String kQrVpnNoApp = 'The Shear Privacy VPN app is not running on this device. Open it (or install it), then come back.';
 const String kQrVpnPairing = 'Paste the pairing code from the app: Settings, Pairing code for Continuum.';
@@ -290,7 +308,7 @@ const String kQrVpnPairingWrong =
 const String kQrVpnRefused = 'The app refused the request. Try again in a moment.';
 const String kQrVpnCapShape = 'A monthly cap is an amount in SHE, up to 1,000,000.';
 const String kQrVpnWhatTheNodeSees =
-    'No account. While connected, the Finland node sees this device\'s IP address, as any VPN server does, the amount '
+    'No account. While connected, the ShearVPN node sees this device\'s IP address, as any VPN server does, the amount '
     'of each payment and an anonymous credit. It never sees your wallet address or your other payments, and it can tell '
     'which sessions used one credit.';
 const String kQrVpnCodeShape = 'A pairing code is 24 letters and digits, in six groups of four.';
@@ -324,13 +342,13 @@ String qrVpnLine(QrVpnStatus s) {
   switch (s.state) {
     case 'on':
       final m = s.connectedFor ~/ 60;
-      return 'Exit: Finland · connected ${m == 0 ? '${s.connectedFor}s' : '${m}m'}';
+      return 'Exit: ShearVPN · connected ${m == 0 ? '${s.connectedFor}s' : '${m}m'}';
     case 'connecting':
-      return 'Reaching the Finland node…';
+      return 'Reaching the ShearVPN node…';
     case 'lost':
-      return 'The link to Finland went quiet. The app is trying again.';
+      return 'The link to ShearVPN went quiet. The app is trying again.';
     case 'off':
-      return 'Choose Connect to send your traffic through Finland.';
+      return 'Choose Connect to send your traffic through ShearVPN.';
     case 'noApp':
       return kQrVpnNoApp;
     case 'pairing':

@@ -95,28 +95,9 @@ log "Shear Sentinel pack"
 # the proof verifier and the notices; the packs land in ${OUT}/sentinel (smoke.sh checks them).
 SENTINEL_JOBS="${JOBS}" SENTINEL_PACK_OUT="${OUT}/sentinel" bash "${SRC}/sentinel/pack/build_linux.sh"
 
-log "wallet CLI"
-su -s /bin/bash builder -c '/usr/local/bin/as-builder flutter pub get --enforce-lockfile'
-# dart compile exe refuses packages that ship build hooks (objective_c via jni).
-# dart build cli runs those hooks and emits a standalone binary.
-su -s /bin/bash builder -c '/usr/local/bin/as-builder dart build cli'
-CLI_BIN="$(find /src/wallet/build/cli -type f -name shear | head -n 1 || true)"
-if [ -z "${CLI_BIN}" ]; then
-  find /src/wallet/build -print >&2 || true
-  echo "dart build cli did not produce a shear binary" >&2
-  exit 1
-fi
-"${CLI_BIN}" version
-cp -a "${CLI_BIN}" /tmp/shear-cli
-chmod 755 /tmp/shear-cli
-if ldd /tmp/shear-cli | grep -q 'not found'; then
-  ldd /tmp/shear-cli >&2 || true
-  echo "wallet CLI is missing libraries after it is copied out of the bundle" >&2
-  exit 1
-fi
-
 if [ "${SHEAR_PACK_DESKTOP:-1}" = "1" ]; then
   log "wallet desktop"
+  su -s /bin/bash builder -c '/usr/local/bin/as-builder flutter pub get --enforce-lockfile'
   # The desktop build runs as builder and reconfigures RandomX through
   # scripts/randomx_build.sh (wallet/native/build-shear-v3.sh) and builds the
   # admit cdylib, so the build trees root made above must be builder's.

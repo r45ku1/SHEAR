@@ -1,13 +1,14 @@
+# The @...@ values are filled in by wallet/pack/zip_linux.py when it packs.
 pkgname=shear-wallet
-pkgver=11.2
+pkgver=11.3
 pkgrel=1
-pkgdesc='Shear wallet 11.2'
+pkgdesc='Shear wallet 11.3'
 url='https://shear.digital'
 arch=('x86_64')
 license=('MIT')
-depends=('gtk3')
-source=("https://git.shear.digital/russell/SHEAR/releases/download/v${pkgver}/shear-wallet-${pkgver}-linux.zip")
-sha256sums=('SKIP')
+depends=('gtk3' 'libsecret' 'glibc>=@GLIBC@')
+source=("https://git.shear.digital/russell/SHEAR/releases/download/v${pkgver}.0/shear-wallet-${pkgver}-linux.zip")
+sha256sums=('@LINUX_ZIP_SHA256@')
 
 package() {
   install -d "${pkgdir}/opt/shear-wallet" "${pkgdir}/usr/bin"

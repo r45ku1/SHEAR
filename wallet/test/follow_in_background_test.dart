@@ -34,11 +34,15 @@ void main() {
   test('the lifecycle handler stops, pauses and closes nothing, on any platform', () {
     final src = File('lib/main.dart').readAsStringSync();
     final handler = handlerOf(src);
-    expect(handler, contains('if (!lifecycleReadsAtOnce(state)) return;'));
+    // Back at the front from away (hidden or paused) only: a desktop window's focus alone does
+    // not hang up the node link (round 1, CA P2-1); lifecycleStep is checked in
+    // qr_coin_control_r1_api_test.dart.
+    expect(handler, contains('final step = lifecycleStep(_wasAway, state);'));
+    expect(handler, contains('if (!step.resume) return;'));
     for (final stop in ['.close()', '.cancel()', '.stop()', '.dispose()', '.release()', '= null', 'Paused', '_hostAndroid', 'Platform.']) {
       expect(handler.contains(stop), isFalse, reason: 'the handler has no "$stop"');
     }
-    expect(handler, contains('unawaited(_qr?.controller.round());'), reason: 'back in front: one follow round at once');
+    expect(handler, contains('unawaited(_qr?.controller.resume());'), reason: 'back in front: the follow resumes at once, nodes asked again (P4)');
     // The old rule and its flag are gone from the wallet, not only from the handler.
     expect(src.contains('lifecycleStopsFollow'), isFalse);
     expect(src.contains('_accrualPaused'), isFalse);
@@ -170,6 +174,65 @@ void main() {
       final body = activity.substring(destroy, activity.indexOf('\n    }\n', destroy));
       expect(body, contains('if (isFinishing)'));
       expect(body, contains('stopService('));
+    });
+
+    // Phone run, 22 Dec 2026: after the number pad closed, the page stayed cut at the keyboard's
+    // height and the system bar covered the tab names until a restart. The Flutter view was left
+    // with the insets of the open keyboard. This reads the source only: what the phone draws is
+    // checked on a phone.
+    test('the activity asks for the insets anew when an inset animation ends, after the Flutter view\'s own step', () {
+      final activity = File('$dir/MainActivity.kt').readAsStringSync();
+      final create = activity.indexOf('override fun onCreate(');
+      expect(create, greaterThan(0));
+      final made = activity.substring(create, activity.indexOf('\n    }\n', create));
+      expect(made.indexOf('super.onCreate('), greaterThan(0));
+      expect(made.indexOf('askInsetsAnewAfterKeyboard()'), greaterThan(made.indexOf('super.onCreate(')));
+      final ask = activity.indexOf('private fun askInsetsAnewAfterKeyboard()');
+      expect(ask, greaterThan(0));
+      final body = activity.substring(ask, activity.indexOf('\n    }\n', ask));
+      // The Flutter view sets its own callback on itself: this one sits on its parent and lets
+      // the animation go on down to it.
+      expect(body, contains('findViewById(android.R.id.content)'));
+      expect(body, contains('DISPATCH_MODE_CONTINUE_ON_SUBTREE'));
+      expect(body, isNot(contains('DISPATCH_MODE_STOP')));
+      final end = body.indexOf('override fun onEnd(');
+      expect(end, greaterThan(0));
+      expect(body.substring(end), contains('content.post { content.requestApplyInsets() }'));
+      // The callback is there only from Android 11: on Android 10 (the lowest the app runs on)
+      // the activity must not touch it, and from Android 11 it must be set on the content view.
+      const check = 'if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return';
+      const set = 'content.setWindowInsetsAnimationCallback(';
+      expect(body, contains(check));
+      expect(body, contains(set));
+      expect(body.indexOf(check), lessThan(body.indexOf('findViewById(android.R.id.content)')));
+      expect(body.indexOf(check), lessThan(body.indexOf(set)));
+      // Not asked when the animation is prepared. That was tried: on a phone that sends the
+      // end report before the animation is prepared, the early ask makes the Flutter view
+      // apply every frame of the keyboard going down to a page that is already whole, so the
+      // page shrinks again and slides open. Asked only at the end, the view skips those frames.
+      expect(body, isNot(contains('override fun onPrepare(')));
+      expect('requestApplyInsets()'.allMatches(body).length, 1);
+      // At the end of a keyboard animation the content view first hands down, at once, the
+      // insets it was last given: the Flutter view's own end step comes after and then hands on
+      // that fresh report, not the one it kept from when the keyboard came up. Only then the
+      // posted ask. Only for the keyboard, and only what the listener remembered.
+      const listen = 'content.setOnApplyWindowInsetsListener { view, insets ->';
+      expect(body, contains(listen));
+      final heard = body.substring(body.indexOf(listen), body.indexOf('}', body.indexOf(listen)));
+      expect(heard, contains('last = insets'));
+      expect(heard, contains('view.onApplyWindowInsets(insets)'));
+      final ended = body.substring(end);
+      const again = 'content.dispatchApplyWindowInsets(kept)';
+      const ime = '(animation.typeMask and WindowInsets.Type.ime()) != 0';
+      expect(ended, contains('val kept = last'));
+      expect(ended, contains('kept != null && $ime'));
+      expect(ended.indexOf(ime), lessThan(ended.indexOf(again)));
+      expect(ended.indexOf(again), greaterThan(0));
+      expect(ended.indexOf(again), lessThan(ended.indexOf('content.post {')));
+      expect('dispatchApplyWindowInsets('.allMatches(body).length, 1);
+      expect(ended, isNot(contains('post { content.dispatchApplyWindowInsets')));
+      // The insets pass through unchanged while the animation runs.
+      expect(body, contains('): WindowInsets = insets'));
     });
   });
 }

@@ -269,7 +269,7 @@ void main() {
       addTearDown(c.dispose);
       await c.round();
       expect(dials, greaterThan(0));
-      expect(c.phase, QrWalletPhase.syncing, reason: 'the app holds its node: syncing, not no node');
+      expect(c.phase, QrWalletPhase.noNode, reason: 'nothing is read from any node, also when the app holds its node');
       expect(c.nodeTip, isNull, reason: 'no node answered');
       expect(c.sync.ledger.height, 104);
       final rows = qrContinuityRowsOf(c);

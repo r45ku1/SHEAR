@@ -42,7 +42,7 @@ const kQrContinuityReserveLabel = 'Reserve (this wallet)';
 /// chain has answered in this run (the controller's [QrWalletController.nodeTip]).
 List<QrContinuityRow> qrContinuityRows(QrWalletLedger? ledger, {required QrWalletPhase? phase, bool nodeAnswered = false}) {
   // A height is the chain's at the tip, or while syncing once a node has answered: a height read
-  // in an earlier run and saved is not a live one (the controller syncs on hold with no node).
+  // in an earlier run and saved is not a live one.
   final read = ledger != null && (phase == QrWalletPhase.atTip || (phase == QrWalletPhase.syncing && nodeAnswered));
   final atTip = ledger != null && phase == QrWalletPhase.atTip;
   return [

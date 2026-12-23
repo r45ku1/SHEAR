@@ -10,10 +10,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shear_wallet/qr/qr_launchpad.dart';
 import 'package:shear_wallet/qr/qr_launchpad_code.dart' show kQrLaunchpadProgram;
 import 'package:shear_wallet/qr/qr_privacy_vpn.dart';
+import 'package:shear_wallet/qr/qr_privacy_vpn_billing.dart';
 import 'package:shear_wallet/qr/qr_privacy_vpn_code.dart';
 import 'package:shear_wallet/qr/qr_privacy_vpn_panel.dart';
 import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/qr/qr_vortices.dart';
+
+import 'support/vpn_host.dart';
 
 const _code = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -106,7 +109,7 @@ class FakeApp {
     return reply(200, {
       'state': state,
       'country': 'FI',
-      'label': 'Finland',
+      'label': 'ShearVPN',
       'killSwitch': killSwitch,
       'connectedFor': 5,
       'error': null,
@@ -154,6 +157,27 @@ class MemoryLink extends QrPrivacyVpnLink {
     state = 'off';
     return _now();
   }
+}
+
+/// The tab under a driver of its own, for a wallet that has the vortice and no code yet.
+Widget _tab(QrPrivacyVpnLink link, Future<void> Function(String code) saveCode) {
+  final driver = QrVpnDriver(
+    biller: QrVpnBiller(
+      plan: QrVpnPlan(secret: 'ab' * 32, cap: BigInt.one, month: '2027-07', spent: BigInt.zero),
+      save: (_) async {},
+      pay: (_, _, _) async => fail('nothing is paid here'),
+      spendable: () => null,
+      levy: BigInt.zero,
+    ),
+    saveCode: saveCode,
+    link: link,
+    every: const Duration(hours: 1),
+  )..aim(added: true, code: '');
+  return MaterialApp(
+    home: Scaffold(
+      body: SingleChildScrollView(child: VpnHost(driver: driver, child: QrPrivacyVpnPanel(driver: driver))),
+    ),
+  );
 }
 
 void main() {
@@ -295,10 +319,8 @@ void main() {
         }, onError: (_) => tm.cancel());
       });
       final link = QrPrivacyVpnLink(dial: () => Socket.connect(InternetAddress.loopbackIPv4, drip.port), callLimit: const Duration(milliseconds: 400));
-      final clock = Stopwatch()..start();
-      final st = await link.status(_code);
-      expect(st.state, 'error');
-      expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
+      // The program never stops: without the limit the call would not end.
+      expect((await link.status(_code)).state, 'error');
     });
 
     test('a wrong code is "pairing", no app is "noApp", never connected', () async {
@@ -326,16 +348,10 @@ void main() {
     testWidgets('pair, connect, see the leak posture, disconnect', (t) async {
       final link = MemoryLink();
       String? saved;
-      await t.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: QrPrivacyVpnPanel(code: '', saveCode: (c) async => saved = c, link: link, poll: const Duration(hours: 1)),
-          ),
-        ),
-      ));
+      await t.pumpWidget(_tab(link, (c) async => saved = c));
       await t.pump();
       expect(find.text('Not paired'), findsOneWidget);
-      expect(find.text('Finland'), findsOneWidget);
+      expect(find.text('ShearVPN'), findsOneWidget);
       // The code field is hidden until shown.
       final field = find.byKey(const Key('vpn-code'));
       expect(t.widget<TextField>(field).obscureText, isTrue);
@@ -371,24 +387,17 @@ void main() {
 
     testWidgets('a code of the wrong shape is refused without asking the app', (t) async {
       final dials = <int>[];
-      await t.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: QrPrivacyVpnPanel(
-              code: '',
-              saveCode: (_) async {},
-              link: QrPrivacyVpnLink(dial: () {
-                dials.add(1);
-                throw const SocketException('none');
-              }),
-              poll: const Duration(hours: 1),
-            ),
-          ),
-        ),
+      await t.pumpWidget(_tab(
+        QrPrivacyVpnLink(dial: () {
+          dials.add(1);
+          throw const SocketException('none');
+        }),
+        (_) async {},
       ));
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
-      await t.pump();
-      expect(find.text('App not running'), findsOneWidget);
+      while (!t.any(find.text('App not running'))) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump();
+      }
       final before = dials.length;
       await t.enterText(find.byKey(const Key('vpn-code')), 'short');
       await t.tap(find.byKey(const Key('vpn-code-use')));

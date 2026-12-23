@@ -5,6 +5,7 @@ Wallet zip is GUI only. Official miner is a separate GitHub release.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -12,6 +13,8 @@ import zipfile
 
 _PACK_DIR = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_PACK_DIR, "..", "..", "scripts", "licenses")))
+sys.path.insert(0, os.path.abspath(os.path.join(_PACK_DIR, "..", "..", "sentinel", "pack")))
+import pack_scan  # noqa: E402
 import release_notices  # noqa: E402
 
 _PACK = os.path.abspath(os.path.dirname(__file__))
@@ -98,7 +101,10 @@ def ensure_version_json(exe: str) -> None:
         f.write(body)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--words", help=f"a file of private words no pack may hold, one a line (or {pack_scan.WORDS_ENV})")
+    words = pack_scan.word_list(ap.parse_args(argv).words)
     exe = os.path.join(BUNDLE, EXE_NAME)
     if not os.path.isfile(exe):
         sys.exit(f"missing Flutter runner {exe} — run flutter build windows --release first")
@@ -132,6 +138,12 @@ def main() -> int:
         for src, arc in release_notices.runtime_license_members(runtime_bins, "runtime/licenses", node_root):
             z.write(src, arc)
         z.writestr(release_notices.RUNTIME_VERSIONS, release_notices.runtime_versions_text(runtime_bins))
+
+    # A zip that names a folder of this machine, or holds a secret, is not left for anyone to take.
+    traces = pack_scan.problems(out, words)
+    if traces:
+        os.remove(out)
+        sys.exit("the zip carries traces of the machine that built it: " + "; ".join(traces))
 
     size = os.path.getsize(out)
     names = zipfile.ZipFile(out).namelist()

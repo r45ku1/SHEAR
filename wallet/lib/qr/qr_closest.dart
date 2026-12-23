@@ -1,51 +1,18 @@
-// The public Sentinel endpoints an Add Node screen may offer (C-1094).
-// Closeness is how long this device takes to open a connection to Shear's own
-// wallet port. No other service is asked. The user can type a different node.
-import 'dart:io';
+// The public Sentinel endpoint an Add Node screen offers (C-1094). There is one (Owner decision,
+// 22 Dec 2026), so nothing is dialled to find the closest. The user can type a different node.
 
-/// p2pa, p2pb, and p2pc, plus the node on shear-pool (C-1094).
-const List<String> qrPublicSentinelHosts = [
-  'p2pa.shear.digital',
-  'p2pb.shear.digital',
-  'p2pc.shear.digital',
-  'shear.digital',
-];
+/// The node of Shear that every wallet may follow.
+const List<String> qrPublicSentinelHosts = ['shear.digital'];
 
 /// The public dial. shear.digital answers a wallet on this port.
 const int qrPublicSentinelPort = 443;
 
-typedef QrDialDelay = Future<Duration> Function(String host, int port);
+// What the list offered up to v11.2.1 beside it. These names do not resolve and never will.
+const Set<String> _retired = {'p2pa.shear.digital:443', 'p2pb.shear.digital:443', 'p2pc.shear.digital:443'};
 
-/// The host:port that answered soonest, or null when none answered.
-/// An equal time keeps the earlier name.
-Future<String?> qrClosestNode(
-  List<String> hosts, {
-  required int port,
-  required QrDialDelay dial,
-}) async {
-  final measured = await Future.wait(hosts.map((host) async {
-    try {
-      return (host: host, delay: await dial(host, port));
-    } catch (_) {
-      return null;
-    }
-  }));
-  ({String host, Duration delay})? best;
-  for (final one in measured) {
-    if (one == null) continue;
-    if (best == null || one.delay < best.delay) best = one;
-  }
-  if (best == null) return null;
-  return '${best.host}:$port';
-}
-
-/// How long a TCP connection to this host and port takes.
-Future<Duration> qrTcpDelay(String host, int port, {Duration limit = const Duration(seconds: 3)}) async {
-  final watch = Stopwatch()..start();
-  final socket = await Socket.connect(host, port, timeout: limit);
-  try {
-    return watch.elapsed;
-  } finally {
-    socket.destroy();
-  }
-}
+/// The nodes a wallet file names (host:port), without the public ones that are no longer offered: the
+/// wallet follows the list's node in their place. Every other one is the user's own, and is kept.
+List<String> qrNodesKept(Iterable<String> saved) => [
+      for (final node in saved)
+        if (!_retired.contains(node.trim().toLowerCase())) node,
+    ];

@@ -54,7 +54,7 @@ void main() {
     ));
   }
 
-  testWidgets('with no node named a phone on the public testnet asks Shear\'s public Sentinels, and keeps no text that is not host:port', (tester) async {
+  testWidgets('with no node named a phone on the public testnet asks Shear\'s public Sentinel, and keeps no text that is not host:port', (tester) async {
     final session = await sessionOf(tester);
     final asked = <String>[];
     await open(tester, session, asked);
@@ -63,9 +63,9 @@ void main() {
     }
     // C-1136: the phone follows the chain from first launch, with no node typed in.
     expect(find.byType(NavigationBar), findsOneWidget);
-    const public = {'p2pa.shear.digital:443', 'p2pb.shear.digital:443', 'p2pc.shear.digital:443', 'shear.digital:443'};
+    const public = {'shear.digital:443'};
     expect(asked, isNotEmpty);
-    expect(public.containsAll(asked.toSet()), isTrue, reason: 'only the public Sentinels are asked: $asked');
+    expect(public.containsAll(asked.toSet()), isTrue, reason: 'only the public Sentinel is asked: $asked');
     expect(session.qrNodes, isEmpty, reason: 'the public list is not written into the user\'s own nodes');
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.byType(NavigationDestination)).at(5));
     await settle(tester);
@@ -93,7 +93,7 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('a phone asks the node it was given first, then the public Sentinels, and shows no Spendable figure while none answers', (tester) async {
+  testWidgets('a phone asks the node it was given first, then the public Sentinel, and shows no Spendable figure while none answers', (tester) async {
     final session = await sessionOf(tester, nodes: const ['devnode.example:30604']);
     final asked = <String>[];
     await open(tester, session, asked);
@@ -103,7 +103,7 @@ void main() {
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(asked, isNotEmpty);
     expect(asked.first, 'devnode.example:30604', reason: 'the node the user named is asked first');
-    expect(asked.toSet().difference({'devnode.example:30604', 'p2pa.shear.digital:443', 'p2pb.shear.digital:443', 'p2pc.shear.digital:443', 'shear.digital:443'}), isEmpty, reason: 'then only the public Sentinels');
+    expect(asked.toSet().difference({'devnode.example:30604', 'shear.digital:443'}), isEmpty, reason: 'then only the public Sentinel');
     await settle(tester);
     // Spendable is first, and it is a figure only at a node's tip: here no node answers.
     final spendable = find.byKey(const Key('qr-spendable'));

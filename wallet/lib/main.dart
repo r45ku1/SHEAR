@@ -16,6 +16,7 @@ import 'shear_licenses.dart';
 import 'shear_light_sync.dart';
 import 'shear_lock.dart';
 import 'shear_macos_install.dart';
+import 'shear_theme_prefs.dart';
 import 'shear_session.dart';
 import 'shear_send_sign.dart';
 import 'shear_shewall.dart';
@@ -35,6 +36,7 @@ import 'qr/qr_prover.dart';
 import 'qr/qr_auto_claim.dart';
 import 'qr/qr_claim_panel.dart';
 import 'qr/qr_claim_rule.dart';
+import 'qr/qr_coin_goal_line.dart' show QrUnfinishedLine;
 import 'qr/qr_miner_stats.dart';
 import 'qr/qr_share_pickup_box.dart';
 import 'qr/qr_share_pickup_flux.dart';
@@ -45,7 +47,8 @@ import 'qr/qr_reserve_tally_graph.dart';
 import 'qr/qr_launchpad.dart';
 import 'qr/qr_launchpad_code.dart';
 import 'qr/qr_launchpad_panel.dart';
-import 'qr/qr_privacy_vpn.dart' show kQrPrivacyVpnProgram;
+import 'qr/qr_block.dart' show qrSameBytes;
+import 'qr/qr_privacy_vpn.dart' show QrPrivacyVpnLink, kQrPrivacyVpnProgram;
 import 'qr/qr_privacy_vpn_billing.dart';
 import 'qr/qr_privacy_vpn_pay.dart';
 import 'qr/qr_privacy_vpn_panel.dart';
@@ -55,9 +58,11 @@ import 'qr/qr_pay_code.dart';
 import 'qr/qr_claim_tag_copy.dart';
 import 'qr/qr_pay_code_copy.dart';
 import 'qr/qr_claim_tag_text.dart';
+import 'qr/qr_waiting_table.dart';
 import 'qr/qr_wallet_controller.dart';
 import 'qr/qr_pending_change.dart';
 import 'qr/qr_suite.dart';
+import 'qr/qr_hash_off_ui.dart';
 import 'qr/qr_history.dart';
 import 'qr/qr_continuity_rows.dart';
 import 'qr/qr_incoming_waiting.dart';
@@ -99,7 +104,7 @@ import 'miner_stats_tab.dart';
 import 'pool_setting.dart';
 import 'shear_password_field.dart';
 
-const kWalletVersion = '11.2';
+const kWalletVersion = '11.3';
 
 /// The name of this wallet release. The short pin stays [kWalletVersion].
 const kWalletReleaseName = "Shear";
@@ -316,6 +321,8 @@ class ShearWalletApp extends StatefulWidget {
     this.qrConnect,
     this.qrHash,
     this.qrNowMs,
+    this.privacyVpnLink,
+    this.privacyVpnNow,
   });
 
   final ShearSession? session;
@@ -396,6 +403,12 @@ class ShearWalletApp extends StatefulWidget {
   /// Test hook: the clock blocks are checked against (default: this machine's).
   final BigInt Function()? qrNowMs;
 
+  /// Test hook: the loopback link to the Shear Privacy VPN app (default: the app's own port).
+  final QrPrivacyVpnLink? privacyVpnLink;
+
+  /// Test hook: the clock the Privacy VPN's billing goes by (default: this machine's).
+  final DateTime Function()? privacyVpnNow;
+
 
   @override
   ShearWalletAppState createState() => ShearWalletAppState();
@@ -407,6 +420,20 @@ class ShearWalletApp extends StatefulWidget {
 /// one state that acts: the wallet reads the chain at once, in case the system held its
 /// network back meanwhile.
 bool lifecycleReadsAtOnce(AppLifecycleState state) => state == AppLifecycleState.resumed;
+
+/// One lifecycle change, given whether the app was away (hidden or paused: minimised, behind the
+/// phone's home screen or a dark screen) since it was last at the front: whether it is away now,
+/// whether it resumes the follow (P4) now, and whether it only reads at once (`round`). Only
+/// coming back from away resumes: a desktop window that only lost focus (inactive) and got it
+/// back was never away, and resuming there would hang up the node link at every click in
+/// another window. Such a window still reads the chain at once (a laptop whose lid was shut
+/// with the window in front reports only a lost and regained focus): a round, which hangs
+/// nothing up.
+({bool away, bool resume, bool round}) lifecycleStep(bool away, AppLifecycleState state) => switch (state) {
+      AppLifecycleState.hidden || AppLifecycleState.paused => (away: true, resume: false, round: false),
+      AppLifecycleState.resumed => (away: false, resume: away, round: !away),
+      _ => (away: away, resume: false, round: false),
+    };
 
 class ShearWalletAppState extends State<ShearWalletApp>
     with WidgetsBindingObserver {
@@ -431,6 +458,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
   void Function(QrPrivateCodes codes)? onQrPrivateCodesChanged;
 
   late final ShearSession session = widget.session ?? ShearSession();
+
+  /// The theme as chosen, in clear text beside the sealed session (shear_theme_prefs.dart).
+  late final ShearThemePrefs _themePrefs = ShearThemePrefs.beside(session.store);
   late final ShearLedger ledger =
       widget.ledger ?? ShearLedger(pool: ShearPoolClient());
   late final ShearBiometrics biometrics =
@@ -773,6 +803,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
   @override
   void initState() {
     super.initState();
+    // The saved theme, before the first frame: the sealed session cannot be read until unlock.
+    if (_themePrefs.readDark() case final dark?) _themeMode = dark ? ThemeMode.dark : ThemeMode.light;
     final headers = verifiedHeaderStorePath(session.store.path);
     if (headers.isNotEmpty) ledger.bindHeaderStore(headers);
     // A merge's record is on disk before its body leaves (WH F-N19).
@@ -815,7 +847,10 @@ class ShearWalletAppState extends State<ShearWalletApp>
     _qrAutoClaim?.dispose();
     _qr?.controller.removeListener(_onQrWallet);
     _qr?.controller.dispose();
+    _qrPulse.dispose();
+    _fluxPulse.dispose();
     unawaited(_followKeeper.release());
+    _vpnDriver?.dispose(); // no round, call or timer of the Privacy VPN outlives the open wallet
     session.releasePrivacyVpn(); // another window on this wallet may pay from here on
     _qrNodeCtrl.dispose();
     _ownNodeCtrl.dispose();
@@ -850,10 +885,21 @@ class ShearWalletAppState extends State<ShearWalletApp>
     super.dispose();
   }
 
+  // Hidden or paused since the app was last at the front (lifecycleStep).
+  bool _wasAway = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!lifecycleReadsAtOnce(state)) return;
-    unawaited(_qr?.controller.round());
+    // Back in front: the Privacy VPN's receipt and top-up are looked at now, not at the next tick.
+    if (lifecycleReadsAtOnce(state)) unawaited(_vpnDriver?.roundNow());
+    final step = lifecycleStep(_wasAway, state);
+    _wasAway = step.away;
+    // Focus back on a window that was never away: the chain is read at once, on the link held.
+    if (step.round) unawaited(_qr?.controller.round(timed: false));
+    if (!step.resume) return;
+    // Back at the front from away: every node is asked again, a link the system dropped while
+    // the app slept is dialled again, and the follow runs now (P4).
+    unawaited(_qr?.controller.resume());
   }
 
   /// Copy the unlocked choice onto the sidecar. A locked session still has the
@@ -892,7 +938,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       return;
     }
     id = await session.loadOrCreate();
-    _themeMode = session.darkMode ? ThemeMode.dark : ThemeMode.light;
+    _adoptSealedTheme();
     // A locked seal has not been opened, so the in-memory mode is still the
     // default. Do not copy that default, and do not start a node from it.
     if (session.needsUnlock) {
@@ -1527,6 +1573,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
     }
     id = session.identity;
     password = pw;
+    _adoptSealedTheme();
     // A watch session left this ledger view-only. Unlock is the explicit
     // switch back to the sealed spend wallet, not a Flow rebuild.
     ledger.prepareFullWalletUnlock();
@@ -1645,6 +1692,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
     // froze Shearview when history was hundreds of bundled blocks.
     if (mounted && !unlocked) setState(() => unlocked = true);
     _syncJoinRoster();
+    _aimVpn();
     if (!_v12Quiet && id != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !unlocked || id == null) return;
@@ -2297,7 +2345,13 @@ class ShearWalletAppState extends State<ShearWalletApp>
       home: Builder(
         builder: (ctx) {
           if (!unlocked) return _lockGate(ctx);
-          if (widget.newChain) return _buildPart('shell', () => _qrHome(ctx));
+          if (widget.newChain) {
+            // The open wallet's own changes draw this subtree again, not the app around it.
+            return ListenableBuilder(
+              listenable: _qrPulse,
+              builder: (c, _) => _buildPart('shell', () => _qrHome(c)),
+            );
+          }
           if (_awaitingPublicChoice) return _publicNodeChoice(ctx);
           return _buildPart('shell', () => _shell(ctx));
         },
@@ -2333,11 +2387,71 @@ class ShearWalletAppState extends State<ShearWalletApp>
         pay: _payPrivacyVpn,
         spendable: () => _qr?.controller.spendable,
         levy: kQrSendLevy,
+        now: widget.privacyVpnNow,
       );
 
+  /// Runs that billing while the wallet is open, whatever tab is showing; made by [_aimVpn] once
+  /// the wallet has the vortice, ended with the app's state.
+  QrVpnDriver? _vpnDriver;
+
+  QrVpnDriver _privacyVpnDriver() => _vpnDriver ??= QrVpnDriver(
+        biller: _privacyVpnBiller(),
+        link: widget.privacyVpnLink,
+        chain: _privacyVpnTxAt,
+        lapsed: (tx) {
+          final c = _qr?.controller;
+          return c != null && (c.didNotGo(tx) || c.paymentOver(tx));
+        },
+        open: () => _qr?.controller.paymentOpen ?? true,
+        holds: () {
+          final c = _qr?.controller, now = c?.paymentHoldNow;
+          return c == null || now == null ? null : (now: now, over: (hold, more) => c.paymentHoldOver(hold, more: more), fate: c.openingFate, paid: c.openingPaid);
+        },
+        saveCode: (code) async {
+          session.privacyVpnCode = code;
+          await session.persist();
+        },
+      );
+
+  /// Whether this wallet has the Privacy VPN: added, and with the code this build ships ([_syncJoinRoster]).
+  bool get _vpnAdded =>
+      session.identity != null &&
+      [...session.deployedVortices, ...vortices]
+          .any((v) => v.id == kQrPrivacyVpnProgram && qrVorticeStillShipped(v.id, v.bundle, shipped: kQrWalletVortices));
+
+  /// Whether a top-up the wallet was closed before it could hand in may still go ([qrVpnStillPays]).
+  bool _privacyVpnStillPays(String tx) {
+    final kept = session.privacyVpnPlan, plan = _vpnBiller?.plan ?? (kept == null ? null : QrVpnPlan.fromJson(kept));
+    return plan != null && qrVpnStillPays(plan: plan, added: _vpnAdded, code: session.privacyVpnCode, tx: tx);
+  }
+
+  /// The billing follows the open wallet: whether it has the vortice, and its pairing code.
+  /// Called when the wallet opens and on every build of the shell; it does nothing unless one of
+  /// the two changed.
+  void _aimVpn() {
+    if (!widget.newChain || !unlocked) return;
+    final added = _vpnAdded;
+    if (!added && _vpnDriver == null) return;
+    _privacyVpnDriver().aim(added: added, code: session.privacyVpnCode);
+  }
+
+  /// The block of the wallet's own chain that holds the transaction named [tx], and the tip read;
+  /// null while the wallet is not at the tip.
+  ({int tip, int? block})? _privacyVpnTxAt(String tx) {
+    final c = _qr?.controller;
+    if (c == null || c.phase != QrWalletPhase.atTip) return null;
+    final ledger = c.sync.ledger;
+    final want = qrHexBytes(tx);
+    for (final l in ledger.landings.reversed) {
+      if (l.digest != null && qrSameBytes(l.digest, want)) return (tip: ledger.height, block: l.height);
+    }
+    return (tip: ledger.height, block: null);
+  }
+
   /// One top-up to the Privacy VPN node: a send from Spendable with the default levy. The payee
-  /// note's opening goes to [beforeHandIn] once the send is proved and before it is handed in.
-  Future<void> _payPrivacyVpn(String payCode, BigInt amount, Future<void> Function(QrVpnOpening opening) beforeHandIn) async {
+  /// note's opening goes to [beforeHandIn] once the send is proved and before it is handed in; what that
+  /// answers is asked last of all (qrVpnPay).
+  Future<void> _payPrivacyVpn(String payCode, BigInt amount, Future<void Function()?> Function(QrVpnOpening opening) beforeHandIn) async {
     final w = _qr;
     if (w == null) throw QrError('qr_send_not_at_tip');
     await qrVpnPay(
@@ -2352,27 +2466,16 @@ class ShearWalletAppState extends State<ShearWalletApp>
   bool _qrJoining = false;
   String? _qrJoinNote;
   final TextEditingController _qrNodeCtrl = TextEditingController();
-  String? _qrClosest;
-  bool _qrClosestAsked = false;
   String? _qrChoice;
   bool _qrUserPicked = false;
   String? _qrSharesNote;
   String? _v13PayCached;
   String? _v13ClaimCached;
 
-  /// The dropdown value: the user's pick, else the closest node that answered, else shear.digital.
+  /// The dropdown value: the user's pick, else the public node.
   String _qrShownChoice() {
     if (_qrUserPicked && _qrChoice != null) return _qrChoice!;
-    return _qrClosest ?? 'shear.digital:$qrPublicSentinelPort';
-  }
-
-  /// Offer the closest public Sentinel. The user can pick another.
-  Future<void> _qrOfferClosest() async {
-    if (_qrClosestAsked) return;
-    _qrClosestAsked = true;
-    final offer = await qrClosestNode(qrPublicSentinelHosts, port: qrPublicSentinelPort, dial: qrTcpDelay);
-    if (!mounted || offer == null) return;
-    setState(() => _qrClosest = offer);
+    return qrPublicNodeChoices().first;
   }
 
   /// The network a join probes with: its book and wallet port (a regtest chain's start comes later).
@@ -2385,14 +2488,14 @@ class ShearWalletAppState extends State<ShearWalletApp>
         ownMachine: !_hostAndroid,
         named: session.qrNodes,
         // On a public network (mainnet or the testnet) the wallet also asks Shear's public
-        // Sentinels, so it follows the chain from first launch with no node typed in.
+        // Sentinel, so it follows the chain from first launch with no node typed in.
         seeds: qrIsPublicNetwork(net.name)
             ? [for (final host in qrPublicSentinelHosts) QrNodeAddress(host, qrPublicSentinelPort)]
             : const [],
       );
 
   Future<QrWalletSource> _qrConnect(QrNetwork net, QrNodeAddress a) async =>
-      widget.qrConnect != null ? widget.qrConnect!(a) : QrWalletSession(await QrWalletLinkTransport.dial(a.host, a.port, book: net.book));
+      widget.qrConnect != null ? widget.qrConnect!(a) : QrWalletSession(await QrWalletLinkTransport.dial(a.host, a.port, book: net.book, handshake: qrPublicPickTimeout));
 
   /// Keeps the open wallet following while it is minimised (C-1175).
   late final FollowKeeper _followKeeper = FollowKeeper(phone: _hostAndroid);
@@ -2427,9 +2530,17 @@ class ShearWalletAppState extends State<ShearWalletApp>
       },
       restored: session.rememberedRestore,
       hash: widget.qrHash ?? shearV3Native,
+      // The app's own hash runs off the UI isolate; a test's stand-in is called in place.
+      hashOff: widget.qrHash == null ? qrHashOffUi : null,
+      // A frame can be drawn between two blocks of a range being read.
+      breath: () => Future<void>.delayed(Duration.zero),
       nowMs: widget.qrNowMs,
       hold: true,
+      // The app's own connect dials over the internet (P4): the internet's wait, not a test's.
+      pickTimeout: widget.qrConnect == null ? qrPublicPickTimeout : null,
       prove: widget.qrProve ?? qrProve,
+      outbox: session.qrOutbox,
+      payable: _privacyVpnStillPays,
     );
     // A wallet that had to read its chain again keeps the shares its file held where they can
     // be read ([qrStartLedger]); the box at the pool is still read again from its start, so
@@ -2445,8 +2556,16 @@ class ShearWalletAppState extends State<ShearWalletApp>
     _openPickup(w);
   }
 
+  /// Moves at each change the open wallet tells of; the new chain's home is drawn again on it.
+  /// More than one change before a frame is still one draw: the builder is marked once.
+  final ValueNotifier<int> _qrPulse = ValueNotifier(0);
+
+  /// Moves each second while Flux is live ([_aimPickup]); only the Flux page is drawn again on it.
+  final ValueNotifier<int> _fluxPulse = ValueNotifier(0);
+
   void _onQrWallet() {
-    if (mounted) setState(() {});
+    _vpnDriver?.settle();
+    if (mounted) _qrPulse.value += 1;
   }
 
   /// The open wallet picks its shares up from the pool by itself (Owner ruling C-1174).
@@ -2509,7 +2628,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       _fluxLive = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
         _qrAutoClaim?.look();
-        setState(() {});
+        _fluxPulse.value += 1;
       });
     } else if (!live && _fluxLive != null) {
       _fluxLive!.cancel();
@@ -2549,11 +2668,14 @@ class ShearWalletAppState extends State<ShearWalletApp>
   Future<void> _qrAddNode() async {
     final shown = _qrShownChoice();
     final text = shown == kQrOwnNode ? _qrNodeCtrl.text.trim() : shown;
-    if (qrParseNode(text) == null) {
+    final chosen = qrParseNode(text);
+    if (chosen == null) {
       setState(() => _qrJoinNote = 'A node is host:port, for example node.example:${_qrProbe.walletPort}.');
       return;
     }
     session.qrNodes = [text, ...session.qrNodes.where((n) => n != text)];
+    // The open wallet waits no longer for the node it was dialling.
+    _qr?.controller.dialAnew(chosen);
     _qrNodeCtrl.clear();
     await _persistQuiet();
     if (_qr == null) await _qrJoin();
@@ -2564,7 +2686,6 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final w = _qr;
     if (w != null) return _shell(context);
     if (_qrJoinNote == null && !_qrJoining) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_qrJoin()));
-    if (_qrJoinNote != null && !_qrJoining) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_qrOfferClosest()));
     if (_qrJoining || _qrJoinNote == null) return const ShearCoinLoader(key: Key('qr-joining'), progress: null, title: 'Looking for a node...');
     return Scaffold(
       body: SafeArea(
@@ -2585,7 +2706,6 @@ class ShearWalletAppState extends State<ShearWalletApp>
 
   List<Widget> _qrNodeRows(BuildContext context) => [
         const SheText('Nodes', style: TextStyle(fontWeight: FontWeight.w700)),
-        if (_qrClosest != null) SheText('Closest node: $_qrClosest.', key: const Key('qr-closest')),
         // In the open wallet the reason a node was not added is said here (the join screen says it above).
         if (_qr != null && _qrJoinNote != null) SheText(_qrJoinNote!, key: const Key('qr-node-note')),
         for (final n in session.qrNodes)
@@ -2606,7 +2726,6 @@ class ShearWalletAppState extends State<ShearWalletApp>
           ),
         QrAddNodeFields(
           selection: _qrShownChoice(),
-          closest: _qrClosest,
           ownNode: _qrNodeCtrl,
           onSelection: (value) => setState(() {
             _qrUserPicked = true;
@@ -2797,8 +2916,24 @@ class ShearWalletAppState extends State<ShearWalletApp>
           ? ThemeMode.light
           : ThemeMode.dark;
     });
-    session.darkMode = _themeMode == ThemeMode.dark;
+    final dark = _themeMode == ThemeMode.dark;
+    // The prefs file is written locked or not; the sealed copy only once the seal is open.
+    unawaited(_themePrefs.writeDark(dark).catchError((Object _) {}));
+    session.darkMode = dark;
     unawaited(session.persist());
+  }
+
+  /// A wallet that kept its theme only in its seal, from before the prefs file: once the seal
+  /// is open, its choice is applied and saved to the file. The file, once there, is the choice.
+  void _adoptSealedTheme() {
+    if (session.needsUnlock || _themePrefs.readDark() != null) return;
+    final dark = session.darkMode;
+    if (mounted) {
+      setState(() => _themeMode = dark ? ThemeMode.dark : ThemeMode.light);
+    } else {
+      _themeMode = dark ? ThemeMode.dark : ThemeMode.light;
+    }
+    if (session.identity != null) unawaited(_themePrefs.writeDark(dark).catchError((Object _) {}));
   }
 
   Widget _brandMark({double size = 40}) {
@@ -3483,12 +3618,18 @@ class ShearWalletAppState extends State<ShearWalletApp>
       const SizedBox(height: 4),
       SelectableText('Pay code ${qrPayCodeFingerprint(shown)}', key: const Key('qr-pay-code')),
       const SizedBox(height: 8),
-      QrPayCodeCopyButton(code: shown),
-      const SizedBox(height: 8),
-      OutlinedButton(
-        key: const Key('qr-pay-code-qr-toggle'),
-        onPressed: () => setState(() => _v13ShowQr = !_v13ShowQr),
-        child: SheText(_v13ShowQr ? 'Hide QR code' : 'Show QR code'),
+      // Copy and the QR toggle side by side, under the code they act on.
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          QrPayCodeCopyButton(code: shown),
+          OutlinedButton(
+            key: const Key('qr-pay-code-qr-toggle'),
+            onPressed: () => setState(() => _v13ShowQr = !_v13ShowQr),
+            child: SheText(_v13ShowQr ? 'Hide QR code' : 'Show QR code'),
+          ),
+        ],
       ),
       AnimatedSize(
         key: const Key('qr-pay-code-qr-fold'),
@@ -3669,7 +3810,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         ),
         const SheText(kQrClaimNotKnown, key: Key('qr-flux-claim-status')),
       ] else
-        QrClaimPanel(controller: w.controller, book: w.network.book, prove: widget.qrProve ?? qrProve),
+        QrClaimPanel(controller: w.controller, book: w.network.book, prove: widget.qrProve ?? qrProve, phone: _hostAndroid),
       const SizedBox(height: 4),
       SheText(kQrClaimRemark, key: const Key('flux-claim-remark'), style: TextStyle(color: shearMutedOf(context), fontSize: 12)),
       _minedSwitch('qr-flux-mined'),
@@ -3704,6 +3845,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
 
   Widget _shell(BuildContext context) {
     _aimPickup();
+    _aimVpn();
     final ident = id;
     if (ident == null) {
       return Scaffold(
@@ -3717,7 +3859,11 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final pages = <Widget Function()>[
       () => _showBookLoading ? _bookLoading() : _continuum(context, ident),
       () => _flow(context, ident),
-      if (widget.newChain) () => _v13Flux(context, ident),
+      if (widget.newChain)
+        () => ListenableBuilder(
+              listenable: _fluxPulse,
+              builder: (c, _) => _v13Flux(c, ident),
+            ),
       () => _vortex(context, ident),
       if (!widget.newChain)
         () => MinerStatsTab(
@@ -3846,13 +3992,56 @@ class ShearWalletAppState extends State<ShearWalletApp>
           padding: const EdgeInsets.all(16),
           children: [_panel(context, kids)],
         );
-        final phone = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-        if (!phone) return list;
-        return RefreshIndicator(
-          key: const Key('wallet-pull-refresh'),
-          onRefresh: _pullRefreshTipAndBalance,
-          child: list,
-        );
+        return _pullable(list);
+      },
+    );
+  }
+
+  Widget _pullable(Widget list) {
+    final phone = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    if (!phone) return list;
+    return RefreshIndicator(
+      key: const Key('wallet-pull-refresh'),
+      onRefresh: _pullRefreshTipAndBalance,
+      child: list,
+    );
+  }
+
+  /// [_card] with a long list of rows under its head: the same card and the same scroll, and
+  /// only the rows on screen are built. The theme's card has no shadow and no margin, so the
+  /// colour and the corners behind the rows are the whole of it ([_panel], shear_theme.dart).
+  Widget _rowsCard(List<Widget> head, int count, Widget Function(int n) row) {
+    return Builder(
+      builder: (context) {
+        final theme = Theme.of(context);
+        // What [_panel]'s card gives its children: ink to draw on, and the text colour.
+        Widget onCard(Widget child) => Material(
+              type: MaterialType.transparency,
+              child: DefaultTextStyle.merge(style: TextStyle(color: theme.colorScheme.onSurface), child: child),
+            );
+        return _pullable(CustomScrollView(
+          key: PageStorageKey<String>('tab-$tab'),
+          controller: _tabScroll[tab],
+          primary: false,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.all(16),
+              sliver: DecoratedSliver(
+                decoration: BoxDecoration(color: theme.cardColor, borderRadius: BorderRadius.circular(12)),
+                sliver: SliverPadding(
+                  padding: const EdgeInsets.all(16),
+                  sliver: SliverList.builder(
+                    itemCount: count + 1,
+                    itemBuilder: (context, i) => onCard(
+                      i == 0 ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: head) : row(i - 1),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ));
       },
     );
   }
@@ -4495,12 +4684,38 @@ class ShearWalletAppState extends State<ShearWalletApp>
           SheText(line, key: const Key('qr-pending'), style: TextStyle(color: shearMutedOf(context), fontSize: 13)),
         // A payment in waiting for its block (C-1275): its own line, part of no figure.
         QrIncomingWaitingLine(incoming: _qr!.controller.incomingWaiting),
-        for (final (i, entry) in qrPendingEntries(_qr!.controller).indexed)
-          SheText(entry, key: Key('qr-pending-entry-$i'), style: TextStyle(color: shearMutedOf(context), fontSize: 12)),
+        // Owner orders of 21 Dec 2026: what waits to be Spendable in an aligned table, each block
+        // with its ring of confirmations and the exact blocks left (qr_waiting_table.dart).
+        QrWaitingTable(controller: _qr!.controller),
         // The change of a transaction being sent or waiting for its block: no figure, the chain's
         // Pending takes it over in the round its block is read (qr_pending_change.dart).
         QrPendingChangeLine(handed: _qr!.controller.handedTxs),
+        // Coins the wallet merges by itself: why Spendable went down with nothing sent.
+        if (qrSelfMergeLine(_qr!.controller) case final line?)
+          SheText(line, key: const Key('qr-self-merge'), style: TextStyle(color: shearMutedOf(context), fontSize: 13)),
+        // Coins the wallet merges for a send or a lock the user asked for, what stopped that, or
+        // that it has gone: the same line the Send form and Vortex show.
+        if (qrCoinGoalLine(_qr!.controller) case final line?)
+          SheText(line, key: const Key('qr-goal-merge'), style: TextStyle(color: shearMutedOf(context), fontSize: 13)),
+        // What was not finished when the wallet was closed: it was not sent.
+        QrUnfinishedLine(controller: _qr!.controller),
         SheText(_qrFollowLine(), key: const Key('qr-follow')),
+      ] else if (widget.newChain) ...[
+        // No node has answered yet: there is no figure, and nothing of the old chain's ledger is
+        // shown in its place (Owner order, 21 Dec 2026).
+        SheText(
+          _qrJoinNote != null ? kQrSpendableNoNode : kQrSpendableSyncing,
+          key: const Key('qr-spendable'),
+          style: TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.w700,
+            color: shearAccentOf(context),
+          ),
+        ),
+        SheText(
+          'Spendable',
+          style: TextStyle(color: shearMutedOf(context)),
+        ),
       ] else ...[
         SheText(
           spendText,
@@ -4516,110 +4731,113 @@ class ShearWalletAppState extends State<ShearWalletApp>
           style: TextStyle(color: shearMutedOf(context)),
         ),
       ],
-      if (ledger.chainRereadActive && !_spendSourceBlocked)
-        SheText(kChainRereadLine, key: const Key('chain-reread-line')),
-      if (ledger.viewOnly)
-        const SheText(kViewOnlySpendsNotice, key: Key('view-only-spends')),
-      if (ledger.viewOnly && ledger.viewAudit != null)
-        SheText(
-          'Received visible  ${formatSheFromNanos(ledger.viewAudit!.receivedNanos.toInt())} SHE',
-          key: const Key('view-audit-received'),
-        ),
-      if (!spendReady && ledger.spendableReadError.isNotEmpty)
-        SheText(
-          ledger.spendableReadError,
-          key: const Key('continuum-spendable-error'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 13),
-        ),
-      // C-856: where the coins were read from, when that is not the whole
-      // chain. A notice, not a failed read: it shows beside a ready figure too.
-      if (ledger.coverageNotice.isNotEmpty)
-        SheText(
-          ledger.coverageNotice,
-          key: const Key('continuum-coverage-notice'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 13),
-        ),
-      if (ledger.headerVerifyLine != null)
-        SheText(
-          ledger.headerVerifyLine!,
-          key: const Key('header-verify-progress'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 13),
-        ),
-      if (ledger.headerStallLine != null)
-        SheText(
-          ledger.headerStallLine!,
-          key: const Key('header-stall'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 13),
-        ),
-      // W24 (WH P3-1): no figure from the saved book before a read; the same
-      // gate as Spendable.
-      if (spendReady && unconfirmed.units > BigInt.zero)
-        SheText(
-          'Unconfirmed  ${formatSheSum(unconfirmed)} SHE',
-          key: const Key('continuum-unconfirmed'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 13),
-        ),
-      // 9 confirmations, no anchor yet (owner card, 6 Dec 2026): the coins
-      // here are on no other line, and the help says why they wait.
-      if (spendReady && anchoring.units > BigInt.zero) ...[
-        SheText(
-          'Anchoring  ${formatSheSum(anchoring)} SHE',
-          key: const Key('continuum-anchoring'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 13),
-        ),
-        SheText(
-          kAnchoringHelp,
-          key: const Key('continuum-anchoring-help'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 12),
-        ),
-      ],
-      // Own change not yet mined: Pending, never Spendable, until it has a height. The old chain's
-      // row; the new chain has its own line above (QrPendingChangeLine).
-      if (!v13 && spendReady && changePendingNanos > BigInt.zero)
-        SheText(
-          'Pending  ${formatSheNanos(changePendingNanos)} SHE',
-          key: const Key('continuum-pending-change'),
-          style: TextStyle(color: shearMutedOf(context), fontSize: 13),
-        ),
-      if (fundsNotCorrectlyShown(
-        spendableNanos: spend,
-        circulatingNanos: ledger.circulatingNanos,
-      ))
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: SheText(
-            kFundsNotCorrectlyShown,
-            key: const Key('continuum-funds-not-shown'),
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.error,
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
+      // The rows of the old chain's ledger, never on the new chain.
+      if (!widget.newChain) ...[
+        if (ledger.chainRereadActive && !_spendSourceBlocked)
+          SheText(kChainRereadLine, key: const Key('chain-reread-line')),
+        if (ledger.viewOnly)
+          const SheText(kViewOnlySpendsNotice, key: Key('view-only-spends')),
+        if (ledger.viewOnly && ledger.viewAudit != null)
+          SheText(
+            'Received visible  ${formatSheFromNanos(ledger.viewAudit!.receivedNanos.toInt())} SHE',
+            key: const Key('view-audit-received'),
+          ),
+        if (!spendReady && ledger.spendableReadError.isNotEmpty)
+          SheText(
+            ledger.spendableReadError,
+            key: const Key('continuum-spendable-error'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 13),
+          ),
+        // C-856: where the coins were read from, when that is not the whole
+        // chain. A notice, not a failed read: it shows beside a ready figure too.
+        if (ledger.coverageNotice.isNotEmpty)
+          SheText(
+            ledger.coverageNotice,
+            key: const Key('continuum-coverage-notice'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 13),
+          ),
+        if (ledger.headerVerifyLine != null)
+          SheText(
+            ledger.headerVerifyLine!,
+            key: const Key('header-verify-progress'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 13),
+          ),
+        if (ledger.headerStallLine != null)
+          SheText(
+            ledger.headerStallLine!,
+            key: const Key('header-stall'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 13),
+          ),
+        // W24 (WH P3-1): no figure from the saved book before a read; the same
+        // gate as Spendable.
+        if (spendReady && unconfirmed.units > BigInt.zero)
+          SheText(
+            'Unconfirmed  ${formatSheSum(unconfirmed)} SHE',
+            key: const Key('continuum-unconfirmed'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 13),
+          ),
+        // 9 confirmations, no anchor yet (owner card, 6 Dec 2026): the coins
+        // here are on no other line, and the help says why they wait.
+        if (spendReady && anchoring.units > BigInt.zero) ...[
+          SheText(
+            'Anchoring  ${formatSheSum(anchoring)} SHE',
+            key: const Key('continuum-anchoring'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 13),
+          ),
+          SheText(
+            kAnchoringHelp,
+            key: const Key('continuum-anchoring-help'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 12),
+          ),
+        ],
+        // Own change not yet mined: Pending, never Spendable, until it has a height. The old chain's
+        // row; the new chain has its own line above (QrPendingChangeLine).
+        if (spendReady && changePendingNanos > BigInt.zero)
+          SheText(
+            'Pending  ${formatSheNanos(changePendingNanos)} SHE',
+            key: const Key('continuum-pending-change'),
+            style: TextStyle(color: shearMutedOf(context), fontSize: 13),
+          ),
+        if (fundsNotCorrectlyShown(
+          spendableNanos: spend,
+          circulatingNanos: ledger.circulatingNanos,
+        ))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SheText(
+              kFundsNotCorrectlyShown,
+              key: const Key('continuum-funds-not-shown'),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
             ),
           ),
-        ),
-      if (inReserveNanos > 0) ...[
-        const SizedBox(height: 8),
-        TextButton(
-          key: const Key('continuum-in-reserve'),
-          style: TextButton.styleFrom(
-            padding: EdgeInsets.zero,
-            minimumSize: Size.zero,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            alignment: Alignment.centerLeft,
-          ),
-          onPressed: () => setState(() => tab = kTabs.indexOf('Vortex')),
-          child: SheText(
-            'In Reserve  ${formatSheFromNanos(inReserveNanos)} SHE  ·  The Reserve',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.onSurface,
+        if (inReserveNanos > 0) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            key: const Key('continuum-in-reserve'),
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              alignment: Alignment.centerLeft,
+            ),
+            onPressed: () => setState(() => tab = kTabs.indexOf('Vortex')),
+            child: SheText(
+              'In Reserve  ${formatSheFromNanos(inReserveNanos)} SHE  ·  The Reserve',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
             ),
           ),
-        ),
-        SheText(
-          'Locked in The Reserve (Vortex). Not Continuum spendable.',
-          style: TextStyle(color: shearMutedOf(context), fontSize: 12),
-        ),
+          SheText(
+            'Locked in The Reserve (Vortex). Not Continuum spendable.',
+            style: TextStyle(color: shearMutedOf(context), fontSize: 12),
+          ),
+        ],
       ],
       if (!widget.newChain && spendReady && spend == 0 && pending.isEmpty) ...[
         const SizedBox(height: 8),
@@ -5081,7 +5299,42 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final tip = _qr?.controller.sync.ledger.height ?? 0;
     final rows = _v13HistoryRows().where((r) => qrHistoryMatches(r, shearviewQuery.text)).toList();
     final incoming = _v13IncomingRows().where((r) => qrIncomingMatches(r, shearviewQuery.text)).toList();
-    return _card([
+    // Payments in waiting for their block (C-1275), on top: wallet memory, no figure.
+    Widget waitingRow(int n) {
+      final row = incoming[n];
+      return ListTile(
+        key: Key('shearview-incoming-row-$n'),
+        dense: true,
+        isThreeLine: true,
+        selected: row.id == _qrFocusedRowId,
+        title: SheText(qrIncomingTitle(row)),
+        // A memo is the sender's text: drawn as ForeignText, never as a figure of the wallet's.
+        subtitle: row.memo.isEmpty ? SheText(qrIncomingSubtitle(row)) : ForeignText(qrIncomingSubtitle(row)),
+        onTap: () => setState(() {
+          _qrFocusedRowId = row.id;
+          _shearviewRaw = true;
+        }),
+      );
+    }
+
+    Widget landedRow(int n) {
+      final row = rows[n];
+      return ListTile(
+        key: Key('shearview-history-row-$n'),
+        dense: true,
+        isThreeLine: true,
+        selected: row.id == _qrFocusedRowId,
+        title: SheText(qrHistoryTitle(row, tip: tip)),
+        // A memo is the sender's text: drawn as ForeignText, never as a figure of the wallet's.
+        subtitle: row.memo.isEmpty ? SheText(qrHistorySubtitle(row)) : ForeignText(qrHistorySubtitle(row)),
+        onTap: () => setState(() {
+          _qrFocusedRowId = row.id;
+          _shearviewRaw = true;
+        }),
+      );
+    }
+
+    return _rowsCard([
       const SheText(
         'Shearview  S_{μν}',
         style: TextStyle(fontWeight: FontWeight.w700),
@@ -5120,36 +5373,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
           key: const Key('shearview-empty'),
           style: TextStyle(color: shearMutedOf(context)),
         ),
-      // Payments in waiting for their block (C-1275), on top: wallet memory, no figure.
-      for (final (n, row) in incoming.indexed)
-        ListTile(
-          key: Key('shearview-incoming-row-$n'),
-          dense: true,
-          isThreeLine: true,
-          selected: row.id == _qrFocusedRowId,
-          title: SheText(qrIncomingTitle(row)),
-          // A memo is the sender's text: drawn as ForeignText, never as a figure of the wallet's.
-          subtitle: row.memo.isEmpty ? SheText(qrIncomingSubtitle(row)) : ForeignText(qrIncomingSubtitle(row)),
-          onTap: () => setState(() {
-            _qrFocusedRowId = row.id;
-            _shearviewRaw = true;
-          }),
-        ),
-      for (final (n, row) in rows.indexed)
-        ListTile(
-          key: Key('shearview-history-row-$n'),
-          dense: true,
-          isThreeLine: true,
-          selected: row.id == _qrFocusedRowId,
-          title: SheText(qrHistoryTitle(row, tip: tip)),
-          // A memo is the sender's text: drawn as ForeignText, never as a figure of the wallet's.
-          subtitle: row.memo.isEmpty ? SheText(qrHistorySubtitle(row)) : ForeignText(qrHistorySubtitle(row)),
-          onTap: () => setState(() {
-            _qrFocusedRowId = row.id;
-            _shearviewRaw = true;
-          }),
-        ),
-    ]);
+    ], incoming.length + rows.length, (n) => n < incoming.length ? waitingRow(n) : landedRow(n - incoming.length));
   }
 
   /// A pay code read from a QR code for the new chain's Send form, or null.
@@ -5179,6 +5403,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
           book: w.network.book,
           prove: widget.qrProve ?? qrProve,
           scan: () => _qrScanPayCode(context),
+          phone: _hostAndroid,
         ),
       ..._flowSections(ident),
     ]);
@@ -7011,7 +7236,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         const SheText('The locked return of each full period a lock is held for is claimed with a stake claim. A lock is withdrawn once its epoch has ended.'),
         SheText(qrVoteCopy(w?.network.name ?? _qrProbe.name)),
         const SizedBox(height: 12),
-        QrVortexPanel(key: const Key('qr-vortex-panel'), controller: w?.controller, book: w?.network.book ?? Uint8List(48), prove: widget.qrProve ?? qrProve),
+        QrVortexPanel(key: const Key('qr-vortex-panel'), controller: w?.controller, book: w?.network.book ?? Uint8List(48), prove: widget.qrProve ?? qrProve, phone: _hostAndroid),
         const SizedBox(height: 20),
         QrReserveStatsCard(key: const Key('qr-reserve-stats-card'), controller: w?.controller),
       ]),
@@ -7722,12 +7947,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       kids.add(
         QrPrivacyVpnPanel(
           key: const Key('qr-privacy-vpn-panel'),
-          code: session.privacyVpnCode,
-          saveCode: (code) async {
-            session.privacyVpnCode = code;
-            await session.persist();
-          },
-          biller: _privacyVpnBiller(),
+          driver: _privacyVpnDriver(),
         ),
       );
       kids.add(
@@ -8019,7 +8239,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       const SizedBox(height: 16),
       const SheText('Settings', style: TextStyle(fontWeight: FontWeight.w700)),
       // The old chain's public-node switch and remote-node line. On the new chain the wallet
-      // follows the public Sentinels from first launch by design, so neither is shown (C-1245).
+      // follows the public Sentinel from first launch by design, so neither is shown (C-1245).
       if (!widget.newChain)
         SwitchListTile(
         key: const Key('settings-public-node'),
@@ -8043,7 +8263,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
         key: const Key('closure-remote-consent'),
         style: TextStyle(color: shearMutedOf(context), fontSize: 12),
       ),
-      SwitchListTile(
+      // The new chain's sends are not resent at a higher levy, and none asks for one.
+      if (!widget.newChain)
+        SwitchListTile(
         key: const Key('rbf-every-send'),
         contentPadding: EdgeInsets.zero,
         title: const SheText('RBF every send'),
@@ -8127,6 +8349,13 @@ class ShearWalletAppState extends State<ShearWalletApp>
           'same password restores this shear1, dests, and this wallet\'s '
           'transactions on another device.',
         ),
+      if (widget.newChain)
+        const SheText(
+          'A wallet restored from a backup does not hand in again what the old '
+          'device had not finished. Check History there, and send again what '
+          'is missing.',
+          key: Key('closure-restore-unsent'),
+        ),
       const SizedBox(height: 8),
       FilledButton(
         key: const Key('export-shewall'),
@@ -8139,26 +8368,30 @@ class ShearWalletAppState extends State<ShearWalletApp>
         onPressed: importShewallNow,
         child: const SheText('Import shewall.bin'),
       ),
-      const SizedBox(height: 8),
-      ListTile(
-        key: const Key('chain-reread'),
-        title: const SheText(kChainRereadLabel),
-        subtitle: const SheText(kChainRereadNote),
-        onTap: () => unawaited(_rereadFromChain()),
-      ),
-      const SizedBox(height: 16),
-      const SheText('View key', style: TextStyle(fontWeight: FontWeight.w700)),
-      ViewKeyExportPanel(
-        warning: kViewKeyWarning,
-        spendsNotice: kViewOnlySpendsNotice,
-        onExport: () => exportViewKey(ident, acknowledgeWarning: true),
-      ),
-      const SizedBox(height: 8),
-      OutlinedButton(
-        key: const Key('view-key-import-open'),
-        onPressed: () => _importViewKey(context),
-        child: const SheText('Watch a view key'),
-      ),
+      // Both are of the old chain's ledger: its second reading, and its view key, which sees no payment of the
+      // new chain.
+      if (!widget.newChain) ...[
+        const SizedBox(height: 8),
+        ListTile(
+          key: const Key('chain-reread'),
+          title: const SheText(kChainRereadLabel),
+          subtitle: const SheText(kChainRereadNote),
+          onTap: () => unawaited(_rereadFromChain()),
+        ),
+        const SizedBox(height: 16),
+        const SheText('View key', style: TextStyle(fontWeight: FontWeight.w700)),
+        ViewKeyExportPanel(
+          warning: kViewKeyWarning,
+          spendsNotice: kViewOnlySpendsNotice,
+          onExport: () => exportViewKey(ident, acknowledgeWarning: true),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          key: const Key('view-key-import-open'),
+          onPressed: () => _importViewKey(context),
+          child: const SheText('Watch a view key'),
+        ),
+      ],
       const SizedBox(height: 16),
       const SheText(kShearAttribution),
       const SizedBox(height: 8),

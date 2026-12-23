@@ -1,14 +1,16 @@
 // A claim names the claim tree as the last block left it (crypto/qr/ledger.js freshHeights and
 // claimAnchorKnown; qr_claim_one_confirmation_test.dart). When that block is replaced by another
-// branch after the node took the claim, the node drops the claim (its anchor is no root of the new
-// chain) and nothing tells the wallet. So when the wallet's own follow goes over to another branch
-// (qr_wallet_sync.dart), a claim on its way that was built on a block above the fork is let go at
-// once: its shares are free to be claimed again on the new tip, by the automatic path at its rule
-// or by hand, and no Claimable waits out the 40-block hold (qrSendHoldBlocks). A claim built on a
-// block both chains hold is kept, a claim that landed below the fork is not made again, and the
-// hold of an ordinary send (its anchor 9 or more blocks deep) is not touched. Over the real
+// branch after the node took the claim, and no block of that branch leaves the same root, the node drops
+// the claim (its anchor is no root of the new chain) and nothing tells the wallet. So when the wallet's
+// own follow goes over to such a branch (qr_wallet_sync.dart), the shares of the claim are free at once
+// (QrWalletLedger.claimRootStands), to be claimed again on the new tip, by the automatic path at its rule
+// or by hand, and no Claimable waits out the 73 blocks its claim could be mined in (qrLastMinable). A
+// claim whose root the new branch has too is kept (also qr_hold_r12_test.dart), a claim that landed below
+// the fork is not made again, and the hold of an ordinary send (its anchor 9 or more blocks deep) is not
+// touched. Over the real
 // QrWalletController and QrWalletSync, with blocks the test makes and a stand-in node on the
 // wallet's own machine (whose headers' work the wallet does not hash again).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -118,6 +120,7 @@ class _Node implements QrWalletSource, QrWalletSubmitter {
   final _Chain chain;
   final BigInt start;
   final List<Map<String, Object?>> handed = [];
+  QrSubmitAnswer answer = const QrSubmitAnswer(true, null);
 
   /// The node goes away when asked for the blocks of a range from this height on.
   int? dropFrom;
@@ -138,7 +141,7 @@ class _Node implements QrWalletSource, QrWalletSubmitter {
   @override
   Future<QrSubmitAnswer> submit(Map<String, Object?> item) async {
     handed.add(item);
-    return const QrSubmitAnswer(true, null);
+    return answer;
   }
 
   @override
@@ -168,11 +171,12 @@ Uint8List _other(int i) => Uint8List(48)
 
 final BigInt _now = BigInt.parse('9000000000000');
 
-QrWalletController _controller(QrWalletLedger ledger, QrChainPoint genesis, _Node node) => QrWalletController(
+QrWalletController _controller(QrWalletLedger ledger, QrChainPoint genesis, _Node node, {bool hold = false}) => QrWalletController(
       sync: QrWalletSync(ledger: ledger, genesis: genesis, hash: (_) => null, nowMs: () => _now),
       nodes: () => [const QrNodeAddress('own', 30604, ownMachine: true)],
       connect: (_) async => node,
       save: (_) async {},
+      hold: hold,
     );
 
 void main() {
@@ -183,14 +187,14 @@ void main() {
   final fee = BigInt.from(10);
   Future<Uint8List> prove(Map<String, Object?> inputs) async => Uint8List(0);
 
-  ({QrWalletController c, _Node node, _Chain chain, List<Uint8List> cms}) open(int seed, int shares) {
+  ({QrWalletController c, _Node node, _Chain chain, List<Uint8List> cms}) open(int seed, int shares, {bool hold = false}) {
     final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = seed);
     final file = _shares(keys, shares);
     final maker = QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0))..importMinedShares(file.text);
     final ledger = QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0))..importMinedShares(file.text);
     final chain = _Chain(maker, genesis);
     final node = _Node(chain, start);
-    return (c: _controller(ledger, genesis, node), node: node, chain: chain, cms: file.cms);
+    return (c: _controller(ledger, genesis, node, hold: hold), node: node, chain: chain, cms: file.cms);
   }
 
   Future<void> until(bool Function() done, String what) async {
@@ -331,6 +335,46 @@ void main() {
     w.c.dispose();
   }, skip: skip);
 
+  // A guard: it fails when a claim that ends lets go of its shares whoever holds them now
+  // (QrWalletController.claim, its record looked up by anything but the claim itself: _indexOf).
+  test('CA-R6-F3: a claim let go by a change of branch while it was proved, and refused later, does not free the shares of the claim made since', () async {
+    final w = open(45, 3);
+    for (var i = 0; i < 9; i++) {
+      w.chain.add();
+    }
+    w.chain.add(credits: credit(w.cms, count: 3));
+    await w.c.round();
+    final gate = Completer<void>();
+    final first = expectLater(
+        w.c.claim(
+            fee: fee,
+            book: book,
+            prove: (_) async {
+              await gate.future;
+              return Uint8List(0);
+            }),
+        throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_refused_held')));
+    expect(w.c.claimNext, isEmpty, reason: 'control: the three are held for it');
+    // Block 10 is replaced by one that credits the same shares one place on: another claim tree.
+    w.chain.back(9);
+    w.chain.add(credits: [
+      {'amount': 7, 'commitment': _other(6)},
+      ...credit(w.cms, count: 3),
+    ], mark: 6);
+    w.chain.add(mark: 6);
+    await w.c.round();
+    expect(w.c.claimNext, [1, 2, 3], reason: 'control: the change of branch let them go');
+    await w.c.claim(fee: fee, book: book, prove: prove);
+    expect(w.node.handed, hasLength(1), reason: 'control: the node has the second claim');
+    w.node.answer = const QrSubmitAnswer(false, 'claim_anchor');
+    gate.complete();
+    await first;
+    expect(w.node.handed, hasLength(2), reason: 'control: the first was handed in, and refused');
+    expect(w.c.claimNext, isEmpty, reason: 'the second claim is still on its way');
+    expect(w.c.claimableLeft, BigInt.zero);
+    w.c.dispose();
+  }, skip: skip);
+
   test('the node goes away once the wallet has gone over to the heavier branch: the claim built above the fork is let go all the same', () async {
     final w = open(44, qrClaimSlots);
     for (var i = 0; i < 9; i++) {
@@ -369,6 +413,38 @@ void main() {
     expect(qrHexOf(built[1].anchor), root(w.c));
     expect(w.c.claimable, BigInt.from(100 * qrClaimSlots));
     a.dispose();
+    w.c.dispose();
+  }, skip: skip);
+
+  // The app holds its node (hold: true): a dropped link is then a hiccup, and the node is dialled again.
+  test('CA-R7-F1: the same with the node held, as in the app: the wallet is not at the tip on the part of the branch it has read', () async {
+    final w = open(46, 3, hold: true);
+    for (var i = 0; i < 9; i++) {
+      w.chain.add();
+    }
+    w.chain.add(credits: credit(w.cms, count: 3));
+    QrWalletPhase? told;
+    w.c.addListener(() => told = w.c.phase);
+    await w.c.round();
+    expect(w.c.phase, QrWalletPhase.atTip, reason: 'control');
+    w.chain.back(9);
+    w.chain.add(credits: credit(w.cms, count: 3), mark: 7);
+    while (w.chain.height < 20) {
+      w.chain.add(mark: 7);
+    }
+    w.node.dropFrom = 17;
+    await w.c.round();
+    expect(w.c.sync.ledger.height, 16, reason: 'control: the wallet stands on the new branch, read in part');
+    expect(w.c.phase, QrWalletPhase.syncing);
+    expect(w.c.spendable, isNull);
+    expect(w.c.claimable, isNull);
+    expect(told, w.c.phase, reason: 'the screen was told what the wallet says');
+    w.node.dropFrom = null;
+    await w.c.round();
+    expect(w.c.phase, QrWalletPhase.atTip);
+    expect(told, w.c.phase);
+    expect(w.c.sync.ledger.height, 20);
+    expect(w.c.claimable, BigInt.from(300));
     w.c.dispose();
   }, skip: skip);
 

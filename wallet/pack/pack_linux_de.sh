@@ -70,8 +70,10 @@ ver = os.environ["VER"]
 repo = os.environ["REPO"]
 pack_flavor = os.environ.get("PACK_FLAVOR", "linux")
 sys.path.insert(0, os.path.join(repo, "scripts", "licenses"))
+sys.path.insert(0, os.path.join(repo, "wallet", "pack"))
 import glob
 import release_notices
+import zip_linux
 
 def sodium_system_libs():
     out = []
@@ -85,37 +87,14 @@ def sodium_system_libs():
             sys.exit(f"cannot find the system {base} to copy its licence")
     return out
 
-def sodium_licenses():
-    return release_notices.runtime_license_members(sodium_system_libs(), "lib/licenses", repo)
-
-def add_tree(z, root):
-    for dp, _dns, fns in os.walk(root):
-        for fn in fns:
-            p = os.path.join(dp, fn)
-            z.write(p, os.path.relpath(p, root))
-
-def pack(path, arch=False):
-    if os.path.exists(path):
-        os.remove(path)
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        if arch:
-            z.write(pkgbuild, "PKGBUILD")
-        add_tree(z, bundle)
-        for src, arc in sodium_licenses():
-            z.write(src, arc)
-        # No node rides in the wallet zip: the wallet follows a Shear Sentinel node the user adds.
-        release_notices.write_notices(z, repo)
-        z.writestr(release_notices.RUNTIME_VERSIONS, release_notices.runtime_versions_text(sodium_system_libs()))
-    print("wrote", path, os.path.getsize(path))
-    return path
-
-if pack_flavor == "fedora":
-    outs = [pack(os.path.join(dist, f"shear-wallet-{ver}-fedora.zip"))]
-else:
-    outs = [
-        pack(os.path.join(dist, f"shear-wallet-{ver}-linux.zip")),
-        pack(os.path.join(dist, f"shear-wallet-{ver}-archlinux.zip"), arch=True),
-    ]
+# No node rides in the wallet zip: the wallet follows a Shear Sentinel node the user adds.
+sodium = sodium_system_libs()
+outs = zip_linux.pack(
+    bundle, dist, ver, notices_repo=repo, pkgbuild=pkgbuild,
+    flavors=("fedora",) if pack_flavor == "fedora" else ("linux", "archlinux"),
+    members=release_notices.runtime_license_members(sodium, "lib/licenses", repo),
+    texts={release_notices.RUNTIME_VERSIONS: release_notices.runtime_versions_text(sodium)},
+)
 
 for name in outs:
     size = os.path.getsize(name)

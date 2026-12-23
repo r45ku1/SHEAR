@@ -129,4 +129,78 @@ void main() {
     expect(find.textContaining('(this machine)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: skip != null);
+
+  // Round 3, FUX P3-8c. A guard: it passes with the code the lane read, and fails when the shell
+  // no longer shows the goal's line (Spendable went down and nothing says why).
+  testWidgets('the shell says what the wallet is merging coins for', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final saves = <Map<String, Object?>>[];
+    QrOpenWallet open(Map<String, dynamic>? saved) => qrOpenWallet(
+          seed: seed,
+          network: net,
+          saved: saved,
+          nodes: () => [QrNodeAddress('127.0.0.1', net.walletPort, ownMachine: true)],
+          save: (s) async => saves.add(s),
+          connect: (_) async => _Node(blocks),
+          hash: _sha,
+          nowMs: () => BigInt.parse('9000000000000'),
+        );
+    final first = open(null);
+    await tester.runAsync(() => first.controller.round());
+    expect(saves, isNotEmpty, reason: 'control: the wallet was saved at the tip');
+    first.controller.dispose();
+    final state = jsonDecode(jsonEncode(saves.last)) as Map<String, dynamic>;
+    final w = open({
+      ...state,
+      'coinGoal': {
+        'kind': 'coins',
+        'need': '1000000',
+        'fee': '1000',
+        'steps': 1,
+        'step': 1,
+        'waiting': ['ab' * 48],
+        'nextAt': blocks.length + 10,
+        'heldUntil': blocks.length + 40,
+      },
+    });
+    addTearDown(w.controller.dispose);
+    expect(w.startedAgain, isNull, reason: 'control: the saved state was opened');
+    await tester.pumpWidget(MaterialApp(home: QrShell(wallet: w, cornerLabel: kQrRegtestLabel, version: 'test', startFollowing: false)));
+    expect(find.byKey(const Key('qr-goal-merge')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('qr-goal-merge'))).data, startsWith('Merging your coins for this payment. It goes on by itself once the wallet is at the tip.'));
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: skip != null);
+
+  // Fails when a file of this chain that does not check is said to be of another chain.
+  testWidgets('a saved state that was not taken: the shell says why the chain is read from its start', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final saves = <Map<String, Object?>>[];
+    QrOpenWallet open(Map<String, dynamic>? saved) => qrOpenWallet(
+          seed: seed,
+          network: net,
+          saved: saved,
+          nodes: () => [QrNodeAddress('127.0.0.1', net.walletPort, ownMachine: true)],
+          save: (s) async => saves.add(s),
+          connect: (_) async => _Node(blocks),
+          hash: _sha,
+          nowMs: () => BigInt.parse('9000000000000'),
+        );
+    final first = open(null);
+    await tester.runAsync(() => first.controller.round());
+    first.controller.dispose();
+    final state = jsonDecode(jsonEncode(saves.last)) as Map<String, dynamic>;
+    for (final (change, line) in [
+      ({'chain': 'ab' * 48}, 'The saved wallet state was of another chain, so this wallet reads this chain from its start.'),
+      ({'ledger': 7}, 'The saved wallet state did not check, so this wallet reads this chain from its start.'),
+    ]) {
+      final w = open({...state, ...change});
+      expect(w.startedAgain, isNotNull, reason: 'control');
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: QrShell(wallet: w, cornerLabel: kQrRegtestLabel, version: 'test', startFollowing: false)));
+      expect(tester.widget<Text>(find.byKey(const Key('qr-started-again'))).data, line);
+      await tester.pumpWidget(const SizedBox.shrink());
+      w.controller.dispose();
+    }
+  }, skip: skip != null);
 }

@@ -5,10 +5,8 @@
 # on any other entry.
 name: full-suite
 on:
-  # A PR branch runs once, as its pull_request. Base branches run on push.
-  push:
-    branches: [main, feat/shear-testnet-v12]
-  pull_request:
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
+  workflow_dispatch:
 # A newer commit on the same ref replaces the run still going.
 concurrency:
   group: full-suite-${{ github.event_name }}-${{ github.ref }}

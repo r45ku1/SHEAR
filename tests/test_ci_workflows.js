@@ -71,9 +71,27 @@ describe('CI workflows', () => {
     assert.match(shard, /every test must run/);
   });
 
-  it('the shape check runs on every pull request in its own workflow', () => {
+  // Owner rule of 21 Dec 2026: nothing runs by itself on a hosted CI. Every workflow starts only
+  // when someone starts it (workflow_dispatch): no push, pull request, schedule or other event.
+  it('every workflow is started by hand only', () => {
+    const files = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+    assert.ok(files.length >= 10, files.join(' '));
+    for (const f of files) {
+      const lines = fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/);
+      const start = lines.findIndex((l) => /^on:\s*$/.test(l));
+      assert.ok(start >= 0, `${f}: no on: block of its own lines`);
+      const events = [];
+      for (const line of lines.slice(start + 1)) {
+        if (/^\S/.test(line)) break;
+        const m = /^ {2}([A-Za-z_]+):/.exec(line);
+        if (m) events.push(m[1]);
+      }
+      assert.deepEqual(events, ['workflow_dispatch'], f);
+    }
+  });
+
+  it('the shape check has its own workflow', () => {
     const text = fs.readFileSync(path.join(dir, 'ci-shape.yml'), 'utf8');
-    assert.match(text, /^\s{2}pull_request:/m);
     assert.match(text, /node --test tests\/test_ci_workflows\.js/);
     assert.doesNotMatch(text, /^\s+paths:/m);
   });

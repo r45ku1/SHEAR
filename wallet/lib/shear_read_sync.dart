@@ -113,10 +113,7 @@ bool isNodeHttpHost(String host) {
 /// Public node and pool addresses. An own-node URL must not be one of these.
 /// This list is a refusal, not a dial target.
 const kRefusedPublicNodeIps = <String>{
-  '77.42.91.84',
-  '157.180.70.110',
-  '2.28.8.89',
-  '2.31.157.52',
+  '62.83.53.101',
 };
 
 /// Dotted IPv4, or the IPv4 inside an IPv4-mapped IPv6 address.

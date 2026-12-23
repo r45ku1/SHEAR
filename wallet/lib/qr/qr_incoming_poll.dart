@@ -416,7 +416,12 @@ class QrIncomingPoll {
   /// Ask `source` (a link to the node the follow used) what waits, and read it for this wallet.
   /// `own`: the digests of the transactions this wallet handed in (QrWalletController.handedTxs).
   /// `timeout`: the most the whole answer may take; past it the link is to be dialled again.
-  Future<QrIncomingTick> tick(QrWalletLedger ledger, Object? source, {Iterable<Uint8List> own = const [], Duration? timeout}) async {
+  /// `atTip`: whether `ledger` is the tip's when the answer is here (always, when not given). What
+  /// waits is told from the wallet's own by the notes the ledger holds, so an answer that comes
+  /// while it is not the tip's is not judged: what the link listed is kept (the link does not send
+  /// it again), what is shown stays as it was, and the next ask at the tip judges all of it.
+  Future<QrIncomingTick> tick(QrWalletLedger ledger, Object? source,
+      {Iterable<Uint8List> own = const [], Duration? timeout, bool Function()? atTip}) async {
     final book = ledger.book;
     if (_busy) return const QrIncomingTick(asked: false, failed: false, changed: false);
     if (source is! QrWaitingSource || book == null) {
@@ -537,6 +542,7 @@ class QrIncomingPoll {
       uiItems = steps;
       tip = answer.tip;
       fault = null;
+      if (atTip != null && !atTip()) return const QrIncomingTick(asked: true, failed: false, changed: false);
       return QrIncomingTick(asked: true, failed: false, changed: _set(_shown(ledger, own, height)));
     } finally {
       _busy = false;

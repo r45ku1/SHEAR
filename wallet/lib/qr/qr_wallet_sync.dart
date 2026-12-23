@@ -28,13 +28,21 @@ import 'qr_wallet_ledger.dart';
 /// (node.js REORG_MAX_DEPTH = PROOF_PRUNE_DEPTH).
 const int qrReorgMaxDepth = 1000;
 
-/// What a follow did: its height after, and on a move to another branch the height both share.
+/// What a follow did: its height after, on a move to another branch the height both share, and how far
+/// the work of the node's headers is known to be good.
 class QrSyncResult {
-  const QrSyncResult._(this.ok, this.reason, this.height, this.fork);
+  const QrSyncResult._(this.ok, this.reason, this.height, this.fork, this.worked);
   final bool ok;
   final String? reason;
   final int height;
   final int? fork;
+
+  /// The highest header above the wallet's own chain that the node served in this follow, on a chain
+  /// to go over to or read on along, whose work was hashed here and found good, or, from a node on the
+  /// user's own machine (it checked the work itself), that passed every other check; 0 when none.
+  /// It is said however the follow ended: a later header may have been refused, and the blocks may not
+  /// have been read. None is said of a chain that is not the release checkpoint's.
+  final int worked;
 }
 
 class _Held {
@@ -44,6 +52,12 @@ class _Held {
 
   /// The work of the chain from genesis up to here.
   final BigInt work;
+}
+
+// The header check asks for a hash the follow has not waited for yet ([QrWalletSync.hashOff]).
+class _HashWanted {
+  _HashWanted(this.header);
+  final Uint8List header;
 }
 
 class QrWalletSync {
@@ -172,6 +186,16 @@ class QrWalletSync {
 
   /// ShearHash-v3 of a 128-byte header (shear_v3_ffi.dart shearV3Native).
   final Uint8List? Function(Uint8List header) hash;
+
+  /// The same hash, run off this isolate (qr_hash_off_ui.dart): when set, the follow waits for
+  /// each header's hash here and [hash] is not called, so a range of headers does not hold the
+  /// screen for the time its hashes take. Null: [hash] is called where the follow runs.
+  Future<Uint8List?> Function(Uint8List header)? hashOff;
+
+  /// A turn of the event loop, waited for between two blocks of a range: the app gives a wait of
+  /// no time, so a frame is drawn between them. Null: the blocks of a range are read in one go, as
+  /// they always are in a change of branch until the new one is read past the chain left.
+  Future<void> Function()? breath;
   final BigInt Function() nowMs;
   final int reorgMaxDepth;
 
@@ -193,10 +217,20 @@ class QrWalletSync {
   // work: the way back.
   ({QrLedgerSnapshot ledger, Map<int, _Held> held, SplayTreeMap<int, QrLedgerSnapshot> snaps, int until})? _undo;
 
-  // In a follow that has gone back for another branch: the height both chains share.
+  // In a follow that has gone back for another branch: the height both chains share. Null again
+  // once that follow is over, however it ended.
   int? _movedAt;
 
-  QrSyncResult _fail(String reason, [int? fork]) => QrSyncResult._(false, reason, ledger.height, fork);
+  /// True from the moment a follow takes the ledger back to go over to another branch until that
+  /// follow is over, whether it reached the tip, failed or put the ledger back as it was. The
+  /// ledger is below the tip the wallet stood at then, or on a branch still being read: what it
+  /// holds is no figure of a tip, and says nothing of what the chain has taken or not.
+  bool get woundBack => _movedAt != null;
+
+  // [QrSyncResult.worked] of the follow that runs, so far.
+  int _worked = 0;
+
+  QrSyncResult _fail(String reason, [int? fork]) => QrSyncResult._(false, reason, ledger.height, fork, _worked);
 
   // Put the wallet back as it was before a move it did not finish. True when it did.
   bool _abort() {
@@ -216,27 +250,32 @@ class QrWalletSync {
   /// Follow `node` to its tip. `onRead` is called each time a range of blocks has been read
   /// into the ledger and the wallet stands on one chain (not while it is going over to another
   /// branch and may still turn back): the state is whole there, and [toJson] may be saved.
-  Future<QrSyncResult> follow(QrWalletSource node, {required QrWorkPolicy work, Future<void> Function()? onRead}) async {
+  /// `onBack` is called once the ledger is taken back for another branch, before the first wait
+  /// after it: from there on it is not the ledger of a tip, until a follow reaches one.
+  Future<QrSyncResult> follow(QrWalletSource node, {required QrWorkPolicy work, Future<void> Function()? onRead, void Function()? onBack}) async {
     _undo = null;
     _movedAt = null;
+    _worked = 0;
     try {
-      return await _follow(node, work, onRead);
+      return await _follow(node, work, onRead, onBack);
     } on QrError catch (e) {
       return _fail(e.reason, _abort() ? null : _movedAt);
     } catch (e) {
       // The node went away or did not answer. Past the old chain's work there is no way back:
       // the wallet stands on the branch it went over to, and says from where.
       return _fail('sync_node', _abort() ? null : _movedAt);
+    } finally {
+      _movedAt = null;
     }
   }
 
-  Future<QrSyncResult> _follow(QrWalletSource node, QrWorkPolicy work, Future<void> Function()? onRead) async {
+  Future<QrSyncResult> _follow(QrWalletSource node, QrWorkPolicy work, Future<void> Function()? onRead, void Function()? onBack) async {
     final status = await node.hello();
     // Another chain of the same genesis id (a regtest chain of another start time).
     if (status.start != genesis.timeMs) throw QrError('qr_wallet_chain');
     final tip = status.height;
     final mine = ledger.height;
-    if (tip == 0) return QrSyncResult._(true, null, mine, null);
+    if (tip == 0) return QrSyncResult._(true, null, mine, null, 0);
     final cache = <int, List<Uint8List>>{};
     Future<List<Uint8List>> headersAt(int from) async => cache[from] ??= await node.headers(from);
 
@@ -268,7 +307,7 @@ class QrWalletSync {
       if (mine - (from - 1) > reorgMaxDepth) return _fail('reorg_too_deep');
       from -= qrWalletRange;
     }
-    if (!differs && tip <= mine) return QrSyncResult._(true, null, mine, null);
+    if (!differs && tip <= mine) return QrSyncResult._(true, null, mine, null, 0);
     if (mine - fork > reorgMaxDepth) return _fail('reorg_too_deep');
 
     // The node's headers above the fork, checked onto it range by range. On another branch,
@@ -292,16 +331,26 @@ class QrWalletSync {
       final hs = await headersAt(start);
       if (next - start >= hs.length) return stop('sync_headers');
       final part = hs.sublist(next - start);
-      final verdict = qrCheckHeaders(run, part, genesis: genesis, nowMs: nowMs(), work: work, hash: hash);
+      final QrHeaderVerdict verdict;
+      try {
+        verdict = await _checkHeaders(run, part, work);
+      } finally {
+        // What was found good counts, also when a later header of the range is refused or its hash throws.
+        if (run.work > ours) _worked = work.trustsNode ? run.tip.height : run.worked;
+      }
       if (!verdict.ok) return stop(verdict.reason!);
       final cp = checkpoint;
       if (cp != null) {
         final i = cp.height - base.point.height - 1;
-        if (i >= 0 && i < run.chain.length && !_same(run.chain[i].id, cp.id)) return stop('qr_wallet_checkpoint');
+        if (i >= 0 && i < run.chain.length && !_same(run.chain[i].id, cp.id)) {
+          // The wallet never goes over to that chain, whatever its work: it is no tip to be below.
+          _worked = 0;
+          return stop('qr_wallet_checkpoint');
+        }
       }
       next += part.length;
+      if (!heavier && run.work <= ours) continue;
       if (!heavier) {
-        if (run.work <= ours) continue;
         heavier = true;
         // Back to a saved state at or below the fork, keeping the way back until the branch
         // read so far is heavier than the chain left.
@@ -314,6 +363,7 @@ class QrWalletSync {
         ledger.restore(_snaps[back]!);
         _held.removeWhere((h, _) => h > back);
         _snaps.removeWhere((h, _) => h > back);
+        onBack?.call();
         // The blocks both chains share, again.
         final shared = await _read(node, back + 1, fork, (h) => old[h]!);
         if (shared != null) return stop(shared);
@@ -326,10 +376,44 @@ class QrWalletSync {
       if (_undo == null && onRead != null) await onRead();
     }
     if (!heavier) return _fail('sync_not_heavier');
-    return QrSyncResult._(true, null, ledger.height, over ? fork : null);
+    return QrSyncResult._(true, null, ledger.height, over ? fork : null, _worked);
+  }
+
+  // qrCheckHeaders of `part` onto `run`. With [hashOff] the check stops at each header whose
+  // hash it wants, the hash is waited for off this isolate, and the check goes on from that
+  // header: the same headers are hashed, in the same order, as when [hash] is called in place,
+  // and a header refused before its hash costs none.
+  Future<QrHeaderVerdict> _checkHeaders(QrHeaderRun run, List<Uint8List> part, QrWorkPolicy work) async {
+    final off = hashOff;
+    if (off == null) return qrCheckHeaders(run, part, genesis: genesis, nowMs: nowMs(), work: work, hash: hash);
+    final from = run.length;
+    // One draw for each header: the check comes back to a header once its hash is here, and a
+    // second draw there would let most sampled headers through with their work not judged.
+    final drawn = <int, bool>{};
+    Uint8List? hashed;
+    Uint8List? digest;
+    while (true) {
+      try {
+        return qrCheckHeaders(
+          run,
+          part.sublist(run.length - from),
+          genesis: genesis,
+          nowMs: nowMs(),
+          work: work,
+          checksWork: (height) => drawn[height] ??= work.checks(height),
+          hash: (header) => identical(header, hashed) ? digest : throw _HashWanted(header),
+        );
+      } on _HashWanted catch (w) {
+        hashed = w.header;
+        digest = await off(w.header);
+      }
+    }
   }
 
   // Read blocks a to b (their checked headers from heldAt) into the ledger: null, or why not.
+  // Between two blocks the event loop gets a turn ([breath]), so the screen is drawn between the
+  // blocks of a range and not only after the last. Not in a change of branch: from the way back
+  // until the new branch is read past the chain left, the blocks of a range are read in one go.
   Future<String?> _read(QrWalletSource node, int a, int b, _Held Function(int height) heldAt) async {
     var h = a;
     while (h <= b) {
@@ -345,6 +429,9 @@ class QrWalletSync {
         if (!r.ok) return r.reason;
         _keep(h, held);
         h++;
+        // Not after the last: one new block at the tip is read without a wait.
+        final turn = breath;
+        if (turn != null && h <= b && _undo == null) await turn();
       }
       if (h == at) return 'sync_scan';
     }
@@ -394,6 +481,11 @@ class QrNodeAddress {
 /// the first answer, over the internet, from a phone, while the node may be busy with a block.
 const Duration qrPublicPickTimeout = Duration(seconds: 25);
 
+/// How long a wallet waits for a node's link to open, and for its first answer, where no longer wait is
+/// given (Owner decision, 22 Dec 2026): a node that checks a proof answers nobody for 1 to 7 s, and may
+/// have more than one to check.
+const Duration qrNodeLinkWait = Duration(seconds: 15);
+
 class QrPickedNode {
   const QrPickedNode(this.address, this.source, this.status, this.rtt);
   final QrNodeAddress address;
@@ -410,26 +502,30 @@ class QrPickedNode {
 
 /// The best placed node of `nodes`: the first on the wallet's own machine that answers, else
 /// the one that answers soonest; the others are closed. Null when none answers. With `start`,
-/// a node on a chain of another start time is passed over like one that does not answer.
+/// a node on a chain of another start time is passed over like one that does not answer. `within`
+/// waits for an answer up to a limit in place of Future.timeout (the wallet's own ends when it is closed).
 Future<QrPickedNode?> qrPickWalletNode(
   List<QrNodeAddress> nodes,
   Future<QrWalletSource> Function(QrNodeAddress address) connect, {
-  Duration timeout = const Duration(seconds: 5),
+  Duration timeout = qrNodeLinkWait,
   BigInt? start,
+  Future<T> Function<T>(Future<T> work, Duration limit)? within,
 }) async {
+  Future<T> bound<T>(Future<T> work) => within == null ? work.timeout(timeout) : within(work, timeout);
   Future<QrPickedNode> ask(QrNodeAddress a, void Function(QrWalletSource s) opened) async {
     final watch = Stopwatch()..start();
     final dialing = connect(a);
     final QrWalletSource source;
     try {
-      source = await dialing.timeout(timeout);
-    } on TimeoutException {
-      // The dial may still open later: hang that link up, or the node holds it for nothing.
+      source = await bound(dialing);
+    } catch (_) {
+      // The dial may still open later (its wait was over, or the wallet was closed): hang that link up, or
+      // the node holds it for nothing.
       unawaited(dialing.then((s) => s.close('late'), onError: (_) {}));
       rethrow;
     }
     opened(source);
-    final status = await source.hello().timeout(timeout);
+    final status = await bound(source.hello());
     if (start != null && status.start != start) throw QrError('qr_wallet_chain');
     return QrPickedNode(a, source, status, watch.elapsed);
   }

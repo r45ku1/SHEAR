@@ -134,12 +134,64 @@ void main() {
     expect(other.startedAgain, 'qr_state_chain');
     expect(other.controller.sync.ledger.height, 0);
 
+    // What the wallet was merging coins for comes back with a state of this chain, and never
+    // with one the wallet refused: a goal of the old chain would pay its payee on the new one
+    // (round 2, WH N-P3-4).
+    final goal = {'kind': 'coins', 'need': '1000000', 'fee': '1000', 'steps': 1, 'step': 0, 'waiting': <String>[]};
+    expect(open({...saved, 'coinGoal': goal}, net).controller.coinGoal, isNotNull, reason: 'control: a goal of this chain is read back');
+    final otherGoal = open({...saved, 'coinGoal': goal}, QrNetwork.regtest(genesisTimeMs: timeMs + BigInt.from(1000)));
+    expect(otherGoal.startedAgain, 'qr_state_chain');
+    expect(otherGoal.controller.coinGoal, isNull, reason: 'nothing of a refused state is used');
+
+    // The send the wallet was making by itself when it was closed is said when it is opened
+    // again, and is no goal: it is never made a second time (round 3, FUX P3-3, WH P3-4, CA P3-3).
+    final cut = open({...saved, 'coinEnding': 'send:75000000000'}, net);
+    expect(cut.startedAgain, isNull);
+    expect(cut.controller.coinGoal, isNull);
+    expect(cut.controller.coinFault, 'qr_goal_closed:send:75000000000');
+    expect(qrCoinGoalLine(cut.controller), contains('check History before you send again'));
+    final otherCut = open({...saved, 'coinEnding': 'send:75000000000'}, QrNetwork.regtest(genesisTimeMs: timeMs + BigInt.from(1000)));
+    expect(otherCut.startedAgain, 'qr_state_chain');
+    expect(otherCut.controller.coinFault, isNull, reason: 'a send of the old chain is not spoken of on this one');
+
     // A state saved on any other chain is never opened on mainnet: the wallet starts mainnet
     // from its genesis.
     final main = open(saved, QrNetwork.public('mainnet'));
     expect(main.startedAgain, 'qr_state_chain');
     expect(main.controller.sync.ledger.height, 0);
     expect(main.network.name, 'shear-mainnet-q1');
+  }, skip: skip);
+
+  // A guard: it fails when qrOpenWallet no longer hands hashOff or breath on to the follow. Both are
+  // null by default, which is the way that holds the screen still.
+  test('CA-R6-F2 / FUX-r6-P3-1: the follow hashes and takes its turns with what the wallet was opened with', () async {
+    var hashed = 0, turns = 0;
+    Future<Uint8List?> off(Uint8List header) async {
+      hashed += 1;
+      return Uint8List(32)..[31] = 1;
+    }
+
+    Future<void> turn() async => turns += 1;
+    final w = qrOpenWallet(
+      seed: seed,
+      network: QrNetwork.regtest(genesisTimeMs: timeMs),
+      saved: null,
+      // Not on the own machine: the wallet hashes for itself.
+      nodes: () => [const QrNodeAddress('node-a.example', 30604)],
+      save: (_) async {},
+      connect: (_) async => _Node(blocks),
+      hash: (_) => throw StateError('hashed where the follow runs'),
+      hashOff: off,
+      breath: turn,
+      nowMs: () => now,
+    );
+    addTearDown(w.controller.dispose);
+    expect(w.controller.sync.hashOff, off);
+    expect(w.controller.sync.breath, turn);
+    await w.controller.round();
+    expect(w.controller.phase, QrWalletPhase.atTip, reason: 'control: ${w.controller.lastFault}');
+    expect(hashed, greaterThan(0));
+    expect(turns, greaterThan(0));
   }, skip: skip);
 
   test('a wallet joins a pinned network without asking a node (mainnet first), and the developer chain only while the pins are empty', () async {

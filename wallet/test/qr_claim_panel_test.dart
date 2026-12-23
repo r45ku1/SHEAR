@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as c;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shear_wallet/qr/qr_hold.dart' show qrHandInRefused;
 import 'package:shear_wallet/qr/qr_claim_build.dart';
 import 'package:shear_wallet/qr/qr_claim_panel.dart';
 import 'package:shear_wallet/qr/qr_header_check.dart';
@@ -62,10 +63,10 @@ void main() {
     expect(qrClaimFaultLine('qr_claim_funds'), kQrClaimTooSmall);
     expect(qrClaimFaultLine('qr_prover_missing'), kQrClaimNoProver);
     expect(qrClaimFaultLine('qr_prover_failed'), kQrClaimProofFailed);
-    expect(qrClaimFaultLine('qr_claim_refused:wallet_submit_off'), kQrClaimNodeTakesNone);
-    expect(qrClaimFaultLine('qr_wallet_closed'), kQrClaimNodeTakesNone);
-    expect(qrClaimFaultLine('qr_claim_refused:wallet_submit_rate'), kQrClaimNodeWait);
-    expect(qrClaimFaultLine('qr_claim_refused:claim_proof:binding'), 'The node refused this claim (claim_proof:binding).');
+    // A link that dropped under the hand-in is not a node that takes none: the claim may land.
+    expect(qrClaimFaultLine('qr_wallet_closed'), kQrClaimLinkDropped);
+    expect(qrClaimFaultLine('qr_wallet_answer'), kQrClaimLinkDropped);
+    expect(qrClaimFaultLine(qrHandInRefused), allOf(kQrClaimRefused, contains('may still land')));
   });
 
   final skip = Platform.environment['SHEAR_QR_WALLET_LIB'] == null ? 'needs the wallet native library (SHEAR_QR_WALLET_LIB)' : null;
@@ -128,16 +129,17 @@ void main() {
     w.c.dispose();
   }, skip: skip);
 
-  test('a refused claim is told with the node\'s reason and its shares are free again; no claim before the tip', () async {
+  test('a refused claim is told with the node\'s reason and its shares are held; those of one not proved are free; no claim before the tip', () async {
     final w = open();
     expect(await refusal(w.c.claim(fee: BigInt.from(10), book: book, prove: prove)), 'qr_claim_not_at_tip');
     await w.c.round();
-    w.node.answer = const QrSubmitAnswer(false, 'claim_proof:binding');
-    expect(await refusal(w.c.claim(fee: BigInt.from(10), book: book, prove: prove)), 'qr_claim_refused:claim_proof:binding');
     expect(await refusal(w.c.claim(fee: BigInt.from(10), book: book, prove: (_) async => throw QrError('qr_prover_failed'))), 'qr_prover_failed');
+    w.node.answer = const QrSubmitAnswer(false, 'claim_proof:binding');
+    expect(await refusal(w.c.claim(fee: BigInt.from(10), book: book, prove: prove, positions: [w.c.claimNext.first])), 'qr_refused_held');
+    expect(qrClaimingLine(w.c), allOf(contains('claim_proof:binding'), contains('may still land')));
     w.node.answer = const QrSubmitAnswer(true, null);
     final again = await w.c.claim(fee: BigInt.from(10), book: book, prove: prove);
-    expect(again.claimed.length, w.c.sync.ledger.claimableShares.length);
+    expect(again.claimed.length, w.c.sync.ledger.claimableShares.length - 1);
     w.c.dispose();
   }, skip: skip);
 
@@ -163,7 +165,10 @@ void main() {
     expect(status(tester), kQrClaimReady);
     await tapClaim(tester);
     expect(w.node.handed.length, 1);
-    expect(status(tester), kQrClaimDone);
+    // Owner ruling, 21 Dec 2026: the line says what the claim brings while it waits for its block.
+    expect(status(tester), qrClaimingLine(w.c));
+    expect(status(tester), startsWith('Claimed '));
+    expect(status(tester), endsWith(' SHE, waiting for a block.'));
     expect(enabled(tester), isFalse, reason: 'every share is on its way: nothing is left to claim until the chain moves');
   }, skip: skip != null);
 
@@ -177,11 +182,11 @@ void main() {
     expect(status(tester), kQrClaimNotKnown);
   }, skip: skip != null);
 
-  testWidgets('a node that takes no sends is told plainly, and the button stays on to try again', (tester) async {
+  testWidgets('a node that takes no sends after a claim left the wallet: it is said that it may still land, and what it claims is held', (tester) async {
     final w = await pump(tester);
     w.node.answer = const QrSubmitAnswer(false, 'wallet_submit_off');
     await tapClaim(tester);
-    expect(status(tester), kQrClaimNodeTakesNone);
-    expect(enabled(tester), isTrue);
+    expect(status(tester), contains('may still land'));
+    expect(enabled(tester), isFalse);
   }, skip: skip != null);
 }

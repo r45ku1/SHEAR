@@ -259,6 +259,26 @@ class QrLockBook {
   /// The epoch the next block is in, or the one that waits.
   int get nextEpoch => epoch.epoch;
 
+  /// The epoch a lock offered now unlocks at, as [plan] gives it. A block holds only what its
+  /// parent named, so a lock handed in at this tip lands in the block after next at the soonest:
+  /// the terms are that block's. A lock that opens a waiting epoch counts from its own block;
+  /// and when the running epoch ends with the next block, the lock lands past its end, opens the
+  /// next epoch and unlocks an epoch later.
+  int get nextLockUnlock {
+    final e = epoch;
+    if (e.waiting) return qrLockTerms(e.epoch, 1, net).unlock;
+    final at = height + 2 - e.start!;
+    if (at > net.epochBlocks) return qrLockTerms(e.epoch + 1, 1, net).unlock;
+    return qrLockTerms(e.epoch, at, net).unlock;
+  }
+
+  /// How many more blocks the running epoch has; null while an epoch waits.
+  int? get epochBlocksLeft {
+    final e = epoch;
+    if (e.waiting) return null;
+    return net.epochBlocks - (height - e.start!);
+  }
+
   /// The ballot a vote in the next block counts on, as counted so far.
   QrBallotView get ballotView => ballots.view(epoch);
 
@@ -269,6 +289,14 @@ class QrLockBook {
     if (e.waiting) return null;
     return height - e.start! >= net.voteBlocks ? e.epoch + 1 : e.epoch;
   }
+
+  /// The last block that takes a vote for the ballot of `epoch`: its cutoff. Null while that epoch has
+  /// not begun: the ballot then goes on into it, whenever it does.
+  int? lastVoteBlock(int epoch) => epoch >= 0 && epoch < _starts.length ? _starts[epoch] + net.voteBlocks : null;
+
+  /// The last block of `epoch`, and so the last that takes a withdrawal naming it; null while that epoch
+  /// has not begun.
+  int? lastBlockOf(int epoch) => epoch >= 0 && epoch < _starts.length ? _starts[epoch] + net.epochBlocks : null;
 
   /// How many more blocks the ballot now open takes votes for without a break; null while an
   /// epoch waits.
@@ -308,6 +336,9 @@ class QrLockBook {
     return h == null ? null : _frontiers[h];
   }
 
+  /// The size of the lock tree at each anchor height kept, as far back as an anchor reaches.
+  Map<int, int> get anchorSizes => {for (final e in _frontiers.entries) e.key: e.value.size};
+
   Uint8List rootAt(QrTreeFrontier f) => _tree.rootAt(f);
   List<Uint8List> pathAt(int position, QrTreeFrontier f) => _tree.pathAt(position, f);
 
@@ -328,6 +359,7 @@ class QrLockBook {
     final made = <QrOwnLock>[];
     final spent = <QrOwnLock>[];
     final spentIn = <int>[];
+    final shown = <String>{};
     final base = _tree.size;
     for (var at = 0; at < items.length; at++) {
       final raw = items[at];
@@ -346,7 +378,7 @@ class QrLockBook {
           if (j < locks) {
             final rho = qrLockOutputRho(nf0, nf1, j);
             final r = qrLockBlind(keys.nk, rho);
-            if (qrSameBytes(qrLockCommit(value: qrLockUnits[unit], addr: own.addr, rho: rho, r: r), cm)) {
+            if (!_byNf.containsKey(qrHexOf(qrLockNullifier(keys.nk, rho))) && qrSameBytes(qrLockCommit(value: qrLockUnits[unit], addr: own.addr, rho: rho, r: r), cm)) {
               marks.add(leaves.length);
               made.add(QrOwnLock(
                 height: height,
@@ -369,6 +401,9 @@ class QrLockBook {
         final mode = core[4 + 7 * qrDigestLen + 16];
         final lockNf = _part(core, 2), noteNf = _part(core, 3);
         final old = _byNf[qrHexOf(lockNf)];
+        // A lock leaf is spent once (crypto/qr/ledger.js lock_spent): a block that shows one twice is refused,
+        // whoever's it is; of one an earlier block spent nothing is counted again (QrWalletLedger.addBlock).
+        if (!shown.add(qrHexOf(lockNf))) throw QrError('qr_shown_again');
         if (old != null && old.spentAt == null) {
           spent.add(old);
           spentIn.add(at);

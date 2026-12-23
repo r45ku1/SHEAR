@@ -71,7 +71,6 @@ void main() {
       'lib/shear_public_confirm.dart': 1, // the pinned dial every HTTP client goes through
       'lib/qr/qr_miner_stats.dart': 1, // the pool's stats row and the share pickup (qrMinerStatsFetch)
       'lib/qr/qr_link.dart': 1, // the encrypted link to the node the wallet follows
-      'lib/qr/qr_closest.dart': 1, // how long a node takes to answer, to pick the closest
       'lib/qr/qr_privacy_vpn.dart': 1, // the Shear Privacy VPN app's control API, on 127.0.0.1 only
     };
     // Every way dart:io can open a connection.
@@ -83,7 +82,7 @@ void main() {
     final hostPort = RegExp(
       r'''\.(get|post|put|delete|head|patch|open)\(\s*(["'][^"']*["']|[A-Za-z_][A-Za-z0-9_.]*)\s*,\s*[A-Za-z0-9_.]+\s*,''',
     );
-    const newChain = {'lib/qr/qr_miner_stats.dart', 'lib/qr/qr_link.dart', 'lib/qr/qr_closest.dart', 'lib/qr/qr_privacy_vpn.dart'};
+    const newChain = {'lib/qr/qr_miner_stats.dart', 'lib/qr/qr_link.dart', 'lib/qr/qr_privacy_vpn.dart'};
     final found = <String, int>{};
     for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
       if (!f.path.endsWith('.dart')) continue;

@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  var FALLBACK_WALLET = '11.2.0';
+  var FALLBACK_WALLET = '11.3.0';
   var FALLBACK_NET = 'shear-mainnet-q1';
   var lastNetwork = FALLBACK_NET;
   var lastWallet = FALLBACK_WALLET;

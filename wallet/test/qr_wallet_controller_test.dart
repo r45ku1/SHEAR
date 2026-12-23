@@ -181,7 +181,8 @@ void main() {
     await w.c.round();
     expect(w.c.spendable, isNull);
     expect(qrSpendableFigure(w.c), isNot(figureAt(40)));
-    expect(qrSpendableFigure(w.c), kQrSpendableNoNode);
+    // It did answer: that no node answers is not said of it.
+    expect(qrSpendableFigure(w.c), kQrSpendableSyncing);
 
     node.swapped = {};
     w.c.forgetFaults();

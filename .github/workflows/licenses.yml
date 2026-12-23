@@ -3,8 +3,8 @@
 # changed vendored LICENSE or RandomX header, or a missing attribution.
 name: licenses
 on:
-  push:
-  pull_request:
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
+  workflow_dispatch:
 jobs:
   notices:
     runs-on: ubuntu-latest

@@ -16,28 +16,28 @@ import 'support/sealed_book.dart';
 import 'support/she.dart';
 
 void main() {
-  test('Continuum 11.2 build number comes from pubspec +N and is not 49', () {
-    expect(kWalletVersion, '11.2');
-    expect(kCliVersion, '11.2');
+  test('Continuum 11.3 build number comes from pubspec +N and is not 49', () {
+    expect(kWalletVersion, '11.3');
+    expect(kCliVersion, '11.3');
     expect(kBookMagic, 'shear-testnet-v13');
     final pubspec = File('pubspec.yaml').readAsStringSync();
-    expect(pubspec, contains('version: 11.2.0+100'));
-    final plus = RegExp(r'version:\s*11\.2\.0\+(\d+)').firstMatch(pubspec);
+    expect(pubspec, contains('version: 11.3.0+101'));
+    final plus = RegExp(r'version:\s*11\.3\.0\+(\d+)').firstMatch(pubspec);
     expect(plus, isNotNull);
     final build = int.parse(plus!.group(1)!);
-    expect(build, greaterThan(99));
+    expect(build, greaterThan(100), reason: 'above 11.2 (+100), so it installs over it');
     expect(build, isNot(49));
     final pack = File('pack/pack_android.sh').readAsStringSync();
     expect(pack, isNot(contains('BUILD_NUMBER:-49')));
     expect(pack, contains('PUBSPEC_PLUS'));
     expect(pack, contains('ANDROID_BUILD_NUMBER_NOT_ABOVE_91'));
-    expect(pubspec, contains('Displayed pin is 11.2.'));
+    expect(pubspec, contains('Displayed pin is 11.3.'));
     expect(pubspec, isNot(contains('Displayed pin is 0.66.')));
     final buildLine = pack.split('\n').where((l) => l.contains('flutter build apk')).join('\n');
     expect(buildLine, contains('flutter build apk'));
     expect(buildLine, isNot(contains('--split-per-abi')));
     final gradle = File('android/app/build.gradle.kts').readAsStringSync();
-    expect(gradle, contains('versionName = "11.2"'));
+    expect(gradle, contains('versionName = "11.3"'));
     expect(gradle, contains('signingConfigs.getByName("release")'));
     expect(gradle, isNot(contains('signingConfig = signingConfigs.getByName("debug")')));
     expect(gradle, contains('Missing wallet/android/key.properties'));

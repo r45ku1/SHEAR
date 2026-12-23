@@ -149,9 +149,60 @@ class ShearLock {
     Map<String, dynamic> plain,
     ShearLockKey key,
   ) async {
+    final box = await _sealRaw(Uint8List.fromList(utf8.encode(jsonEncode(plain))), key);
+    return {
+      'kind': kind,
+      'kdf': kdfArgon2id,
+      'cipher': 'aes-256-gcm',
+      'salt': base64Encode(key.salt),
+      'nonce': base64Encode(box.nonce),
+      'mac': base64Encode(box.tag),
+      'ct': base64Encode(box.ct),
+      'argonMemoryKib': shewallArgonMemoryKib,
+      'argonIters': shewallArgonIters,
+      'argonParallel': shewallArgonParallel,
+    };
+  }
+
+  /// Seals raw bytes as [sealWith] seals a JSON content. `head` is the
+  /// envelope without its content, which is `ct`: bytes, not text.
+  static Future<({Map<String, dynamic> head, Uint8List ct})> sealBytes(
+    Uint8List clear,
+    ShearLockKey key,
+  ) async {
+    final box = await _sealRaw(clear, key);
+    return (
+      head: <String, dynamic>{
+        'kind': kind,
+        'kdf': kdfArgon2id,
+        'cipher': 'aes-256-gcm',
+        'salt': base64Encode(key.salt),
+        'nonce': base64Encode(box.nonce),
+        'mac': base64Encode(box.tag),
+      },
+      ct: box.ct,
+    );
+  }
+
+  /// Opens what [sealBytes] made with [key]; throws when it does not verify.
+  static Future<Uint8List> openBytes(
+    Map<String, dynamic> head,
+    Uint8List ct,
+    ShearLockKey key,
+  ) async {
+    if (head['kind'] != kind || !key.opens(head)) {
+      throw const FormatException('sealed with another key');
+    }
+    final clear = await _openRaw(ct, base64Decode(head['nonce'] as String), Mac(base64Decode(head['mac'] as String)), key);
+    return clear is Uint8List ? clear : Uint8List.fromList(clear);
+  }
+
+  static Future<({Uint8List nonce, Uint8List ct, Uint8List tag})> _sealRaw(
+    Uint8List clear,
+    ShearLockKey key,
+  ) async {
     if (key.kdf != kdfArgon2id) throw StateError('seal_needs_argon2id_key');
     final nonce = _rand(12);
-    final clear = Uint8List.fromList(utf8.encode(jsonEncode(plain)));
     Uint8List? ct;
     Uint8List? tag;
     final native = _native();
@@ -172,18 +223,7 @@ class ShearLock {
       tag = Uint8List.fromList(box.mac.bytes);
       debugLastSealCipher = 'dart';
     }
-    return {
-      'kind': kind,
-      'kdf': kdfArgon2id,
-      'cipher': 'aes-256-gcm',
-      'salt': base64Encode(key.salt),
-      'nonce': base64Encode(nonce),
-      'mac': base64Encode(tag),
-      'ct': base64Encode(ct),
-      'argonMemoryKib': shewallArgonMemoryKib,
-      'argonIters': shewallArgonIters,
-      'argonParallel': shewallArgonParallel,
-    };
+    return (nonce: nonce, ct: ct, tag: tag);
   }
 
   static Future<Map<String, dynamic>> open(
@@ -209,6 +249,11 @@ class ShearLock {
     final ct = base64Decode(env['ct'] as String);
     final kdf = _kdfOf(env);
     final use = (key != null && key.opens(env)) ? key : await deriveKey(password, salt: salt, kdf: kdf);
+    final clear = await _openRaw(ct, nonce, mac, use);
+    return (plain: jsonDecode(utf8.decode(clear)) as Map<String, dynamic>, key: use);
+  }
+
+  static Future<List<int>> _openRaw(Uint8List ct, Uint8List nonce, Mac mac, ShearLockKey use) async {
     List<int>? clear;
     final native = _native();
     if (native != null && nonce.length == 12 && mac.bytes.length == 16) {
@@ -232,7 +277,7 @@ class ShearLock {
       );
       debugLastOpenCipher = 'dart';
     }
-    return (plain: jsonDecode(utf8.decode(clear)) as Map<String, dynamic>, key: use);
+    return clear;
   }
 
   /// The native cipher, or null: this build or CPU has none, or a test

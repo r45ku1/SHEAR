@@ -13,6 +13,8 @@
 import 'dart:async';
 
 import 'qr_claim_rule.dart';
+import 'qr_hold.dart' show qrHandInRefused;
+import 'qr_suite.dart' show QrError;
 import 'qr_wallet_controller.dart';
 
 /// The question on the first screen, in Flux and in Closure.
@@ -28,7 +30,8 @@ const String kQrMinedOnLine = 'Mined shares are picked up and claimed by this wa
 
 /// A claim that failed is not made again for this many blocks while its shares are still the
 /// next to be claimed: a claim costs a proof, and a node that refused one will refuse the same
-/// one again.
+/// one again. The shares of a claim a node refused are held while it may land, and the next ones wait as
+/// long.
 const int kQrAutoClaimRetryBlocks = 10;
 
 /// Claims the set the claim rule has due whenever the open wallet has one, while it is switched on.
@@ -51,6 +54,9 @@ class QrAutoClaim {
 
   /// The shares of the claim that failed, by their places among the credits.
   Set<int> _failedShares = const {};
+
+  /// Whether a node refused it.
+  bool _refused = false;
 
   /// Claims handed to the node since the wallet was opened.
   int claims = 0;
@@ -94,7 +100,7 @@ class QrAutoClaim {
     final failedAt = _failedAt;
     // The claim that failed would be made again while every share of it is still among the
     // next ones: a share that came in since does not make it another claim.
-    if (failedAt != null && (height - failedAt).abs() < retryBlocks && next.containsAll(_failedShares)) return;
+    if (failedAt != null && (height - failedAt).abs() < retryBlocks && (_refused || next.containsAll(_failedShares))) return;
     _busy = true;
     unawaited(_run(next, height));
   }
@@ -105,10 +111,11 @@ class QrAutoClaim {
       claims += 1;
       _failedAt = null;
       _failedShares = const {};
-    } catch (_) {
+    } catch (e) {
       // Told by the Claim control when the user asks; here it waits for the chain to move on.
       _failedAt = height;
       _failedShares = shares;
+      _refused = e is QrError && e.reason == qrHandInRefused;
     } finally {
       _busy = false;
     }

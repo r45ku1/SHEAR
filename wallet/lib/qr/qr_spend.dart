@@ -109,13 +109,20 @@ List<QrOwnNote> qrChooseNotes(List<QrOwnNote> usable, BigInt need) {
   throw QrError(all >= need ? 'qr_spend_many_notes' : 'qr_spend_funds');
 }
 
+// Part `j` of the second input of a send of one coin: derived from the spend secret and that coin's nullifier.
+Uint8List _dummyPart(Uint8List sk, Uint8List nf0, int j) => qrH('dummy', [sk, nf0, Uint8List.fromList([j])]);
+
+/// The nullifier of that second input.
+Uint8List qrDummyNullifier(Uint8List sk, Uint8List nf0) => qrNullifier(qrNullifierKey(_dummyPart(sk, nf0, 0)), _dummyPart(sk, nf0, 2));
+
 /// Build a send of `amount` to `to` with levy `fee` for the network `book`. `positions` names
 /// the notes to spend (one or two); without it the wallet picks ([qrChooseNotes]). Refused with
 /// a QrError before anything is built: qr_spend_amount, qr_spend_fee, qr_spend_no_anchor (the
 /// wallet holds no anchor the next block may use), qr_spend_note (not an unspent SHE note of
 /// this wallet), qr_spend_unanchored (the anchor does not hold it yet), qr_spend_funds,
-/// qr_spend_many_notes. `exclude`: positions of notes the wallet must not pick (those of sends
-/// already on their way).
+/// qr_spend_many_notes, qr_spend_note_held (a note named in `positions` is in `exclude`).
+/// `exclude`: positions of notes the wallet must not spend (those of sends already on their way),
+/// whether it picks the notes or they are named.
 QrBuiltSpend qrBuildSpend({
   required QrWalletLedger ledger,
   required QrPayCode to,
@@ -140,6 +147,8 @@ QrBuiltSpend qrBuildSpend({
     if (positions.length > qrTxInputs || positions.toSet().length != positions.length) throw QrError('qr_spend_note');
     notes = [];
     for (final p in positions) {
+      // A coin a transaction on its way holds is not spent twice (C-1223 P8), named or not.
+      if (exclude.contains(p)) throw QrError('qr_spend_note_held');
       final hit = ledger.notes.where((n) => n.position == p && n.spentAt == null && _she(n.asset));
       if (hit.isEmpty) throw QrError('qr_spend_note');
       if (p >= frontier.size) throw QrError('qr_spend_unanchored');
@@ -177,7 +186,7 @@ QrBuiltSpend qrBuildSpend({
   }
   if (inputs.length < qrTxInputs) {
     // The dummy second input: derived from the spend secret and the real nullifier, value 0.
-    Uint8List part(int j) => qrH('dummy', [keys.sk, nfs[0], Uint8List.fromList([j])]);
+    Uint8List part(int j) => _dummyPart(keys.sk, nfs[0], j);
     final sk = part(0);
     final rho = part(2);
     inputs.add(<String, Object?>{

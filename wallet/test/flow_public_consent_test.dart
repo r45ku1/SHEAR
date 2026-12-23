@@ -203,8 +203,8 @@ void main() {
     expect(parseOwnNodeUrl('http://[fe80::1]:18332'), 'http://[fe80::1]:18332');
     expect(parseOwnNodeUrl('p2p.shear.digital.'), isNull);
     expect(parseOwnNodeUrl('https://pool.shear.digital.:443'), isNull);
-    expect(parseOwnNodeUrl('https://77.42.91.84'), isNull);
-    expect(parseOwnNodeUrl('77.42.91.84.'), isNull);
+    expect(parseOwnNodeUrl('https://62.83.53.101'), isNull);
+    expect(parseOwnNodeUrl('62.83.53.101.'), isNull);
     expect(parseOwnNodeUrl('http://203.0.113.4:18332'), isNull);
     expect(ownNodeSkipsPublicConsent('http://203.0.113.4:18332'), isFalse);
     expect(parseOwnNodeUrl('mynode.example:8443'), 'https://mynode.example:8443');
@@ -228,17 +228,14 @@ void main() {
     expect(parseOwnNodeUrl('0.0.0.0:18332'), isNull);
     expect(parseOwnNodeUrl('[::]:18332'), isNull);
     expect(parseOwnNodeUrl('1311399764'), isNull);
-    expect(parseOwnNodeUrl('0x4d2a5b54'), isNull);
-    expect(parseOwnNodeUrl('https://0x4d.0x2a.0x5b.0x54'), isNull);
+    expect(parseOwnNodeUrl('0x3e533565'), isNull);
+    expect(parseOwnNodeUrl('https://0x3e.0x53.0x35.0x65'), isNull);
     expect(parseOwnNodeUrl('box0x.lan'), 'https://box0x.lan');
     expect(hostIsNonCanonicalNumeric('box0x.lan'), isFalse);
-    expect(parseOwnNodeUrl('0115.052.0133.0124'), isNull);
-    expect(parseOwnNodeUrl('[::ffff:77.42.91.84]:18332'), isNull);
-    expect(parseOwnNodeUrl('[::ffff:4d2a:5b54]:8443'), isNull);
+    expect(parseOwnNodeUrl('076.0123.065.0145'), isNull);
+    expect(parseOwnNodeUrl('[::ffff:62.83.53.101]:18332'), isNull);
+    expect(parseOwnNodeUrl('[::ffff:3e53:3565]:8443'), isNull);
     expect(parseOwnNodeUrl('[::ffff:10.0.0.1]:18332'), 'http://10.0.0.1:18332');
-    expect(parseOwnNodeUrl('https://157.180.70.110'), isNull);
-    expect(parseOwnNodeUrl('https://2.28.8.89'), isNull);
-    expect(parseOwnNodeUrl('https://2.31.157.52'), isNull);
     expect(rpcNeedsPublicIpWarning('p2p.shear.digital'), isTrue);
     expect(rpcNeedsPublicIpWarning('evil.com:18332'), isTrue);
     expect(cliAllowsPublicPost(rpc: 'https://p2p.shear.digital', publicOk: false), isFalse);
@@ -267,13 +264,18 @@ void main() {
     expect(client.usesOwnNode, isTrue);
   });
 
+  test('the addresses an own-node URL is refused for are exactly the public hosts of the hosts file', () {
+    final hosts = jsonDecode(File('../config/public_hosts.json').readAsStringSync())['hosts'] as List;
+    expect(kRefusedPublicNodeIps, {for (final h in hosts) (h as Map)['address'] as String});
+  });
+
   test('a saved own node the refusal list now names loads empty and asks for consent', () async {
     // Upgrade case (WH-mask-50c7c211 P3-1): an own node saved before a public host joined the
     // refusal list loads as no own node, so the wallet asks for public-node consent again.
     // The address comes from the one public list; it is never written here.
     final hosts = jsonDecode(File('../config/public_hosts.json').readAsStringSync())['hosts'] as List;
-    final p2pc = (hosts.firstWhere((h) => h['alias'] == 'p2p-c') as Map)['address'] as String;
-    final saved = 'https://$p2pc';
+    final listed = (hosts.firstWhere((h) => h['alias'] == 'shear-netcup') as Map)['address'] as String;
+    final saved = 'https://$listed';
     expect(parseOwnNodeUrl(saved), isNull);
 
     final dir = Directory.systemTemp.createTempSync('own-node-upgrade-');
@@ -313,7 +315,7 @@ void main() {
     expect(saw.uris, isNotEmpty);
     for (final uri in saw.uris) {
       expect(uri.host.contains('shear.digital'), isFalse, reason: '$uri');
-      expect(uri.host, isNot('77.42.91.84'), reason: '$uri');
+      expect(uri.host, isNot('62.83.53.101'), reason: '$uri');
     }
   });
 
@@ -359,7 +361,7 @@ void main() {
   test('default seeds dial nothing public before consent', () async {
     final previous = ownNodeLookup;
     ownNodeLookup = (host) async {
-      if (host == 'alias.example') return [InternetAddress('77.42.91.84')];
+      if (host == 'alias.example') return [InternetAddress('62.83.53.101')];
       if (host == 'lan.local') return [InternetAddress('10.1.1.8')];
       return InternetAddress.lookup(host);
     };
@@ -443,7 +445,7 @@ void main() {
   test('a public vortice origin is refused until consent, and a name is resolved', () async {
     final previous = ownNodeLookup;
     ownNodeLookup = (host) async {
-      if (host == 'alias.example') return [InternetAddress('77.42.91.84')];
+      if (host == 'alias.example') return [InternetAddress('62.83.53.101')];
       throw const SocketException('dns');
     };
     addTearDown(() => ownNodeLookup = previous);

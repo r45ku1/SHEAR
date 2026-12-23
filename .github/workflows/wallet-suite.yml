@@ -5,16 +5,8 @@
 # that list must give each row the job or the dated ruling that covers it.
 name: wallet-suite
 on:
-  push:
-    branches: [main, feat/shear-testnet-v12]
-  pull_request:
-    paths:
-      - '.github/workflows/wallet-suite.yml'
-      - 'wallet/**'
-      - 'crypto/**'
-      - 'node/**'
-      - 'pool/**'
-      - 'tests/**'
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
+  workflow_dispatch:
 concurrency:
   group: wallet-suite-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true

@@ -63,7 +63,8 @@ class _Node implements QrWalletSource, QrWalletSubmitter {
 
 /// A wallet at the tip for the claim rule tests: the real ledger, read from blocks the test
 /// makes, and the shares of claims on their way kept as QrWalletController keeps them
-/// (_claimsOnTheWay: dropped once the chain collects them, or [qrSendHoldBlocks] after the build).
+/// (QrWalletController.handedTxs: held until dropped once the chain collects them, or once no block
+/// can hold the claim: [qrLastMinable] of the block it was built on).
 class _RuleCtl extends ChangeNotifier implements QrWalletController {
   _RuleCtl(this.sync);
   @override
@@ -72,7 +73,7 @@ class _RuleCtl extends ChangeNotifier implements QrWalletController {
 
   void _drop() {
     final held = {for (final s in sync.ledger.claimableShares) s.position};
-    onTheWay.removeWhere((p, at) => !held.contains(p) || sync.ledger.height - at > qrSendHoldBlocks);
+    onTheWay.removeWhere((p, at) => !held.contains(p) || sync.ledger.height > qrLastMinable(at));
   }
 
   @override
@@ -297,7 +298,7 @@ void main() {
     w.c.dispose();
   }, skip: skip);
 
-  test('a due set the node refused is not proved again at every change, only once the wait is over', () async {
+  test('a due set the node refused is not proved again at every change, and while it may land its shares are held', () async {
     final w = open(shares: true);
     w.node.answer = const QrSubmitAnswer(false, 'claim_proof:binding');
     final a = auto(w.c)..set(true);
@@ -310,18 +311,20 @@ void main() {
     }
     expect(w.node.handed.length, 1, reason: 'the same claim is not proved again and again');
     expect(a.claims, 0);
-    expect(w.c.claimableLeft, w.c.claimable, reason: 'the shares of a refused claim are free again');
-    // Blocks come and the same set is still the one due: no new try before the wait is over.
+    expect(w.c.claimableLeft, BigInt.zero, reason: 'it has left the wallet: its shares are held');
     expect(at + kQrAutoClaimRetryBlocks <= blocks.length, isTrue, reason: 'control: the vector chain is long enough');
     while (w.node.tip < at + kQrAutoClaimRetryBlocks - 1) {
       w.node.tip += 1;
       await w.c.round();
       await quiet();
     }
-    expect(w.node.handed.length, 1, reason: 'block ${w.node.tip}: still within the wait');
+    expect(w.node.handed.length, 1, reason: 'block ${w.node.tip}');
     w.node.tip += 1;
     await w.c.round();
-    await until(() => w.node.handed.length == 2);
+    await quiet();
+    expect(w.node.handed.length, 1, reason: 'it may still land');
+    expect(w.c.handedTxs, hasLength(1));
+    expect(w.c.claimableLeft, lessThan(w.c.claimable!));
     a.dispose();
     w.c.dispose();
   }, skip: skip);

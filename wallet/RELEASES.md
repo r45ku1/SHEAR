@@ -2,22 +2,19 @@
 
 Canonical release home: **https://git.shear.digital/russell/SHEAR**
 
-Every tag ships **executables for each platform** (GUI + CLI where the OS allows):
+Every tag ships **the wallet app for each platform**. No command-line wallet is built or shipped; the older entries below that name one are history.
 
 | Asset | File |
 |-------|------|
 | macOS GUI | `shear-wallet-<pin>-macos.dmg` (Developer ID + notarized when cut on a Mac) |
-| macOS CLI | `shear-<pin>-macos` (`dart compile exe bin/shear.dart`) |
 | Windows GUI | `shear-wallet-<pin>-windows.zip` (`shear_wallet.exe`) |
-| Windows CLI | `shear-<pin>-windows.exe` |
 | Linux GUI | `shear-wallet-<pin>-linux.zip` (`shear_wallet` ELF) |
-| Linux CLI | `shear-<pin>-linux` |
 | Arch | `shear-wallet-<pin>-archlinux.zip` (`PKGBUILD` + linux bundle, `pkgver=<pin>`) |
 | Android | `shear-wallet-<pin>-android.apk` |
 
 No miner inside any wallet zip. Official miner is [ShearK](https://git.shear.digital/russell/SHEAR).
 
-GUI Closure Export and CLI `shear backup` write the same encrypted `shewall.bin`. GUI Import and CLI `shear restore` read it. v1 files still open.
+Closure Export writes the encrypted `shewall.bin`, and Import reads it. v1 files still open.
 
 Historical pins below were cut in the earlier testnet repository. New pins (0.34+) attach here. Missing Windows on some old tags is leftover — **0.34 and later must not ship without every platform executable.**
 

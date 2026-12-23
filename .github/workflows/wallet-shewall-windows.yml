@@ -3,10 +3,7 @@
 # This job does not build or publish a wallet.
 name: wallet-shewall-windows
 on:
-  pull_request:
-  push:
-    branches:
-      - cursor/shewall-bin-acl-5879
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
   workflow_dispatch:
 
 jobs:

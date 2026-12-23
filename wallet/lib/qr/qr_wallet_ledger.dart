@@ -12,6 +12,7 @@
 // note is mined. Checked against the chain's reference wallet by test/qr_wallet_ledger_test.dart
 // (crypto/vectors/qr_wallet_notes.json).
 import 'dart:convert';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'qr_block.dart';
@@ -38,6 +39,79 @@ int? qrNewestAnchor(int height) {
   if (height < 1) throw QrError('qr_height');
   if (height < qrAnchorMinDepth) return null;
   return (height - qrAnchorMinDepth) ~/ qrAnchorStep * qrAnchorStep;
+}
+
+/// The last block that can name the anchor after block `anchor`: one block on, it is too deep. The
+/// node's own rule (crypto/qr/ledger.js anchorHeights, and freshHeights for a claim): H - anchor is at
+/// most [qrAnchorMaxDepth]. The node knows an anchor by its root, so a transaction can be mined for
+/// longer while later anchors have the same one: [QrWalletLedger.lastMinable].
+int qrLastMinable(int anchor) => anchor + qrAnchorMaxDepth;
+
+/// The most blocks past the height a send, a lock, a merge or a Reserve action was built at in which
+/// its own anchor can be named: its newest anchor lies at least [qrAnchorMinDepth] below the block
+/// after that height. The fewest is 7 less (an anchor comes every 8 blocks).
+const int qrMinableMost = 1 - qrAnchorMinDepth + qrAnchorMaxDepth;
+
+/// What a transaction the wallet built was built under: what [QrWalletLedger.lastMinable] works out
+/// its last block from. A tree only grows, so on one chain two anchors have the same root when they
+/// have the same size.
+class QrAnchorHold {
+  const QrAnchorHold({required this.at, this.anchor, this.size, this.lockSize, this.claim = false, this.root, this.voteIn, this.withdrawIn});
+
+  /// The wallet's height when it was built.
+  final int at;
+
+  /// The height of its anchor, and the size of the tree there (the note tree's; the claim tree's for a
+  /// claim of mined credit). Null when a wallet file does not say: the longest there is counts then.
+  final int? anchor;
+  final int? size;
+
+  /// The size of the lock tree at that anchor, for a Reserve action: it names a root of both trees.
+  final int? lockSize;
+
+  /// Whether it is a claim of mined credit, whose anchor is the claim tree after any block.
+  final bool claim;
+
+  /// The root (hex) of the claim tree a claim names. A block above the first the claim was built on may be
+  /// replaced: whether the chain still has that root is asked by it ([QrWalletLedger.claimRootStands]).
+  /// Null for any other transaction, and for a claim from a wallet file of before it was kept.
+  final String? root;
+
+  /// The Reserve epoch whose ballot a vote counts in, and the epoch a withdrawal names: past its end a
+  /// node refuses it (crypto/qr/ledger.js reserveMint, reserve_epoch), whatever its anchors.
+  final int? voteIn;
+  final int? withdrawIn;
+
+  Map<String, Object?> toJson() => {
+        'at': at,
+        if (anchor != null) 'anchor': anchor,
+        if (size != null) 'size': size,
+        if (lockSize != null) 'lockSize': lockSize,
+        if (claim) 'claim': 1,
+        if (root != null) 'root': root,
+        if (voteIn != null) 'voteIn': voteIn,
+        if (withdrawIn != null) 'withdrawIn': withdrawIn,
+      };
+
+  /// Read back from [toJson]; what cannot be read is not known. Null when the height is not there.
+  static QrAnchorHold? fromJson(Object? j) {
+    if (j is! Map || j['at'] is! int) return null;
+    int? known(String name) => switch (j[name]) { final int v when v >= 0 => v, _ => null };
+    return QrAnchorHold(at: j['at'] as int, anchor: known('anchor'), size: known('size'), lockSize: known('lockSize'), claim: j['claim'] == 1,
+        root: switch (j['root']) { final String v when RegExp(r'^[0-9a-f]{96}$').hasMatch(v) => v, _ => null },
+        voteIn: known('voteIn'), withdrawIn: known('withdrawIn'));
+  }
+}
+
+/// How many more blocks, from a tip at `tip`, until what block `height` made (a note or a lock)
+/// is held by the anchor the next block may use: 0 once it is. The first anchor that holds it is
+/// the tree after the next multiple of 8 at or after `height`; a block 9 deep may name it, so
+/// the wallet can spend or vote with it from the tip 8 blocks after that anchor. That is 9 to 16
+/// blocks after `height`, the 9 confirmations and the anchor cadence together.
+int qrBlocksUntilHeld(int height, int tip) {
+  final anchor = (height + qrAnchorStep - 1) ~/ qrAnchorStep * qrAnchorStep;
+  final left = anchor + qrAnchorMinDepth - 1 - tip;
+  return left < 0 ? 0 : left;
 }
 
 /// A note of this wallet.
@@ -83,7 +157,7 @@ class QrOwnNote {
 /// (qr_history.dart); nothing in it is the wallet's own memory, so a read of the chain from its
 /// start gives the same list.
 class QrLanding {
-  QrLanding({required this.height, required this.item, required this.kind, this.mode, required this.digest, required this.fee, required this.timeMs, required this.made, required this.spent});
+  QrLanding({required this.height, required this.item, required this.kind, this.mode, required this.digest, required this.fee, required this.timeMs, required this.made, required this.spent, this.pays});
   final int height;
   final int item;
   final int kind;
@@ -93,6 +167,10 @@ class QrLanding {
   final BigInt timeMs;
   final List<int> made;
   final List<int> spent;
+
+  /// Of a send that spends a note of this wallet: the commitment of its first note, the one it pays. Null for
+  /// any other item, and in a wallet file written before this was kept.
+  final Uint8List? pays;
 
   Map<String, Object?> toJson() => {
         'h': height,
@@ -104,6 +182,7 @@ class QrLanding {
         'timeMs': timeMs.toString(),
         'made': made,
         'spent': spent,
+        if (pays != null) 'pays': qrHexOf(pays!),
       };
 }
 
@@ -148,6 +227,12 @@ class QrLedgerSnapshot {
 
   /// The note tree's frontier at each height an anchor may name: what a spend proves under.
   Map<int, QrTreeFrontier> _frontiers = {};
+
+  /// The claim tree's root by its size, as the ledger had them ([QrWalletLedger.claimRootStands]). Null
+  /// in the light form (an earlier block of the same chain: the ledger cuts its own) and from a wallet
+  /// file, which does not hold them.
+  Map<int, String>? _claimRoots;
+
   /// Every credit the chain made up to this state, and the block of each. Null in the light form.
   final List<QrScanCredit>? _credits;
   final List<int>? _creditHeights;
@@ -385,10 +470,11 @@ class QrLedgerSnapshot {
         final levy = fee == null ? null : BigInt.tryParse(fee as String);
         if (timeMs == null || timeMs.isNegative || '$timeMs' != time || (fee != null && (levy == null || levy.isNegative || '$levy' != fee))) throw QrError('qr_state_shape');
         if (made.any((p) => p is! int || byPos[p]?.height != h) || spent.any((p) => p is! int || byPos[p]?.spentAt != h)) throw QrError('qr_state_shape');
-        final mode = raw['mode'];
+        final mode = raw['mode'], pays = raw['pays'];
+        if (pays != null && (pays is! String || !RegExp(r'^[0-9a-f]{96}$').hasMatch(pays))) throw QrError('qr_state_shape');
         if (mode != null && (mode is! int || kind != qrKindReserve || mode < 1 || mode > 3)) throw QrError('qr_state_shape');
         final digest = raw['digest'] == null ? null : qrHexBytes(raw['digest'], 48);
-        landings.add(QrLanding(height: h, item: item, kind: kind, mode: mode as int?, digest: digest, fee: levy, timeMs: timeMs, made: made.cast<int>(), spent: spent.cast<int>()));
+        landings.add(QrLanding(height: h, item: item, kind: kind, mode: mode as int?, digest: digest, fee: levy, timeMs: timeMs, made: made.cast<int>(), spent: spent.cast<int>(), pays: pays == null ? null : qrHexBytes(pays as String, 48)));
       }
     }
     if (light) {
@@ -437,6 +523,21 @@ QrOwnNote? qrOwnGenesisNote(QrWalletKeys keys, Uint8List genesisNote, BigInt? va
     );
   }
   return null;
+}
+
+// The sums and lists the screens read on every draw, each worked out the first time it is asked
+// for and kept while the ledger stands still ([QrWalletLedger._now]).
+class _Sums {
+  BigInt? spendable;
+  Map<int, BigInt>? spendableAt;
+  BigInt? anchoring;
+  BigInt? pending;
+  BigInt? claimable;
+  List<QrClaimableShare>? claimableShares;
+  List<({int height, BigInt value, int confirmations})>? pendingByBlock;
+  List<({int height, BigInt value, int confirmations, int blocksLeft})>? waitingByBlock;
+  Map<String, List<QrOwnNote>>? byCm;
+  Set<int>? spentPlaces;
 }
 
 class QrWalletLedger {
@@ -505,9 +606,36 @@ class QrWalletLedger {
   /// Moves on every block read and every state gone back to: what is built from [notes] and
   /// [landings] (the Shearview History rows) is kept until it moves.
   int revision = 0;
+
+  /// Moves when a shares file was taken in: with [revision], everything the figures are made of.
+  int shareRevision = 0;
+
+  // The kept sums. They are let go before anything they are made of changes ([addBlock],
+  // [restore] and [importMinedShares] are the only places, and none of them waits in the middle),
+  // so what is read next is worked out again. They also stand only for the state they were made
+  // at.
+  _Sums? _sums;
+  (int, int, int, int, int)? _sumsAt;
+  void _sumsDirty() => _sums = null;
+  _Sums get _now {
+    final at = (revision, shareRevision, height, notes.length, claimTree.size);
+    final kept = _sums;
+    if (kept != null && _sumsAt == at) return kept;
+    _sumsAt = at;
+    return _sums = _Sums();
+  }
+
   final List<QrScanCredit> _credits = [];
   final List<int> _creditHeights = [];
   final Map<int, int> _claimSizes = {0: 0};
+
+  // The root (hex) of the claim tree by its size, after each block with a credit, as far back as a claim's
+  // anchor reaches: the one the block names, checked as the block was read. In memory only.
+  final Map<int, String> _claimRoots = {};
+
+  /// The sizes of the claim tree that a claim the wallet built names: the root of each is kept as long as it
+  /// is listed here, so a claim known to be dead on this chain stays so ([claimRootStands]).
+  Set<int> claimSizesNamed = const {};
   final Map<String, String> _shareByCommitment = {};
   final Map<String, String> _shareSecrets = {};
   final Set<String> _seenClaimNullifiers = {};
@@ -527,6 +655,7 @@ class QrWalletLedger {
   /// changes.
   QrScanResult addBlock(int height, Uint8List header, Object? served) {
     if (height != this.height + 1) throw QrError('qr_ledger_height');
+    _sumsDirty();
     final found = <int, (QrOpenedNote, Uint8List, int)>{};
     var spent = <Uint8List>[];
     var rhos = <Uint8List>[];
@@ -542,6 +671,15 @@ class QrWalletLedger {
       spent = [for (final p in parts) ...p.spent];
       rhos = [for (final p in parts) ...p.rhos];
       if (rhos.length != blockNotes.length) throw QrError('qr_ledger_rhos');
+      // A chain takes each nullifier once (crypto/qr/ledger.js double_spend), and so makes each note once.
+      // A block that shows one twice is refused, whoever's it is. What an earlier block had is counted
+      // once, as that block had it, and the block is read: a node may not see by what the wallet does
+      // whose coin a block names.
+      final shown = <String>{};
+      for (final nf in [...spent, ...qrPrunedClaimNullifiers(items)]) {
+        if (!shown.add(_hex(nf))) throw QrError('qr_shown_again');
+      }
+      final made = <String>{};
       final slots = codes.scanSlots(height);
       for (var k = 0; k < blockNotes.length; k++) {
         for (final slot in slots) {
@@ -549,7 +687,8 @@ class QrWalletLedger {
           if (got == null) continue;
           final counts = qrNoteCounts(blockNotes[k].cm, value: got.value, asset: got.asset, addr: qrOwnerTag(keys.nk, got.d), rho: rhos[k], r: got.r);
           if (!counts) continue;
-          found[k] = (got, rhos[k], slot);
+          final name = _hex(qrNullifier(keys.nk, rhos[k]));
+          if (made.add(name) && !_byNf.containsKey(name)) found[k] = (got, rhos[k], slot);
           break;
         }
       }
@@ -566,7 +705,7 @@ class QrWalletLedger {
       }
     }
     for (final nf in spent) {
-      _byNf[_hex(nf)]?.spentAt = height;
+      _byNf[_hex(nf)]?.spentAt ??= height;
     }
     for (final MapEntry(key: k, value: (got, rho, slot)) in found.entries) {
       final n = r.notes[k];
@@ -591,6 +730,7 @@ class QrWalletLedger {
       _credits.add(c);
       _creditHeights.add(height);
     }
+    if (r.credits.isNotEmpty) _claimRoots[claimTree.size] = _hex(((served as Map)['template'] as Map)['claimRoot'] as Uint8List);
     for (final nf in r.claimNullifiers) {
       _seenClaimNullifiers.add(_hex(nf));
     }
@@ -603,6 +743,9 @@ class QrWalletLedger {
       _frontiers.removeWhere((h, _) => !_sizes.containsKey(h));
       _claimSizes[height] = claimTree.size;
       _claimSizes.removeWhere((h, _) => h != 0 && height - h > qrAnchorMaxDepth + qrAnchorStep);
+      // A root is an anchor until 73 blocks past the block before the next credit.
+      _claimRoots.removeWhere((size, _) =>
+          !claimSizesNamed.contains(size) && size < _creditHeights.length && height - _creditHeights[size] > qrAnchorMaxDepth + qrAnchorStep);
     }
     return r;
   }
@@ -648,6 +791,7 @@ class QrWalletLedger {
         timeMs: timeMs,
         made: madeBy[i] ?? const [],
         spent: spentBy[i] ?? const [],
+        pays: item['kind'] == qrKindSpend && spentBy[i] != null ? qrPrunedTxNotes([item]).single.first.cm : null,
       ));
     }
   }
@@ -657,6 +801,7 @@ class QrWalletLedger {
   /// this text is kept. The commitment, its claim nullifier and the secret are kept in the wallet
   /// file: a claim of the share's credit is proved with the secret.
   void importMinedShares(String text) {
+    _sumsDirty();
     final cks = qrClaimKeySecret(keys.sk);
     final tag = qrClaimKeyTag(cks);
     final parsed = qrMinedSharesFromText(text);
@@ -669,6 +814,7 @@ class QrWalletLedger {
     }
     _shareByCommitment.addAll(add);
     _shareSecrets.addAll(secrets);
+    shareRevision++;
   }
 
   /// The secret of the share with this commitment, when the wallet read it from a shares file.
@@ -703,22 +849,15 @@ class QrWalletLedger {
   /// Credits this wallet holds the share secret for, in the claim tree as the last block read
   /// left it (a claim's anchor may be any of the last 73 blocks, ledger.js: a share credited in
   /// a block is claimed in the next), and that a later block has not already collected. Read by
-  /// the UI: one pass over the credits, no tree work.
-  BigInt get claimable {
-    final held = claimTree.size;
-    var sum = BigInt.zero;
-    for (final c in _credits) {
-      final nf = _shareByCommitment[_hex(c.commitment)];
-      if (nf == null || _seenClaimNullifiers.contains(nf)) continue;
-      if (c.position < held) sum += c.amount;
-    }
-    return sum;
-  }
+  /// the UI: the sum of [claimableShares], kept as they are.
+  BigInt get claimable => _now.claimable ??= claimableShares.fold<BigInt>(BigInt.zero, (sum, s) => sum + s.amount);
 
   /// The shares [claimable] counts, one by one, in the order the chain credited them: those in
   /// the claim tree as the last block read left it (a claim's anchor may be any of the last 73
-  /// blocks, ledger.js).
-  List<QrClaimableShare> get claimableShares {
+  /// blocks, ledger.js). One pass over the credits for each state of the ledger, then kept.
+  List<QrClaimableShare> get claimableShares => _now.claimableShares ??= List.unmodifiable(_claimableShares());
+
+  List<QrClaimableShare> _claimableShares() {
     final held = claimTree.size;
     final out = <QrClaimableShare>[];
     for (var i = 0; i < _credits.length; i++) {
@@ -769,6 +908,7 @@ class QrWalletLedger {
         )
         .._frontiers = Map.of(_frontiers)
         .._shareSecrets = Map.of(_shareSecrets)
+        .._claimRoots = Map.of(_claimRoots)
         .._locks = locks.snapshot()
         .._landings = List.of(landings));
 
@@ -817,12 +957,14 @@ class QrWalletLedger {
   /// nothing changed.
   void restore(QrLedgerSnapshot s) {
     if (!holds(s)) throw QrError('qr_ledger_snapshot');
+    _sumsDirty();
     tree.restore(s._tree);
     claimTree.restore(s._claimTree);
     if (s.light) {
       // The chain's lists up to that block are the first part of this ledger's own.
       _credits.removeRange(s.creditCount, _credits.length);
       _creditHeights.removeRange(s.creditCount, _creditHeights.length);
+      _claimRoots.removeWhere((size, _) => size > s.creditCount);
       final seen = _seenClaimNullifiers.take(s.claimNullifierCount).toList();
       _seenClaimNullifiers
         ..clear()
@@ -834,6 +976,9 @@ class QrWalletLedger {
       _creditHeights
         ..clear()
         ..addAll(s._creditHeights!);
+      _claimRoots
+        ..clear()
+        ..addAll(s._claimRoots ?? const {});
       _seenClaimNullifiers
         ..clear()
         ..addAll(s._seenClaimNullifiers!);
@@ -884,7 +1029,95 @@ class QrWalletLedger {
     return h == null ? null : _frontiers[h];
   }
 
-  BigInt get spendable => spendableOf(qrSheAsset);
+  /// What a send, a lock or a merge built now is under; with `mode`, that Reserve action.
+  QrAnchorHold spendHold({String? mode}) {
+    final anchor = qrNewestAnchor(height + 1) ?? 0;
+    return QrAnchorHold(
+        at: height,
+        anchor: anchor,
+        size: _sizes[anchor],
+        lockSize: mode == null ? null : locks.anchorSizes[anchor],
+        voteIn: mode == 'vote' ? locks.voteEpoch : null,
+        withdrawIn: mode == 'withdraw' ? locks.nextEpoch : null);
+  }
+
+  /// What a claim of mined credit built now is under: the claim tree as the last block left it.
+  QrAnchorHold claimHold() => QrAnchorHold(at: height, anchor: height, size: claimTree.size, claim: true, root: _hex(claimTree.root()));
+
+  /// Whether the chain read has the claim tree a claim built under `hold` names: a node knows a claim's
+  /// anchor by its root (crypto/qr/ledger.js claimAnchorKnown), so on another branch the claim can be mined
+  /// just as long as a block of that branch left the same root. A root not known counts as the same.
+  bool claimRootStands(QrAnchorHold hold) {
+    final size = hold.size;
+    if (!hold.claim || size == null || size == 0) return true;
+    if (size > _credits.length) return false;
+    // A block with credits on both sides of that size: no block left a tree of it.
+    if (size < _credits.length && _creditHeights[size - 1] == _creditHeights[size]) return false;
+    final root = hold.root, here = claimRootAt(size);
+    return root == null || here == null || root == here;
+  }
+
+  /// The root (hex) of the claim tree of `size` credits on the chain read, or null when it is not known.
+  String? claimRootAt(int size) => size == claimTree.size ? _hex(claimTree.root()) : _claimRoots[size];
+
+  /// `root` is the claim tree's of `size` credits on the chain read: as [claimRootAt] had it when the
+  /// wallet file was written.
+  void knowClaimRoot(int size, String root) {
+    if (size > 0 && size <= _credits.length) _claimRoots.putIfAbsent(size, () => root);
+  }
+
+  /// `h` with its anchor and the size of its tree filled in, when the wallet file did not say: the
+  /// newest anchor it can have been under, and the size there (or at the first anchor after it that
+  /// this wallet still has: later than the truth at worst).
+  QrAnchorHold filled(QrAnchorHold h) {
+    if (h.claim || (h.anchor != null && h.size != null)) return h;
+    final anchor = h.anchor ?? h.at + 1 - qrAnchorMinDepth;
+    final kept = _sizes.keys.toList()..sort();
+    final own = kept.where((k) => k <= anchor && anchor - k < qrAnchorStep);
+    final after = kept.where((k) => k > anchor);
+    final from = own.isNotEmpty ? own.last : (after.isEmpty ? null : after.first);
+    return QrAnchorHold(at: h.at, anchor: anchor, size: from == null ? tree.size : _sizes[from], lockSize: h.lockSize, voteIn: h.voteIn, withdrawIn: h.withdrawIn);
+  }
+
+  /// The last block that can hold a transaction built under `hold`, as far as the blocks read tell: 73
+  /// past the last anchor with the root it names, for the node looks for that root among the anchors a
+  /// block may use (crypto/qr/ledger.js anchorKnown, lockAnchorKnown, claimAnchorKnown). `settled`: an
+  /// anchor with another root has been read, so it moves no more; until then each new anchor with the
+  /// same root moves it on. An anchor this wallet does not have counts as one with the same root. A
+  /// Reserve action needs both its roots, and a vote its ballot, a withdrawal its epoch: the soonest of
+  /// these ends it.
+  ({int block, bool settled}) lastMinable(QrAnchorHold hold) {
+    final by = _lastUnderAnchors(hold);
+    final vote = hold.voteIn, leave = hold.withdrawIn;
+    final end = vote != null ? locks.lastVoteBlock(vote) : (leave != null ? locks.lastBlockOf(leave) : null);
+    return end != null && end < by.block ? (block: end, settled: true) : by;
+  }
+
+  ({int block, bool settled}) _lastUnderAnchors(QrAnchorHold hold) {
+    final h = filled(hold);
+    final anchor = h.anchor ?? h.at, size = h.size;
+    if (h.claim) {
+      // The first credit past the tree it names came in the block that changed the root.
+      final changed = size == null ? anchor + 1 : (size < _creditHeights.length ? _creditHeights[size] : null);
+      return (block: qrLastMinable(max(anchor, changed == null ? height : changed - 1)), settled: changed != null);
+    }
+    ({int block, bool settled}) under(int size, Map<int, int> sizes) {
+      int? changed;
+      for (final e in sizes.entries) {
+        if (e.key > anchor && e.value != size && (changed == null || e.key < changed)) changed = e.key;
+      }
+      final last = changed == null ? height ~/ qrAnchorStep * qrAnchorStep : changed - qrAnchorStep;
+      return (block: qrLastMinable(max(anchor, last)), settled: changed != null);
+    }
+
+    final notes = under(size!, _sizes);
+    if (h.lockSize == null) return notes;
+    final lock = under(h.lockSize!, locks.anchorSizes);
+    if (notes.block == lock.block) return (block: notes.block, settled: notes.settled || lock.settled);
+    return notes.block < lock.block ? notes : lock;
+  }
+
+  BigInt get spendable => _now.spendable ??= spendableOf(qrSheAsset);
 
   /// The same sum for any asset: the unspent notes of that asset tag the newest anchor holds. A
   /// token's balance in the launchpad (R167) is this, so it is the chain's as Spendable is (C-519).
@@ -901,19 +1134,54 @@ class QrWalletLedger {
 
   /// Spendable less the notes at `held`: what a send can use while other sends are on their
   /// way (Technical Paper section 9; Owner ruling C-1223 P8).
-  BigInt spendableLess(Set<int> held) => spendableOf(qrSheAsset, exclude: held);
+  BigInt spendableLess(Set<int> held) {
+    if (held.isEmpty) return spendable;
+    final at = _now.spendableAt ??= _spendableAt();
+    return held.fold(spendable, (sum, position) => sum - (at[position] ?? BigInt.zero));
+  }
+
+  // The notes [spendable] counts: place in the tree -> value.
+  Map<int, BigInt> _spendableAt() {
+    final h = qrNewestAnchor(height + 1);
+    final held = h == null ? 0 : _sizes[h]!;
+    final she = qrSheAsset;
+    return {
+      for (final n in notes)
+        if (n.spentAt == null && n.position < held && _same(n.asset, she)) n.position: n.value,
+    };
+  }
+
+  /// This wallet's notes of the commitment `cm` (hex), spent ones included; none when no block
+  /// read holds it.
+  List<QrOwnNote> notesOf(String cm) => (_now.byCm ??= _byCm())[cm] ?? const [];
+
+  Map<String, List<QrOwnNote>> _byCm() {
+    final by = <String, List<QrOwnNote>>{};
+    for (final n in notes) {
+      (by[_hex(n.cm)] ??= []).add(n);
+    }
+    return by;
+  }
+
+  /// The places in the tree of this wallet's notes a block has spent.
+  Set<int> get spentPlaces => _now.spentPlaces ??= Set.unmodifiable({
+        for (final n in notes)
+          if (n.spentAt != null) n.position,
+      });
 
   /// Unspent SHE with nine confirmations that no allowed anchor holds yet (Technical Paper,
   /// "Anchors and timing"): it waits at most 7 blocks, then it is Spendable.
-  BigInt get anchoring => _waiting(confirmed: true);
+  BigInt get anchoring => _now.anchoring ??= _waiting(confirmed: true);
 
   /// Unspent SHE short of nine confirmations.
-  BigInt get pending => _waiting(confirmed: false);
+  BigInt get pending => _now.pending ??= _waiting(confirmed: false);
 
   /// The same SHE block by block, oldest first: the height of the block, what it holds for this
   /// wallet, and its whole confirmations so far (1 when it is the tip). Read from the chain's own
   /// blocks as [pending] is; it shows where Pending stands and moves no figure.
-  List<({int height, BigInt value, int confirmations})> get pendingByBlock {
+  List<({int height, BigInt value, int confirmations})> get pendingByBlock => _now.pendingByBlock ??= List.unmodifiable(_pendingByBlock());
+
+  List<({int height, BigInt value, int confirmations})> _pendingByBlock() {
     final h = qrNewestAnchor(height + 1);
     final held = h == null ? 0 : _sizes[h]!;
     final she = qrSheAsset;
@@ -925,6 +1193,29 @@ class QrWalletLedger {
     }
     final heights = sums.keys.toList()..sort();
     return [for (final at in heights) (height: at, value: sums[at]!, confirmations: height - at + 1)];
+  }
+
+  /// Every block that holds unspent SHE of this wallet the newest anchor does not hold yet
+  /// (Pending and Anchoring together), oldest first: its height, what it holds, its whole
+  /// confirmations (1 when it is the tip), and the blocks left until it is Spendable
+  /// ([qrBlocksUntilHeld]). Read from the chain's blocks as [pending] and [anchoring] are.
+  List<({int height, BigInt value, int confirmations, int blocksLeft})> get waitingByBlock => _now.waitingByBlock ??= List.unmodifiable(_waitingByBlock());
+
+  List<({int height, BigInt value, int confirmations, int blocksLeft})> _waitingByBlock() {
+    final h = qrNewestAnchor(height + 1);
+    final held = h == null ? 0 : _sizes[h]!;
+    final she = qrSheAsset;
+    final sums = <int, BigInt>{};
+    for (final n in notes) {
+      // A note of no value (the change of a send that left none) waits for nothing.
+      if (n.spentAt != null || n.value == BigInt.zero || n.position < held || !_same(n.asset, she)) continue;
+      sums[n.height] = (sums[n.height] ?? BigInt.zero) + n.value;
+    }
+    final heights = sums.keys.toList()..sort();
+    return [
+      for (final at in heights)
+        (height: at, value: sums[at]!, confirmations: height - at + 1, blocksLeft: qrBlocksUntilHeld(at, height)),
+    ];
   }
 
   /// The unspent SHE the newest anchor does not hold, by whether it has nine confirmations.

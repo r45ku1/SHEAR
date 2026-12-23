@@ -6,13 +6,13 @@
 // (QrWalletController.handedTxs), and from the node's yes as a waiting transaction (waitingTxs;
 // the Shearview History rows "waiting for block" read those, C-1269). Their change is one line
 // under the Continuum figures: "Pending change: <amount> SHE · being sent", then "· waiting for
-// block". The line is no figure: Spendable, Pending, Anchoring, Claimable and every other figure
-// are the chain's alone, exactly as before (C-519). A refusal, a failed proof or a hand-in with no
-// answer takes the line away in the same step that frees the notes. The line goes in the very
+// block", or "· may still land" after a hand-in with no answer. The line is no figure: Spendable, Pending, Anchoring, Claimable and every other figure
+// are the chain's alone, exactly as before (C-519). A refusal or a failed proof takes the line
+// away in the same step that frees the notes. The line goes in the very
 // round the block that holds the change is read, when the change is in Pending; it goes when the
-// hold of the spent notes ends (qrSendHoldBlocks) with no block. The records are in memory only:
-// a wallet opened again, or restored from its seed, before the block shows no line, and the block
-// then shows the change as Pending.
+// hold of the spent notes ends with no block (once none can hold it any more: qr_send_hold_test.dart).
+// The records are in the wallet file: a wallet opened again before the block shows the line; one
+// restored from its seed shows none, and the block then shows the change as Pending.
 //
 // Over the real QrWalletController and QrWalletSync, with blocks the test makes on a ledger of the
 // wallet's own seed (the wallet's coins come from its own mined claims) and a stand-in node on the
@@ -36,7 +36,9 @@ import 'package:shear_wallet/qr/qr_private_codes.dart';
 import 'package:shear_wallet/qr/qr_reserve.dart';
 import 'package:shear_wallet/qr/qr_reserve_build.dart';
 import 'package:shear_wallet/qr/qr_send_panel.dart' show kQrSendLevy;
+import 'package:shear_wallet/qr/qr_spend.dart' show qrBuildSpend;
 import 'package:shear_wallet/qr/qr_suite.dart';
+import 'package:shear_wallet/shear_confirm_pie.dart' show ConfirmVortex;
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
 import 'package:shear_wallet/qr/qr_wallet_controller.dart';
 import 'package:shear_wallet/qr/qr_wallet_ffi.dart' show qrWalletOpenLibrary;
@@ -49,6 +51,7 @@ import 'package:shear_wallet/shear_ledger.dart';
 import 'package:shear_wallet/shear_session.dart';
 import 'package:shear_wallet/shear_theme.dart';
 
+import 'support/qr_test_chain.dart' show testStrangerItem;
 import 'support/sealed_book.dart' show SealedBook, sealedNoteOn;
 
 /// STEP 4 switch: the test through the real Continuum screen (lib/main.dart) runs once the
@@ -207,11 +210,12 @@ _Chain _chainWith(QrWalletKeys keys, List<BigInt> notes, {required QrChainPoint 
   return chain;
 }
 
-QrWalletController _controller(QrWalletSync sync, _Node node, {Future<void> Function(Map<String, Object?> state)? save}) => QrWalletController(
+QrWalletController _controller(QrWalletSync sync, _Node node, {Future<void> Function(Map<String, Object?> state)? save, Object? handed}) => QrWalletController(
       sync: sync,
       nodes: () => [const QrNodeAddress('own', 30604, ownMachine: true)],
       connect: (_) async => node,
       save: save ?? (_) async {},
+      handed: handed,
     );
 
 QrWalletSync _freshSync(QrWalletKeys keys) =>
@@ -449,7 +453,7 @@ void main() {
     w.c.dispose();
   });
 
-  test('(d) the line shows from the hold; a refusal, a failed proof or a hand-in with no answer takes it away in the same step that frees the note: never Spendable back with the line on, never the line gone with Spendable down', () async {
+  test('(d) the line shows from the hold; a failed proof takes it away in the same step that frees the note, and a hand-in with no answer, or refused, keeps both: never Spendable back with the line on, never the line gone with Spendable down', () async {
     final w = owner(seed: 0x55);
     await toTip(w.c);
     final before = _figures(w.c);
@@ -464,21 +468,17 @@ void main() {
 
     w.c.addListener(look);
     final other = qrMainPayCode(QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x5e), addressIndex: 0);
-    // The node refuses.
-    w.node.answer = const QrSubmitAnswer(false, 'lock_proof:binding');
-    expect(await refusal(w.c.lock(locks: 5, unit: 1, fee: _levy, book: _book, prove: _prove)), 'qr_lock_refused:lock_proof:binding');
+    // The proof fails.
+    expect(await refusal(w.c.lock(locks: 5, unit: 1, fee: _levy, book: _book, prove: (_) async => throw QrError('qr_prover_failed'))), 'qr_prover_failed');
     expect(told, 2, reason: 'told once when the note is held and the line shows, once when both go');
     expect(w.c.handedTxs, isEmpty);
     expect(w.c.pendingChange, BigInt.zero);
     expect(_figures(w.c), before, reason: 'the note is free again');
-    expect(await refusal(w.c.send(to: other, amount: _she, fee: _levy, book: _book, prove: _prove)), 'qr_send_refused:lock_proof:binding');
-    expect(w.c.handedTxs, isEmpty);
-    // The proof fails: nothing is handed in.
-    w.node.answer = const QrSubmitAnswer(true, null);
-    expect(await refusal(w.c.lock(locks: 5, unit: 1, fee: _levy, book: _book, prove: (_) async => throw QrError('qr_prover_failed'))), 'qr_prover_failed');
+    expect(await refusal(w.c.send(to: other, amount: _she, fee: _levy, book: _book, prove: (_) async => throw QrError('qr_prover_failed'))), 'qr_prover_failed');
+    expect(w.node.handed, isEmpty);
     expect(w.c.handedTxs, isEmpty);
     expect(_figures(w.c), before);
-    // The node takes the hand-in and never answers: the wallet gives up on it.
+    // The node takes the hand-in and never answers: it may still land, so its note stays held.
     w.node.silent = true;
     var timedOut = false;
     try {
@@ -488,14 +488,17 @@ void main() {
     }
     expect(timedOut, isTrue);
     w.node.silent = false;
-    expect(w.c.handedTxs, isEmpty);
-    expect(w.c.waitingTxs, isEmpty);
-    expect(w.c.pendingChange, BigInt.zero);
-    expect(w.c.spendable, w.c.sync.ledger.spendable);
-    // The wallet dials again, and a lock the node takes: building, then waiting, the line on all through.
+    final lost = w.c.handedTxs.single;
+    expect(lost.state, QrHandedState.unanswered);
+    expect(w.c.waitingTxs, isEmpty, reason: 'no node is known to have it');
+    expect(w.c.pendingChange, lost.change);
+    expect(w.c.spendable, BigInt.from(25) * _she);
+    expect(qrPendingChangeLineOf(w.c.handedTxs), 'Pending change: ${sheText(lost.change)} SHE · may still land');
+    // The wallet dials again, and a send the node takes from another coin: the line on all through.
     await w.c.round();
-    final made = await w.c.lock(locks: 5, unit: 1, fee: _levy, book: _book, prove: _prove);
+    final made = await w.c.send(to: other, amount: _she, fee: _levy, book: _book, prove: _prove);
     expect(w.c.waitingTxs.single.change, made.change);
+    expect(qrPendingChangeLineOf(w.c.handedTxs), 'Pending change: ${sheText(lost.change + made.change)} SHE · 2 transactions on their way');
     w.c.removeListener(look);
     expect(bad, isEmpty);
     w.c.dispose();
@@ -530,15 +533,19 @@ void main() {
     w.c.dispose();
   });
 
-  test('(e) a transaction that never lands: the line goes when the hold of its note ends (41 blocks), and Spendable has the note again', () async {
+  test('(e) a transaction that never lands: the line goes when the hold of its note ends (no block can hold it any more), and Spendable has the note again', () async {
     final w = owner(seed: 0x56);
     await toTip(w.c);
     final all = w.c.spendable!;
     final made = await w.c.lock(locks: 5, unit: 1, fee: _levy, book: _book, prove: _prove);
-    w.chain.empty(25 + qrSendHoldBlocks);
+    // Built at 25 under the anchor after block 16; the one after block 24 has the same root, the next
+    // one has a stranger's note.
+    const last = 24 + qrAnchorMaxDepth;
+    w.chain.add(items: [testStrangerItem(26)]);
+    w.chain.empty(last);
     await w.c.round();
-    expect(w.c.sync.ledger.height, 25 + qrSendHoldBlocks);
-    expect(w.c.pendingChange, made.change, reason: 'still held at 40 blocks');
+    expect(w.c.sync.ledger.height, last);
+    expect(w.c.pendingChange, made.change, reason: 'still held at its last block');
     expect(w.c.spendable, all - _big);
     w.chain.add();
     await w.c.round();
@@ -569,7 +576,7 @@ void main() {
     w.c.dispose();
   });
 
-  test('(g) the wallet opened again, or restored from its seed, before the block: no line, the same figures; the block then shows the change as Pending', () async {
+  test('(g) before the block, the wallet opened again keeps the line and the hold; restored from its seed it shows no line and the chain\'s whole sum; the block then shows the change as Pending', () async {
     final keys = QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x58);
     final chain = _chainWith(keys, [_big, BigInt.from(15) * _she, BigInt.from(10) * _she], genesis: _regtest.genesis, book: _book, reserve: _regtest.reserve, levy: _levy);
     final node = _Node(chain);
@@ -583,13 +590,17 @@ void main() {
     final reopened = _controller(
       QrWalletSync.resume(saved!, keys: keys, genesis: _regtest.genesis, hash: (_) => null, nowMs: () => _now, book: _book),
       node,
+      handed: saved!['handed'],
     );
     await toTip(reopened);
     // Restored from the seed: the chain read from its start.
     final restored = _controller(_freshSync(keys), node);
     await toTip(restored);
-    for (final x in [reopened, restored]) {
-      expect(x.waitingTxs, isEmpty, reason: 'the waiting transactions are not in the wallet file');
+    expect(reopened.waitingTxs, hasLength(1), reason: 'the wallet file has it');
+    expect(qrPendingChangeLineOf(reopened.handedTxs), qrPendingChangeLineOf(c.handedTxs));
+    expect(_figures(reopened), _figures(c));
+    for (final x in [restored]) {
+      expect(x.waitingTxs, isEmpty, reason: 'the seed does not know of it');
       expect(x.pendingChange, BigInt.zero);
       expect(qrPendingChangeLineOf(x.handedTxs), isNull);
       expect(x.spendable, c.sync.ledger.spendable, reason: 'nothing held: Spendable is the chain\'s whole sum');
@@ -598,7 +609,6 @@ void main() {
       expect(x.claimable, c.claimable);
       expect(x.locked, c.locked);
     }
-    expect(_figures(reopened), _figures(restored));
     chain.add(items: [node.handed.single]);
     for (final x in [c, reopened, restored]) {
       await x.round();
@@ -742,6 +752,8 @@ void main() {
       expect(qrPendingChangeText(BigInt.from(5) * _she, building: 2), 'Pending change: 5 SHE · 2 transactions being sent');
       expect(qrPendingChangeText(BigInt.from(5) * _she, waiting: 1, building: 1), 'Pending change: 5 SHE · 2 transactions on their way');
       expect(qrPendingChangeText(BigInt.from(5) * _she, waiting: 2, building: 1), 'Pending change: 5 SHE · 3 transactions on their way');
+      expect(qrPendingChangeText(BigInt.from(5) * _she, unanswered: 1), 'Pending change: 5 SHE · may still land');
+      expect(qrPendingChangeText(BigInt.from(5) * _she, unanswered: 2), 'Pending change: 5 SHE · 2 transactions on their way');
       expect(qrPendingChangeText(BigInt.zero, waiting: 1), isNull);
       expect(qrPendingChangeText(null, building: 1), isNull, reason: 'an amount not known is no line, never 0');
       expect(qrPendingChangeText(BigInt.one), isNull);
@@ -859,6 +871,180 @@ void main() {
     expect(oldRowWouldShow(), isTrue, reason: 'control: still so at the tip of the new chain');
     expect(node.handed, isEmpty, reason: 'control: nothing is handed in on the new chain');
     expect(find.byKey(kQrPendingChangeKey), findsNothing, reason: 'no old-chain figure on the new chain, and never two widgets with one key');
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !screenOn);
+
+  // Owner orders of 21 Dec 2026: the Continuum home card lists what waits to be Spendable in an
+  // aligned table, each coin with the ring of stars that light one by one per confirmation (the
+  // ConfirmVortex of the old chain's Pending rows), and an exact countdown of the blocks until it
+  // is Spendable: nine confirmations and then the next anchor (a multiple of 8 blocks), never a
+  // vague "up to 7 blocks".
+  // Round 2, FUX P3-8 and P3-3: while the wallet merges coins for a lock the user pressed, the
+  // home card says so (Spendable went down and transactions wait for a block with nothing sent),
+  // and it does not call those merges the wallet's own.
+  testWidgets('Continuum home card: while the wallet merges coins for a lock, the card says what the merging is for', (tester) async {
+    final session = await _session(tester);
+    final net = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero);
+    final keys = QrWalletKeys.fromSeed(session.identity!.seedBytes);
+    final chain = _chainWith(keys, [BigInt.two * _she, BigInt.from(60000000000), BigInt.from(60000000000)], genesis: net.genesis, book: net.book, reserve: net.reserve, levy: kQrSendLevy);
+    final node = _Node(chain);
+    await _pumpApp(tester, session, net, () => node);
+    await _atTip(tester, 25);
+    expect(find.byKey(const Key('qr-goal-merge')), findsNothing, reason: 'control: nothing is merged yet');
+    // Vortex: one lock of pi SHE. Two coins cannot carry it: the wallet merges two first.
+    await tester.tap(_dest(3));
+    await _pumpUntil(tester, () => find.byKey(const Key('reserve-lock-sets')).evaluate().isNotEmpty);
+    await tester.ensureVisible(find.byKey(const Key('reserve-lock')));
+    await tester.tap(find.byKey(const Key('reserve-lock')));
+    expect(await _pumpUntil(tester, () => node.handed.length == 1), isTrue, reason: 'control: one merge is handed in');
+    await tester.tap(_dest(0));
+    expect(await _pumpUntil(tester, () => find.byKey(const Key('qr-goal-merge')).evaluate().isNotEmpty), isTrue, reason: 'the home card says the wallet is merging');
+    expect(_text(tester, const Key('qr-goal-merge')), startsWith('Merging your coins for this lock: step 1 of 1 is on its way.'));
+    expect(find.byKey(const Key('qr-self-merge')), findsNothing, reason: 'a merge for the lock is not a merge of the wallet\'s own');
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !screenOn);
+
+  // Round 3, FUX P2-3: the merged coin is kept for the lock, so its row does not count down to
+  // Spendable: at the end of that count Spendable did not grow, and the coin was in no row and no
+  // figure through the drawn wait.
+  testWidgets('Continuum home card: a coin merged for a lock is said to be kept for it, never to be Spendable in so many blocks', (tester) async {
+    final session = await _session(tester);
+    final net = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero);
+    final keys = QrWalletKeys.fromSeed(session.identity!.seedBytes);
+    final two = BigInt.two * _she;
+    final chain = _chainWith(keys, [two, BigInt.from(60000000000), BigInt.from(60000000000)], genesis: net.genesis, book: net.book, reserve: net.reserve, levy: kQrSendLevy);
+    final node = _Node(chain);
+    await _pumpApp(tester, session, net, () => node);
+    await _atTip(tester, 25);
+    await tester.tap(_dest(3));
+    await _pumpUntil(tester, () => find.byKey(const Key('reserve-lock-sets')).evaluate().isNotEmpty);
+    await tester.ensureVisible(find.byKey(const Key('reserve-lock')));
+    await tester.tap(find.byKey(const Key('reserve-lock')));
+    expect(await _pumpUntil(tester, () => node.handed.length == 1), isTrue, reason: 'control: one merge is handed in');
+    await tester.tap(_dest(0));
+    final merged = '${sheText(BigInt.from(120000000000) - kQrSendLevy)} SHE';
+    chain.add(items: [node.handed.removeLast()]);
+    await _atTip(tester, 26);
+    expect(_text(tester, const Key('qr-pending-amount-0')), merged, reason: 'control: the row is the merged coin\'s');
+    // Block 26 is held by the anchor after block 32, which a block may use from block 41.
+    expect(_text(tester, const Key('qr-pending-left-0')), 'Kept for the merging · ready in 14 blocks');
+    chain.empty(39);
+    await _atTip(tester, 39);
+    expect(_text(tester, const Key('qr-pending-left-0')), 'Kept for the merging · ready in 1 block');
+    chain.empty(40);
+    await _atTip(tester, 40);
+    expect(tester.widget<Text>(find.byKey(const Key('qr-spendable'))).data, '${sheText(two)} SHE', reason: 'the merged coin is the lock\'s, not Spendable');
+    expect(_text(tester, const Key('qr-goal-merge')), contains('$merged of merged coin is kept for it, and is not in Spendable.'));
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !screenOn);
+
+  // Round 3, FUX P3-8b. A guard: it passes with the code the lane read, and fails when the home
+  // card no longer shows the line.
+  testWidgets('Continuum home card: while the wallet merges two coins by itself, the card says why Spendable went down', (tester) async {
+    final session = await _session(tester);
+    final net = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero);
+    final keys = QrWalletKeys.fromSeed(session.identity!.seedBytes);
+    final chain = _chainWith(keys, List.filled(12, BigInt.from(35000000000)), genesis: net.genesis, book: net.book, reserve: net.reserve, levy: kQrSendLevy);
+    final node = _Node(chain);
+    int? savedFirst;
+    node.onSubmit = () => savedFirst = (session.qrState?['handed'] as List?)?.length;
+    await _pumpApp(tester, session, net, () => node);
+    await _atTip(tester, 25);
+    expect(find.byKey(const Key('qr-self-merge')), findsNothing, reason: 'control: nothing is merged yet');
+    // Quiet for a drawn 30 to 60 rounds of 10 s: the clock's own rounds.
+    for (var i = 0; i < 80 && find.byKey(const Key('qr-self-merge')).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(seconds: 10));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    }
+    // The card says it from the build on, when Spendable goes down. The merge is written to the wallet
+    // file before the node is handed it (Owner decision, 22 Dec 2026), and that write is a real one, off
+    // this isolate: it takes real time, not the clock's.
+    expect(find.byKey(const Key('qr-self-merge')), findsOneWidget);
+    expect(await _pumpUntil(tester, () => node.handed.isNotEmpty), isTrue, reason: 'control: the merge is handed in once the file has it');
+    expect(node.handed.length, 1, reason: 'control: one merge of the wallet\'s own');
+    expect(savedFirst, 1, reason: 'the state given to the wallet file had it before the node did');
+    expect(find.byKey(const Key('qr-self-merge')), findsOneWidget);
+    expect(_text(tester, const Key('qr-self-merge')), startsWith('The wallet is merging two of your coins into one,'));
+    expect(find.byKey(const Key('qr-goal-merge')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !screenOn);
+
+  // Round 3, PA-16: the quiet spell before a merge of the wallet's own is time (30 to 60 rounds of
+  // 10 s). A click back into the window reads the chain, and is no such round: counted, the merge
+  // came early and at the very moment the user came back.
+  testWidgets('regained focus does not count towards the wallet\'s own merge', (tester) async {
+    final session = await _session(tester);
+    final net = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero);
+    final keys = QrWalletKeys.fromSeed(session.identity!.seedBytes);
+    final chain = _chainWith(keys, List.filled(12, BigInt.from(35000000000)), genesis: net.genesis, book: net.book, reserve: net.reserve, levy: kQrSendLevy);
+    final node = _Node(chain);
+    await _pumpApp(tester, session, net, () => node);
+    await _atTip(tester, 25);
+    for (var i = 0; i < 61; i++) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      // No time passes on the app's clock: every round here is a focus round, run to its end.
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump();
+    }
+    expect(tester.takeException(), isNull);
+    expect(node.handed, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !screenOn);
+
+  testWidgets('Continuum home card: coins on their way in an aligned table, each with its ring of stars and the exact blocks until Spendable', (tester) async {
+    final session = await _session(tester);
+    final net = qrDefaultNetwork(regtestGenesisTimeMs: BigInt.zero);
+    final keys = QrWalletKeys.fromSeed(session.identity!.seedBytes);
+    final fifteen = BigInt.from(15) * _she;
+    final chain = _chainWith(keys, [_big, fifteen], genesis: net.genesis, book: net.book, reserve: net.reserve, levy: kQrSendLevy);
+    int at(BigInt value) => chain.maker.notes.firstWhere((n) => n.value == value).position;
+    // Block 26: a lock's change comes back; block 27: a send to itself makes two notes.
+    final locked = qrBuildLock(ledger: chain.maker, locks: 5, unit: 0, fee: kQrSendLevy, book: net.book, positions: [at(_big)]);
+    chain.add(items: [locked.wireItem(Uint8List(0))]);
+    final moved = qrBuildSpend(ledger: chain.maker, to: qrMainPayCode(keys, addressIndex: 0), amount: _she, fee: kQrSendLevy, book: net.book, positions: [at(fifteen)]);
+    chain.add(items: [moved.wireItem(Uint8List(0))]);
+    final node = _Node(chain);
+    await _pumpApp(tester, session, net, () => node);
+    await _atTip(tester, 27);
+    // Two rows, one a block, oldest first.
+    for (final i in [0, 1]) {
+      expect(find.byKey(Key('qr-pending-ring-$i')), findsOneWidget, reason: 'row $i has its ring of stars');
+    }
+    expect(tester.widget<ConfirmVortex>(find.byKey(const Key('qr-pending-ring-0'))).filled, 2, reason: 'block 26 at tip 27: two stars lit');
+    expect(tester.widget<ConfirmVortex>(find.byKey(const Key('qr-pending-ring-1'))).filled, 1);
+    // Blocks 26 and 27 are held by the anchor after block 32, which a block may use from block 41:
+    // Spendable at tip 40, 13 blocks from tip 27.
+    expect(_text(tester, const Key('qr-pending-left-0')), 'Spendable in 13 blocks');
+    expect(_text(tester, const Key('qr-pending-left-1')), 'Spendable in 13 blocks');
+    expect(_text(tester, const Key('qr-pending-amount-0')), '${sheText(locked.change)} SHE');
+    expect(_text(tester, const Key('qr-pending-amount-1')), '${sheText(fifteen - kQrSendLevy)} SHE');
+    // The columns line up: the rings, the amounts (right edges) and the countdowns start alike.
+    double x(String key, {bool right = false}) => right ? tester.getTopRight(find.byKey(Key(key))).dx : tester.getTopLeft(find.byKey(Key(key))).dx;
+    expect(x('qr-pending-ring-0'), x('qr-pending-ring-1'));
+    expect(x('qr-pending-amount-0', right: true), x('qr-pending-amount-1', right: true));
+    expect(x('qr-pending-left-0'), x('qr-pending-left-1'));
+    expect(find.textContaining('up to 7 blocks'), findsNothing, reason: 'never a vague wait');
+    // Copy and Show QR code sit side by side under the pay code, not stacked.
+    final copy = find.byKey(const Key('qr-pay-code-copy')).first;
+    final qr = find.byKey(const Key('qr-pay-code-qr-toggle')).first;
+    expect(tester.getTopLeft(copy).dy, tester.getTopLeft(qr).dy);
+    expect(tester.getTopRight(copy).dx, lessThan(tester.getTopLeft(qr).dx));
+    // Tip 35: nine confirmations and more; both wait for the anchor, the ring full, 5 blocks left.
+    chain.empty(35);
+    await _atTip(tester, 35);
+    expect(tester.widget<ConfirmVortex>(find.byKey(const Key('qr-pending-ring-1'))).filled, 9);
+    expect(_text(tester, const Key('qr-pending-left-0')), 'Spendable in 5 blocks');
+    expect(_text(tester, const Key('qr-anchoring')), 'Anchoring  ${sheText(locked.change + fifteen - kQrSendLevy)} SHE · Spendable in 5 blocks');
+    expect(find.textContaining('up to 7 blocks'), findsNothing);
+    // Tip 40: Spendable; the rows are gone.
+    chain.empty(40);
+    await _atTip(tester, 40);
+    expect(find.byKey(const Key('qr-pending-ring-0')), findsNothing);
+    expect(tester.widget<Text>(find.byKey(const Key('qr-spendable'))).data, '${sheText(locked.change + fifteen - kQrSendLevy)} SHE');
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !screenOn);
 }

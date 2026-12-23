@@ -1,5 +1,7 @@
 # View key and watch-only audit
 
+**History.** This file describes the earlier v12 test chain. The `shear` commands it names belong to the old command-line wallet, which is no longer built or shipped.
+
 The view key is the wallet's scan secret (`shear-view-v1` over the spend seed). Export it from Closure or `shear view-key export` only after the warning. The file is the export. It is not written to logs and it is not sent anywhere.
 
 The export is `svk1…`. It carries the view key, the public spend key, and the rest-frame hash. It does not carry the spend seed or the admit base scalar. `shear view-key export` refuses an existing `--out` path and the session file. The token is created at mode 0600 and linked into place.

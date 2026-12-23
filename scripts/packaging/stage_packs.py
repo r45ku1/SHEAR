@@ -45,7 +45,7 @@ def quoted_const(path: Path, name: str) -> str:
 
 
 def wallet_pin() -> str:
-    return quoted_const(SRC / "wallet" / "lib" / "shear_cli.dart", "kCliVersion")
+    return quoted_const(SRC / "wallet" / "lib" / "main.dart", "kWalletVersion")
 
 
 def copy_file(src: Path, dest: Path, mode: int | None = None) -> None:
@@ -77,16 +77,12 @@ def find_libsodium() -> Path:
 def install_prefix() -> None:
     if PREFIX.exists():
         shutil.rmtree(PREFIX)
-    (PREFIX / "bin").mkdir(parents=True)
+    PREFIX.mkdir(parents=True)
     release_notices.copy_notices(str(PREFIX / DOC), str(SRC))
 
     # The node and ShearK-Miner ship in the Shear Sentinel pack (sentinel/pack/build_linux.sh).
+    # No command-line wallet is built or shipped: the desktop app is the only wallet here.
     licensed: list[Path] = []
-    cli = Path(os.environ.get("SHEAR_CLI_BIN", "/tmp/shear-cli"))
-    if not cli.is_file():
-        raise SystemExit(f"wallet CLI binary missing: {cli}")
-    copy_file(cli, PREFIX / "bin" / "shear", 0o755)
-
     if DESKTOP:
         bundle = SRC / "wallet" / "build" / "linux" / "x64" / "release" / "bundle"
         binary = bundle / "shear_wallet"
@@ -171,13 +167,7 @@ def collect_members() -> None:
         "Extract onto /opt/shear-v12 (the systemd units use that prefix).\n"
         "Built in the matching distro image. Do not copy a pack onto another distro.\n"
     )
-    specs = [
-        (
-            f"shear-wallet-{wallet}-{DISTRO}-cli.tar.gz",
-            ["bin/shear"],
-            common + f"Wallet CLI {wallet}. Check with: /opt/shear-v12/bin/shear version\n",
-        ),
-    ]
+    specs = []
     if DESKTOP:
         specs.append(
             (

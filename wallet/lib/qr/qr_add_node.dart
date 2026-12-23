@@ -7,7 +7,7 @@ import 'qr_closest.dart';
 
 const String kQrOwnNode = 'My own node';
 
-/// The four public Sentinels, then "My own node".
+/// The public Sentinel, then "My own node".
 List<String> qrPublicNodeChoices() => [
       for (final host in qrPublicSentinelHosts) '$host:$qrPublicSentinelPort',
       kQrOwnNode,
@@ -17,15 +17,13 @@ class QrAddNodeFields extends StatelessWidget {
   const QrAddNodeFields({
     super.key,
     required this.selection,
-    required this.closest,
     required this.onSelection,
     required this.ownNode,
     required this.onAdd,
   });
 
-  /// The user's pick, or null until they pick. [closest] shows until then.
-  final String? selection;
-  final String? closest;
+  /// The choice shown: one of [qrPublicNodeChoices].
+  final String selection;
   final ValueChanged<String> onSelection;
   final TextEditingController ownNode;
   final VoidCallback onAdd;
@@ -33,8 +31,7 @@ class QrAddNodeFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final choices = qrPublicNodeChoices();
-    final selected = selection ?? closest;
-    final shown = selected != null && choices.contains(selected) ? selected : null;
+    final shown = choices.contains(selection) ? selection : null;
     final own = shown == kQrOwnNode;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

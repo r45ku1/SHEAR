@@ -5,12 +5,15 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'package:cryptography/cryptography.dart' show SecretBoxAuthenticationError;
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import 'package:path/path.dart' as p;
 
+import 'qr/qr_closest.dart';
+import 'qr/qr_outbox.dart';
 import 'qr/qr_worker_tag_rule.dart';
 import 'shear_closure.dart';
 import 'shear_public_confirm.dart';
@@ -470,15 +473,18 @@ SessionFileMark sessionFileMarkOf(File file) {
 /// session loaded it (CA-R12-1).
 const String kErrSessionChanged = 'session_changed';
 
-SessionFileMark writeSessionFile(String path, Map<String, dynamic> env) {
+SessionFileMark writeSessionFile(String path, Map<String, dynamic> env) =>
+    // The same bytes writeStringSync wrote (UTF-8 of the JSON envelope).
+    _writeWhole(path, utf8.encode(jsonEncode(env)));
+
+// Writes `bytes` to `path`, whole or not at all.
+SessionFileMark _writeWhole(String path, Uint8List bytes) {
   final file = File(path);
   file.parent.createSync(recursive: true);
   // The whole new session goes to a temp file of this writer's own, is
   // flushed, then replaces the old one: a kill or a full disk mid-write
   // leaves the last sealed session whole (CA-R11-1).
   final tmp = File('$path.$pid.${identityHashCode(Isolate.current)}.tmp');
-  // The same bytes writeStringSync wrote (UTF-8 of the JSON envelope).
-  final bytes = utf8.encode(jsonEncode(env));
   try {
     final raf = tmp.openSync(mode: FileMode.write);
     try {
@@ -497,6 +503,150 @@ SessionFileMark writeSessionFile(String path, Map<String, dynamic> env) {
   fsyncSessionDirectory(file.parent.path);
   final take = bytes.length < kSessionMarkBytes ? bytes.length : kSessionMarkBytes;
   return (length: bytes.length, head: latin1.decode(bytes.sublist(0, take)));
+}
+
+// ---- The outbox's files (qr/qr_outbox.dart), each sealed as the wallet file is, with its key ----
+
+/// How old a file no transaction names must be before it is cleared: a younger one may be of a transaction
+/// about to be named, by this wallet or by another window on the same file.
+const Duration kOutboxOrphanAge = Duration(minutes: 10);
+
+/// Each file is padded to a multiple of this before it is sealed: how long a transaction is tells its kind
+/// (a claim of mined credit says that this wallet mines), and the size of a file is there for anybody who has
+/// the disk. All of today's kinds fit in one.
+const int kOutboxPad = 1 << 20;
+
+// What a file holds: the sealing's head, a line of JSON, then the sealed bytes as they are (not as text). Sealed
+// is the length of the transaction (4 bytes, the lowest first), the transaction, and zeros up to the next
+// multiple of [kOutboxPad]. A file of v11.3.0's test builds is JSON altogether, with no line end in it.
+const int _newline = 0x0a;
+
+Future<Uint8List> _outboxSealed(Uint8List bytes, ShearLockKey key) async {
+  final whole = (4 + bytes.length + kOutboxPad - 1) ~/ kOutboxPad * kOutboxPad;
+  final clear = Uint8List(whole);
+  ByteData.sublistView(clear).setUint32(0, bytes.length, Endian.little);
+  clear.setAll(4, bytes);
+  final (:head, :ct) = await ShearLock.sealBytes(clear, key);
+  return (BytesBuilder(copy: false)
+        ..add(utf8.encode(jsonEncode(head)))
+        ..addByte(_newline)
+        ..add(ct))
+      .takeBytes();
+}
+
+// The transaction in the file `raw`; null when `key` is not the one it is sealed with. It throws for a file that
+// is damaged.
+Future<Uint8List?> _outboxOpened(Uint8List raw, ShearLockKey key) async {
+  final cut = raw.indexOf(_newline);
+  final head = jsonDecode(utf8.decode(cut < 0 ? raw : Uint8List.sublistView(raw, 0, cut))) as Map<String, dynamic>;
+  if (!key.opens(head)) return null;
+  if (cut < 0) return base64Decode((await ShearLock.openKeeping(head, '', key: key)).plain['bytes'] as String);
+  final clear = await ShearLock.openBytes(head, Uint8List.sublistView(raw, cut + 1), key);
+  final length = ByteData.sublistView(clear).getUint32(0, Endian.little);
+  return Uint8List.sublistView(clear, 4, 4 + length);
+}
+
+/// Seals `bytes` with `key`, padded, and writes them to `path` as the wallet file is written; the answer is
+/// their hash. Production calls this from [Isolate.run], as the three below.
+Future<String> writeOutboxFile(String path, Uint8List bytes, Map<String, String> key) async {
+  final use = ShearLockKey.fromWire(key);
+  if (use == null) throw StateError('session_key');
+  _writeWhole(path, await _outboxSealed(bytes, use));
+  return qrOutboxHash(bytes);
+}
+
+/// The bytes at `path` whose hash is `hash`; null when there is no such file, it is damaged, another key
+/// sealed it or it holds other bytes. No key is derived for it.
+Future<Uint8List?> readOutboxFile(String path, String hash, Map<String, String> key) async {
+  final file = File(path);
+  if (!file.existsSync()) return null;
+  final raw = file.readAsBytesSync();
+  final use = ShearLockKey.fromWire(key);
+  try {
+    final bytes = use == null ? null : await _outboxOpened(raw, use);
+    return bytes != null && qrOutboxHash(bytes) == hash ? bytes : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Clears the files of `folder` not named in `keep` that are older than [kOutboxOrphanAge], what a stopped
+/// write left included.
+void clearOutboxFolder(String folder, Set<String> keep) {
+  final dir = Directory(folder);
+  if (!dir.existsSync()) return;
+  final before = DateTime.now().subtract(kOutboxOrphanAge);
+  for (final f in dir.listSync().whereType<File>()) {
+    if (keep.contains(p.basename(f.path))) continue;
+    try {
+      if (f.lastModifiedSync().isBefore(before)) f.deleteSync();
+    } on FileSystemException {
+      // Another window may have it open or gone: the next start looks again.
+    }
+  }
+}
+
+/// After a change of password: the files of `folder` that `old` opens, sealed again with `key`. One that
+/// can not be is left as it is, and gives no bytes from then on.
+Future<void> resealOutboxFolder(String folder, Map<String, String> old, Map<String, String> key) async {
+  final dir = Directory(folder), was = ShearLockKey.fromWire(old), now = ShearLockKey.fromWire(key);
+  if (was == null || now == null || !dir.existsSync()) return;
+  for (final f in dir.listSync().whereType<File>()) {
+    if (f.path.endsWith('.tmp')) continue;
+    try {
+      final bytes = await _outboxOpened(f.readAsBytesSync(), was);
+      if (bytes != null) _writeWhole(f.path, await _outboxSealed(bytes, now));
+    } catch (_) {
+      // Left as it is.
+    }
+  }
+}
+
+// Off the UI isolate. Each is a function of its own, so what the isolate is sent is its arguments and never
+// the session.
+Future<String> _outboxWriteOff(String path, Uint8List bytes, Map<String, String> key) => Isolate.run(() => writeOutboxFile(path, bytes, key));
+Future<Uint8List?> _outboxReadOff(String path, String hash, Map<String, String> key) => Isolate.run(() => readOutboxFile(path, hash, key));
+Future<void> _outboxClearOff(String folder, Set<String> keep) => Isolate.run(() => clearOutboxFolder(folder, keep));
+Future<void> _outboxResealOff(String folder, Map<String, String> old, Map<String, String> key) => Isolate.run(() => resealOutboxFolder(folder, old, key));
+
+// The outbox of a session: a folder beside the wallet file, one file for each transaction, named by a hash
+// only this wallet's seed gives. Not in the wallet file, which is written anew at every block, and in no
+// backup ([ShearSession.fluxBackup]).
+class _SessionOutbox implements QrOutbox {
+  _SessionOutbox(this._session);
+  final ShearSession _session;
+
+  String _nameOf(String id) {
+    final ident = _session.identity;
+    if (ident == null) throw StateError('session_locked');
+    return Hmac(sha256, ident.seedBytes).convert(utf8.encode('shear-outbox-v1:$id')).toString();
+  }
+
+  String _pathOf(String id) => p.join(_session._outboxFolder, _nameOf(id));
+
+  @override
+  Future<String> write(String id, Uint8List bytes) => _session._outboxTurn(() async {
+        if (_session.dryRun) throw StateError('session_dry_run');
+        final key = await _session._outboxKey();
+        return _outboxWriteOff(_pathOf(id), bytes, key);
+      });
+
+  @override
+  Future<Uint8List?> read(String id, String hash) => _session._outboxTurn(() async => _outboxReadOff(_pathOf(id), hash, await _session._outboxKey()));
+
+  @override
+  Future<void> delete(String id) => _session._outboxTurn(() async {
+        if (_session.dryRun) return;
+        final file = File(_pathOf(id));
+        if (await file.exists()) await file.delete();
+      });
+
+  @override
+  Future<void> keepOnly(Set<String> ids) => _session._outboxTurn(() async {
+        if (_session.dryRun) return;
+        final folder = _session._outboxFolder;
+        if (Directory(folder).existsSync()) await _outboxClearOff(folder, {for (final id in ids) _nameOf(id)});
+      });
 }
 
 String? walletPasswordError(String password, {String? confirm}) {
@@ -833,7 +983,20 @@ class ShearSession {
       // new password becomes current only once that write landed, inside
       // the queue, so a save queued after it seals with whichever password
       // the disk then has (W21). A failed reseal changes nothing.
-      await _persist(reseal: password);
+      // The outbox's files follow in the same turn of theirs, so none is written with the old key after.
+      await _outboxTurn(() async {
+        final old = _keptKey(previous);
+        await _persist(reseal: password);
+        final key = _keptKey(password);
+        if (old == null || key == null || dryRun) return;
+        // The new password is on disk: nothing here makes the change a failed one.
+        try {
+          final folder = _outboxFolder;
+          if (Directory(folder).existsSync()) await _outboxResealOff(folder, old, key);
+        } catch (_) {
+          // Those files give no bytes from now on.
+        }
+      });
       return;
     }
     // The password is set only once the file is saved. A save that fails
@@ -921,6 +1084,40 @@ class ShearSession {
       if (!sealed || _password == null || identity == null) throw StateError('session_locked');
       if (DateTime.now().isAfter(until)) throw StateError('session_persist');
       await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
+
+  /// Where the open wallet keeps the bytes of what it hands in (qr/qr_outbox.dart).
+  QrOutbox get qrOutbox => _SessionOutbox(this);
+
+  String get _outboxFolder => '${_resolvedSessionPath(store.path)}.sends';
+
+  // The key of the outbox's files: the wallet file's own, kept since the unlock. A wallet file still under
+  // the older derivation is sealed with the current one first, so the file and these have the same key.
+  Future<Map<String, String>> _outboxKey() async {
+    Map<String, String>? kept() {
+      final key = _keptKey(_password);
+      return ShearLockKey.fromWire(key)?.kdf == ShearLock.kdfArgon2id ? key : null;
+    }
+
+    if (!sealed || _password == null || identity == null) throw StateError('session_locked');
+    final key = kept();
+    if (key != null) return key;
+    await persistDurable();
+    return kept() ?? (throw StateError('session_key'));
+  }
+
+  // One use of the outbox's files at a time. Kept beside the session, not in it, as [_saveStates] is.
+  static final Expando<Future<void>> _outboxTails = Expando<Future<void>>();
+  Future<T> _outboxTurn<T>(Future<T> Function() work) async {
+    final before = _outboxTails[this], turn = Completer<void>(), mine = turn.future;
+    _outboxTails[this] = mine;
+    if (before != null) await before;
+    try {
+      return await work();
+    } finally {
+      if (identical(_outboxTails[this], mine)) _outboxTails[this] = null;
+      turn.complete();
     }
   }
 
@@ -1489,7 +1686,11 @@ class ShearSession {
         'poolAddress': poolAddress,
         if (launchpadCreator.isNotEmpty) 'launchpadCreator': launchpadCreator,
         if (fluxPickup != null) 'pickup': fluxPickup,
-        if (qrState != null) 'qrState': qrState,
+        // Not the coin goal (a send or lock the wallet goes on with by itself): a backup put
+        // back later would make that payment again, after its own went. Nor the mark of that
+        // send or lock being made: it is of this run of the wallet, not of the backup. Nor
+        // anything of the outbox ([qrStateForBackup]): a restored device hands nothing in again.
+        if (qrState != null) 'qrState': qrStateForBackup(qrState!),
         if (qrNodes.isNotEmpty) 'qrNodes': qrNodes,
       };
 
@@ -1507,9 +1708,9 @@ class ShearSession {
     final pickup = j['pickup'];
     fluxPickup = pickup is Map ? Map<String, dynamic>.from(pickup) : null;
     final qs = j['qrState'];
-    qrState = qs is Map ? Map<String, dynamic>.from(qs) : null;
+    qrState = qs is Map ? qrStateForBackup(qs) : null;
     final nodes = j['qrNodes'];
-    qrNodes = nodes is List ? nodes.map((e) => e.toString()).toList() : const [];
+    qrNodes = nodes is List ? qrNodesKept(nodes.map((e) => e.toString())) : const [];
   }
 
   Map<String, dynamic> _plainBody() => {
@@ -1627,7 +1828,7 @@ class ShearSession {
     fluxMined = j['fluxMined'] == true;
     final qs = j['qrState'];
     qrState = qs is Map ? Map<String, dynamic>.from(qs) : null;
-    qrNodes = ((j['qrNodes'] as List?) ?? const []).map((e) => e.toString()).toList();
+    qrNodes = qrNodesKept(((j['qrNodes'] as List?) ?? const []).map((e) => e.toString()));
     final lc = j['launchpadCreator']?.toString() ?? '';
     launchpadCreator = RegExp(r'^[0-9a-f]{96}$').hasMatch(lc) ? lc : '';
     final pv = j['privacyVpnCode']?.toString() ?? '';

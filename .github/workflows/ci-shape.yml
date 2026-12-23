@@ -3,9 +3,8 @@
 # Kept apart from full-suite.yml so an edit there cannot drop its own check.
 name: ci-shape
 on:
-  push:
-    branches: [main, feat/shear-testnet-v12]
-  pull_request:
+  # Started by hand only: nothing here runs on a push or a pull request (Owner rule, 21 Dec 2026).
+  workflow_dispatch:
 jobs:
   shape:
     runs-on: ubuntu-latest

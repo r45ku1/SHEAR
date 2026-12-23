@@ -194,20 +194,17 @@ void main() {
     w.c.dispose();
   }, skip: skip);
 
-  test('a send the node refuses is told with the node\'s reason, and its coin is free again', () async {
+  test('a send the node refuses is told with the node\'s reason, and its coin is held', () async {
     final w = open();
     await w.c.round();
     final all = w.c.spendable;
     w.node.answer = const QrSubmitAnswer(false, 'spend_proof:binding');
-    expect(await refusal(w.c.send(to: to, amount: amount, fee: fee, book: book, prove: prove)), 'qr_send_refused:spend_proof:binding');
-    expect(w.c.spendable, all, reason: 'a refused send holds nothing back');
-    var told = 0;
-    w.c.addListener(() => told += 1);
-    expect(await refusal(w.c.send(to: to, amount: amount, fee: fee, book: book, prove: prove)), 'qr_send_refused:spend_proof:binding');
-    expect(told, 2, reason: 'told when the notes are held and again when they are freed');
+    expect(await refusal(w.c.send(to: to, amount: amount, fee: fee, book: book, prove: prove)), 'qr_refused_held');
+    expect(w.c.spendable, all! - BigInt.parse(coins[0]['value'] as String));
+    expect(qrHoldLine(w.c), allOf(contains('spend_proof:binding'), contains('may still land')));
     w.node.answer = const QrSubmitAnswer(true, null);
     final again = await w.c.send(to: to, amount: amount, fee: fee, book: book, prove: prove);
-    expect(again.spent.single.position, coins[0]['position']);
+    expect(again.spent.single.position, coins[1]['position']);
     w.c.dispose();
   }, skip: skip);
 

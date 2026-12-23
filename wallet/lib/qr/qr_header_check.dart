@@ -134,6 +134,9 @@ class QrWorkPolicy {
   /// Whether the sample comes from the system's secure source.
   final bool secure;
 
+  /// Whether it takes the node's word for the work of every header: the user's own machine's node.
+  bool get trustsNode => _mode == 2;
+
   bool checks(int height) {
     switch (_mode) {
       case 0:
@@ -155,6 +158,10 @@ class QrHeaderRun {
 
   /// The work of the first i + 1 headers.
   final List<BigInt> cum = [];
+
+  /// The highest header whose own work was hashed and found good; 0 when none was (the policy left
+  /// each of them out of its sample, or trusts the node).
+  int worked = 0;
 
   int get length => headers.length;
   QrChainPoint get tip => chain.isEmpty ? base : chain.last;
@@ -180,7 +187,11 @@ QrHeaderVerdict qrCheckHeaders(
   required BigInt nowMs,
   required QrWorkPolicy work,
   required Uint8List? Function(Uint8List header) hash,
+  // Whether the header at a height has its work judged: by default the policy's own draw. A
+  // caller that comes back to the same header gives the draw it made the first time.
+  bool Function(int height)? checksWork,
 }) {
+  final checks = checksWork ?? work.checks;
   var parent = run.tip;
   for (final header in headers) {
     final height = parent.height + 1;
@@ -195,10 +206,11 @@ QrHeaderVerdict qrCheckHeaders(
     if (h.timeMs <= parent.timeMs) return QrHeaderVerdict._(false, 'share_time', height);
     final bits = qrBitsAfter(genesis, parent);
     if (h.bits != bits) return QrHeaderVerdict._(false, 'share_bits', height);
-    if (work.checks(height)) {
+    if (checks(height)) {
       final got = hash(header);
       if (got == null || got.length != 32 || got.every((b) => b == 0)) return QrHeaderVerdict._(false, 'pow_error', height);
       if (!qrMeetsWork(got, qrBlockWork(bits))) return QrHeaderVerdict._(false, 'block_work', height);
+      run.worked = height;
     }
     parent = QrChainPoint(id: qrH('header', [header]), height: height, bits: bits, timeMs: h.timeMs);
     run.cum.add(run.work + qrBlockWork(bits));

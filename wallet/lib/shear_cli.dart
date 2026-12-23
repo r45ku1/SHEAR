@@ -24,7 +24,7 @@ import 'miner_stats.dart';
 import 'shear_vortex.dart';
 
 /// Public wallet pin. Keep in lock-step with [kWalletVersion] in main.dart.
-const kCliVersion = '11.2';
+const kCliVersion = '11.3';
 
 /// GUI surface each command covers. Tests assert this map stays complete.
 const kCliGuiCoverage = <String, String>{
