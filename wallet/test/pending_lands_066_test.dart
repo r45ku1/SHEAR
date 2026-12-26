@@ -59,7 +59,7 @@ void main() {
   test('package pin and CLI pin are Continuum 0.70', () {
     expect(kWalletVersion, '11.3');
     expect(kCliVersion, '11.3');
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 11.3.0+101'));
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 11.3.0+102'));
     expect(kBookMagic, 'shear-testnet-v13');
     final sync = ShearReadSync(jitter: Duration.zero);
     expect(sync.seeds.first, kLocalNodeRpc);

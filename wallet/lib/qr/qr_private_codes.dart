@@ -5,14 +5,20 @@
 // another. Each is fixed by the seed: making slot k again gives the same code, and entering a code
 // is recognising one of the wallet's own eight.
 //
-// Every key the wallet holds is tried on every note of a block (only the wallet holds them), so
-// each one costs restore time. Which keys are tried at a height:
-//   - slot 0 always;
-//   - a slot made here, from the block it was made in;
-//   - a slot entered in Closure, from the wallet's birth (when it was made is not known);
-//   - after a seed-only restore, every other slot from the wallet's birth too, unless the user
-//     says "I never made a private code" (neverMade): a wrong tick hides coins until it is
-//     unticked or the code is entered, and never loses them.
+// What a wallet holds is what the chain says its seed holds, so the keys it tries do not depend
+// on what one device remembers: a backup saved before a code was made knows nothing of that
+// code, and neither does a second device of the same seed. Every key is tried on every note of
+// every block from the wallet's birth (only the wallet holds them), slot 0 and all 8 others, on
+// every wallet (Owner, 25 Dec 2026). A record that has the old tick "I never made a private
+// code" is read as one without it. A file of an earlier wallet is read again from the start.
+//
+// The list of codes is what this device knows was made: the ones made or entered here, and
+// every one a note was found for ([found]). A code made on another device and never paid is
+// not in the list of a restored wallet; making a code there gives that same code again.
+//
+// An earlier wallet did not try every key on every block. The ledger keeps which slots every
+// block it read was tried with (QrWalletLedger.codesWhole), and a wallet whose blocks were not
+// all tried with every slot (a file of that earlier wallet) reads its chain again from the start.
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as c;
@@ -54,7 +60,7 @@ class QrPrivateCode {
   }
   final int slot;
 
-  /// The first block its key is tried on.
+  /// The first block its key is tried on: the wallet's birth.
   final int fromHeight;
   final QrPayCode code;
   final String text;
@@ -62,52 +68,59 @@ class QrPrivateCode {
 }
 
 class QrPrivateCodes {
-  QrPrivateCodes._(this.birth, this._restored, this._neverMade, Map<int, int> from) : _from = Map.of(from);
+  QrPrivateCodes._(this.birth, this._restored, Map<int, int> from) : _from = Map.of(from);
 
   /// A wallet made here: it knows every code it makes.
-  factory QrPrivateCodes.fresh({required int birth}) => QrPrivateCodes._(_height(birth), false, false, const {});
+  factory QrPrivateCodes.fresh({required int birth}) => QrPrivateCodes._(_height(birth), false, const {});
 
   /// A wallet restored from its seed alone: it does not know which codes were made.
-  factory QrPrivateCodes.restored({required int birth}) => QrPrivateCodes._(_height(birth), true, false, const {});
+  factory QrPrivateCodes.restored({required int birth}) => QrPrivateCodes._(_height(birth), true, const {});
 
   /// The same record for another chain of the same wallet (its network started again): the
   /// codes are the seed's, so the made ones stay made, each tried from the wallet's first block.
-  QrPrivateCodes onNewChain() => QrPrivateCodes._(birth, _restored, _neverMade, {for (final k in _from.keys) k: birth});
+  QrPrivateCodes onNewChain() => QrPrivateCodes._(birth, _restored, {for (final k in _from.keys) k: birth});
+
+  /// The record as a wallet file holds it from here on: every slot made or entered names the
+  /// wallet's birth, since its key is tried from there.
+  void fromBirth() => _from.updateAll((_, __) => birth);
 
   /// The wallet's first block: no note of it is older.
   final int birth;
   final bool _restored;
-  bool _neverMade;
 
-  /// Slot -> the first block its key is tried on, for the slots made or entered.
+  /// The slots made or entered, each with the wallet's birth: the first block its key is tried
+  /// on. (A file of an earlier wallet may name a later block for a slot made there. The key was
+  /// tried from that block only, which is why such a file is read again; see [wanted].)
   final Map<int, int> _from;
 
-  /// Restored from the seed alone: the restore tick applies.
+  /// Restored from the seed alone: it does not know which codes were made before.
   bool get isRestored => _restored;
 
-  /// The restore tick, "I never made a private code" (PL-8 C). A wallet made here knows its
-  /// codes and reads it as true.
-  bool get neverMade => !_restored || _neverMade;
-  set neverMade(bool v) => _neverMade = v;
+  /// The private code slots whose keys are tried on every block from the wallet's birth: all 8.
+  Set<int> get wanted => {for (var k = 1; k <= qrPrivateCodeSlots; k++) k};
+
+  /// A note was found that slot `k`'s key opens: the code was made, here or on another device
+  /// of this seed, and is listed from now on. True when the list changed.
+  bool found(int k) {
+    if (k < 1 || k > qrPrivateCodeSlots || _from.containsKey(k)) return false;
+    _from[k] = birth;
+    return true;
+  }
 
   /// The delivery key slots tried on the notes of the block at `height`, in order.
   List<int> scanSlots(int height) {
     if (height < birth) return const [];
-    return [
-      0,
-      for (var k = 1; k <= qrPrivateCodeSlots; k++)
-        if (_from.containsKey(k) ? _from[k]! <= height : !neverMade) k,
-    ];
+    return [0, ...wanted.toList()..sort()];
   }
 
-  /// Make the next free slot's code, tried from `height` (the tip it was made at).
+  /// Make the next free slot's code. `height` is the tip it is made at; its key is tried from
+  /// the wallet's birth like every other.
   QrPrivateCode make(QrWalletKeys keys, {required int height}) {
     _height(height);
     for (var k = 1; k <= qrPrivateCodeSlots; k++) {
       if (_from.containsKey(k)) continue;
-      // Not tried before the block it was made in, nor before the wallet's birth.
-      _from[k] = height < birth ? birth : height;
-      return QrPrivateCode._(k, _from[k]!, qrPrivatePayCode(keys, k));
+      _from[k] = birth;
+      return QrPrivateCode._(k, birth, qrPrivatePayCode(keys, k));
     }
     throw QrError('qr_private_codes_full');
   }
@@ -125,9 +138,8 @@ class QrPrivateCodes {
     for (var k = 1; k <= qrPrivateCodeSlots; k++) {
       final want = qrPrivatePayCode(keys, k);
       if (_same(got.xPublic, want.xPublic) && _same(got.hqcPublic, want.hqcPublic) && _same(got.addr, want.addr) && _same(got.d, want.d)) {
-        final from = _from[k] == null ? birth : (_from[k]! < birth ? _from[k]! : birth);
-        _from[k] = from;
-        return QrPrivateCode._(k, from, want);
+        _from[k] = birth;
+        return QrPrivateCode._(k, birth, want);
       }
     }
     throw QrError('qr_private_code_not_ours');
@@ -135,9 +147,10 @@ class QrPrivateCodes {
 
   /// The codes made or entered, by slot.
   List<QrPrivateCode> list(QrWalletKeys keys) =>
-      [for (final k in (_from.keys.toList()..sort())) QrPrivateCode._(k, _from[k]!, qrPrivatePayCode(keys, k))];
+      [for (final k in (_from.keys.toList()..sort())) QrPrivateCode._(k, birth, qrPrivatePayCode(keys, k))];
 
-  // The wallet-file record: "QPC1", birth u64, flags u8 (1 restored, 2 never made), count u8, then
+  // The wallet-file record: "QPC1", birth u64, flags u8 (1 restored; 2 was the tick of an earlier
+  // wallet, read and not written), count u8, then
   // (slot u8, from u64) by slot, then the first 16 bytes of SHA-384 over all before.
   static const List<int> _magic = [0x51, 0x50, 0x43, 0x31];
 
@@ -146,7 +159,7 @@ class QrPrivateCodes {
     final b = BytesBuilder()
       ..add(_magic)
       ..add(_u64(birth))
-      ..addByte((_restored ? 1 : 0) | (_neverMade ? 2 : 0))
+      ..addByte(_restored ? 1 : 0)
       ..addByte(slots.length);
     for (final k in slots) {
       b
@@ -177,7 +190,7 @@ class QrPrivateCodes {
       from[k] = _read64(body, at + 1);
       last = k;
     }
-    return QrPrivateCodes._(birth, flags & 1 == 1, flags & 2 == 2, from);
+    return QrPrivateCodes._(birth, flags & 1 == 1, from);
   }
 }
 

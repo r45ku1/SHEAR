@@ -11,6 +11,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 
+import 'qr_suite.dart';
+
 /// Where the bytes are kept. `id` is a transaction's digest (hex).
 abstract interface class QrOutbox {
   /// Keeps `bytes` for `id`; the answer is their hash ([qrOutboxHash]), once they are on disk whole. A
@@ -107,12 +109,26 @@ Map<String, dynamic> _withoutBytes(Map<dynamic, dynamic> record) {
 /// A wallet state as a backup holds it. Not the coin goal nor the send or lock being made by itself: a
 /// backup put back later would make that payment again, after its own went. Nor anything of the outbox: a
 /// restored wallet holds the coins of what was on its way, but hands nothing in and has no word on what the
-/// old device had not finished.
+/// old device had not finished. Nor the votes still to cast: put back later, one would be cast over the choice
+/// the old device has made since. (The tick "I never made a private code" of an earlier wallet is in no
+/// record any more: qr_private_codes.dart reads a record that has it as one without.)
 Map<String, dynamic> qrStateForBackup(Map<dynamic, dynamic> state) {
   final out = Map<String, dynamic>.from(state)
+    // What this device was asked about its own node, and answered (QrWalletSync.publicAsk).
+    ..remove('publicAsk')
     ..remove('coinGoal')
     ..remove('coinEnding')
     ..remove('unfinished');
+  // Of the votes, those still to cast (they name their `tags`) are left out; the record of one
+  // handed in with no answer stays, so the restored wallet can say what became of it.
+  final votes = out.remove('votes');
+  if (votes is List) {
+    final told = [
+      for (final v in votes)
+        if (v is Map && !v.containsKey('tags')) v,
+    ];
+    if (told.isNotEmpty) out['votes'] = told;
+  }
   if (out['handed'] case final List list) {
     out['handed'] = [
       for (final t in list)

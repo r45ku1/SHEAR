@@ -21,7 +21,7 @@ void main() {
     expect(kCliVersion, '11.3');
     expect(kBookMagic, 'shear-testnet-v13');
     final pubspec = File('pubspec.yaml').readAsStringSync();
-    expect(pubspec, contains('version: 11.3.0+101'));
+    expect(pubspec, contains('version: 11.3.0+102'));
     final plus = RegExp(r'version:\s*11\.3\.0\+(\d+)').firstMatch(pubspec);
     expect(plus, isNotNull);
     final build = int.parse(plus!.group(1)!);

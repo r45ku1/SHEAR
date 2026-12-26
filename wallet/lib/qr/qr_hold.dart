@@ -18,6 +18,12 @@ bool qrTransientDrop(Object error) {
   return false;
 }
 
+/// Whether a dial ended because nothing took the connection: the app's dial says so by this
+/// word (QrLink.dial), a plain socket by its own fault. A dial that opened no link in any other
+/// way (the handshake timed out, the other side hung up, the wait was over) met something that
+/// holds the port.
+bool qrNoConnection(Object error) => error is SocketException || (error is QrError && error.reason == 'qr_link_connect');
+
 const Set<String> _unansweredReasons = {
   // The link closed or broke under the hand-in, or what came back was no answer.
   'qr_wallet_closed',

@@ -112,9 +112,15 @@ Uint8List qrSealNote({
   }
 }
 
+/// How many times a key was tried on a note on this isolate ([qrOpenNote]): a follow that tries
+/// them off the UI isolate (qr_open_off_ui.dart) leaves it as it was.
+int get qrNoteOpensOnThisIsolate => _opensHere;
+int _opensHere = 0;
+
 /// Open a ciphertext with one index's keys: the note, or null when it is not this wallet's, was
 /// changed anywhere, or its memo slot is not in its one form.
 QrOpenedNote? qrOpenNote(QrDeliveryKeys keys, Uint8List ct) {
+  _opensHere++;
   if (ct.length != qrDeliveryCtBytes) return null;
   final b = QrNativeBuffers();
   try {

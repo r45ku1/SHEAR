@@ -99,8 +99,7 @@ void main() {
 
   QrWalletLedger ledgerOf(String name) {
     final keys = QrWalletKeys.fromSeed(_b(wallets[name]!['seed']));
-    final codes = name == 'aliceNeverMade' ? (QrPrivateCodes.restored(birth: 0)..neverMade = true) : QrPrivateCodes.restored(birth: 0);
-    return QrWalletLedger(keys: keys, codes: codes);
+    return QrWalletLedger(keys: keys, codes: QrPrivateCodes.restored(birth: 0));
   }
 
   QrWalletSync syncOf(QrWalletLedger ledger, {Uint8List? Function(Uint8List)? hash, int reorgMaxDepth = qrReorgMaxDepth, QrCheckpoint? checkpoint}) =>
@@ -120,7 +119,7 @@ void main() {
   }
 
   test('a new wallet follows a node from block 1 to its tip', () async {
-    for (final name in ['aliceRestored', 'aliceNeverMade', 'bob', 'carol']) {
+    for (final name in ['aliceRestored', 'bob', 'carol']) {
       final ledger = ledgerOf(name);
       final r = await syncOf(ledger).follow(_Node(main), work: QrWorkPolicy.every());
       expect(r.ok, isTrue, reason: '$name ${r.reason}');

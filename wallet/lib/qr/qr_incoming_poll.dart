@@ -448,7 +448,8 @@ class QrIncomingPoll {
     final gen = _gen;
     try {
       if (slotKey != _slots) {
-        // The scan slots changed (a private code made or entered, the restore tick): what the link
+        // The scan slots changed (the wallet's first block is passed; an earlier wallet also
+        // changed them when a private code was made or entered): what the link
         // was sent before was opened with other keys, and it is not sent again on this link. It
         // is opened again here, off the UI isolate, from the bytes the view keeps; the link is
         // kept and asked as ever (PA P2-1, round 2: a link closed and dialled again for this would

@@ -13,14 +13,12 @@ import 'receive_qr_animated.dart';
 
 const String kPrivateCodesAbout =
     'A private code is a second she1 that cannot be matched to your main she1 or to another '
-    'private code. Give one to someone who must not be able to link you to your other codes. '
-    'Each private code adds restore time: the wallet tries one more key on every note.';
+    'private code. Give one to someone who must not be able to link you to your other codes.';
 
-const String kNeverMadeLabel = 'I never made a private code';
-const String kNeverMadeNote =
-    'Off: a restore looks for coins sent to all 8 private codes as well, which takes longer. '
-    'On: only your main code is searched, plus any private code you enter here. If you did make '
-    'one, its coins stay hidden until you turn this off or enter the code. They are not lost.';
+/// Said at Create: what a restored wallet can not know (qr_private_codes.dart).
+const String kCreateAfterRestoreNote =
+    'After a restore, a private code you made before that was never paid is not listed here, '
+    'and Create gives that same code again.';
 
 /// The characters of a whole she1 code: she1, the 2,370 bytes in 5-bit groups, the checksum.
 const int kPayCodeChars = 4 + (qrPayCodeBytes * 8 + 4) ~/ 5 + 6;
@@ -48,8 +46,7 @@ class QrPrivateCodesSection extends StatefulWidget {
   final QrWalletKeys? keys;
   final QrPrivateCodes? codes;
 
-  /// The checked tip; null until the wallet has reached it (a code is tried from the block it is
-  /// made in, so none is made before the tip is known).
+  /// The checked tip; null until the wallet has reached it: no code is made before then.
   final int? tipHeight;
 
   /// The codes changed: keep them in the wallet file.
@@ -113,7 +110,7 @@ class _QrPrivateCodesSectionState extends State<QrPrivateCodesSection> {
         key: const Key('closure-private-codes'),
         children: [
           Text('Private codes', style: bold),
-          const Text('Open the wallet on the testnet to make or enter a private code.', key: Key('closure-private-codes-closed')),
+          const Text('A private code can be made or entered once the wallet has reached a node.', key: Key('closure-private-codes-closed')),
         ],
       );
     }
@@ -134,6 +131,7 @@ class _QrPrivateCodesSectionState extends State<QrPrivateCodesSection> {
           onPressed: full || widget.tipHeight == null ? null : _create,
           child: const Text('Create a private code'),
         ),
+        if (!full) const Text(kCreateAfterRestoreNote, key: Key('closure-private-code-create-note')),
         if (widget.tipHeight == null && !full)
           const Text('A private code can be made once the wallet has reached the tip.', key: Key('closure-private-code-wait')),
         const SizedBox(height: 8),
@@ -155,20 +153,6 @@ class _QrPrivateCodesSectionState extends State<QrPrivateCodesSection> {
         ),
         if (_error != null)
           Text(_error!, key: const Key('closure-private-code-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        // The restore tick: on a restored wallet only, since a wallet made here knows its codes.
-        if (codes.isRestored)
-          CheckboxListTile(
-            key: const Key('closure-private-codes-never-made'),
-            contentPadding: EdgeInsets.zero,
-            value: codes.neverMade,
-            title: const Text(kNeverMadeLabel),
-            subtitle: const Text(kNeverMadeNote),
-            onChanged: (v) {
-              codes.neverMade = v ?? false;
-              widget.onChanged(codes);
-              setState(() {});
-            },
-          ),
         for (final c in list)
           ListTile(
             key: Key('closure-private-code-${c.slot}'),

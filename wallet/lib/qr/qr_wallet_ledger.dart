@@ -540,6 +540,42 @@ class _Sums {
   Set<int>? spentPlaces;
 }
 
+/// The notes of one block to try with the wallet's delivery keys: the work of a block that grows
+/// with the keys (one try of every key on every note, about a millisecond each on a desktop and
+/// several on a phone), apart from the ledger so it can run off the UI isolate.
+class QrOpenJob {
+  QrOpenJob(this.height, this.slots, this.keys, this.cts);
+  final int height;
+
+  /// The slots tried, in order, and the keys of each.
+  final List<int> slots;
+  final List<QrDeliveryKeys> keys;
+  final List<Uint8List> cts;
+}
+
+/// What [qrOpenNotes] found for a [QrOpenJob]: for each note, every slot whose key opens it and
+/// what it holds (an empty list when none does). That the note is one of this wallet's is still
+/// for the ledger to check (its commitment, [QrWalletLedger.addBlock]).
+class QrBlockOpened {
+  QrBlockOpened(this.job, this.got);
+
+  /// The job it answers, as the ledger made it: [QrWalletLedger.addBlock] holds it against the
+  /// block and the slots it tries now.
+  final QrOpenJob job;
+
+  /// For each note, every slot whose key opens its ciphertext, in the order of the slots.
+  final List<List<(int, QrOpenedNote)>> got;
+}
+
+/// Try every key of `job` on every note of it.
+QrBlockOpened qrOpenNotes(QrOpenJob job) => QrBlockOpened(job, [
+      for (final ct in job.cts)
+        [
+          for (var i = 0; i < job.slots.length; i++)
+            if (qrOpenNote(job.keys[i], ct) case final got?) (job.slots[i], got),
+        ],
+    ]);
+
 class QrWalletLedger {
   /// reserve: the network's Reserve clock (the developer network's unless given). A wallet on
   /// another clock than its chain's refuses the first block that makes a lock (scan_lock_root).
@@ -563,6 +599,41 @@ class QrWalletLedger {
     // The tree at the first anchor: one leaf, or none on a chain with no genesis note.
     _sizes[0] = tree.size;
     _frontiers[0] = tree.frontier();
+    _first = snapshot();
+    _tried = codes.wanted;
+  }
+
+  // This ledger before block 1, to read the chain again from ([startAgain]).
+  late final QrLedgerSnapshot _first;
+
+  // The private code slots whose keys were tried on every block this ledger has read, from the
+  // wallet's birth. Null when that is not known: a wallet file from before the wallet kept it,
+  // whose record of its codes says what was to be tried, not what was.
+  Set<int>? _tried;
+
+  /// Whether every block read was tried with every key the wallet is to try now
+  /// (QrPrivateCodes.wanted). When not, a note of this wallet may be in a block read and not in
+  /// [notes]: no sum of this ledger is whole, and the chain is read again ([startAgain]).
+  bool get codesWhole => _tried?.containsAll(codes.wanted) ?? false;
+
+  /// What the wallet file keeps of [codesWhole]: the slots tried on every block read.
+  List<int>? get triedJson => _tried == null ? null : (_tried!.toList()..sort());
+
+  /// Take [triedJson] back from a wallet file, for the state just restored from that file.
+  /// Anything that is not that list (a file from before it was kept) leaves it not known.
+  void triedFrom(Object? saved) {
+    _tried = null;
+    if (saved is! List || saved.any((k) => k is! int || k < 1 || k > qrPrivateCodeSlots)) return;
+    _tried = saved.cast<int>().toSet();
+  }
+
+  /// Back to before block 1, to read the chain again with every key the wallet is to try now.
+  /// The mined shares brought in by hand stay ([restore]); everything else comes from the
+  /// blocks again.
+  void startAgain() {
+    restore(_first);
+    codes.fromBirth();
+    _tried = codes.wanted;
   }
 
   /// Keep the mined shares a wallet file holds (the `shares` list of its ledger, as [toJson]
@@ -650,10 +721,33 @@ class QrWalletLedger {
 
   QrDeliveryKeys _deliveryKeys(int slot) => _keys.putIfAbsent(slot, () => qrDeliveryKeys(keys.seed, slot));
 
+  /// The notes of the next block as a node served it, to try ahead of [addBlock] ([qrOpenNotes]).
+  /// Null when it is not the next block, holds no note, or is not the block its checked header
+  /// names (addBlock then says why): the block is held against the header, the note tree, the
+  /// claim tree and the lock tree here first, as addBlock holds it, and nothing is changed. No
+  /// key is tried on notes a node only made up.
+  QrOpenJob? openJob(int height, Uint8List header, Object? served) {
+    if (height != this.height + 1) return null;
+    List<Uint8List>? cts;
+    qrScanBlock(header, served, tree, claimTree, lockRoot: (items) => locks.rootWith(locks.plan(height, items, keys)), pick: (blockNotes) {
+      cts = [for (final n in blockNotes) n.ct];
+      // The check ends here: a refusal leaves both trees as they were (qrScanBlock).
+      throw QrError('qr_ledger_dry');
+    });
+    final found = cts;
+    if (found == null || found.isEmpty) return null;
+    final slots = codes.scanSlots(height);
+    return QrOpenJob(height, slots, [for (final s in slots) _deliveryKeys(s)], found);
+  }
+
   /// Read the block at `height` (the next one) from its checked header and its scan-only body as
   /// qrWireDecode gives it. A block that does not hold is refused with its reason, and nothing
   /// changes.
-  QrScanResult addBlock(int height, Uint8List header, Object? served) {
+  ///
+  /// `opened`: the block's notes as [qrOpenNotes] tried them for [openJob] of this block, when
+  /// that was done ahead (off the UI isolate). It is used only when it is of this block, these
+  /// notes and the slots tried now; else every key is tried here.
+  QrScanResult addBlock(int height, Uint8List header, Object? served, {QrBlockOpened? opened}) {
     if (height != this.height + 1) throw QrError('qr_ledger_height');
     _sumsDirty();
     final found = <int, (QrOpenedNote, Uint8List, int)>{};
@@ -662,6 +756,7 @@ class QrWalletLedger {
     var items = const <Object?>[];
     var parts = const <QrTxSpends>[];
     QrLockPlan? lockPlan;
+    List<int>? scanned;
     final r = qrScanBlock(header, served, tree, claimTree, lockRoot: (items) {
       lockPlan = locks.plan(height, items, keys);
       return locks.rootWith(lockPlan!);
@@ -681,10 +776,20 @@ class QrWalletLedger {
       }
       final made = <String>{};
       final slots = codes.scanSlots(height);
+      scanned = slots;
+      final ahead = opened != null &&
+          opened.job.height == height &&
+          _sameList(opened.job.slots, slots) &&
+          opened.job.cts.length == blockNotes.length &&
+          [for (var k = 0; k < blockNotes.length; k++) k].every((k) => identical(opened.job.cts[k], blockNotes[k].ct) || _same(opened.job.cts[k], blockNotes[k].ct));
       for (var k = 0; k < blockNotes.length; k++) {
-        for (final slot in slots) {
-          final got = qrOpenNote(_deliveryKeys(slot), blockNotes[k].ct);
-          if (got == null) continue;
+        final tries = ahead
+            ? opened.got[k]
+            : [
+                for (final slot in slots)
+                  if (qrOpenNote(_deliveryKeys(slot), blockNotes[k].ct) case final got?) (slot, got),
+              ];
+        for (final (slot, got) in tries) {
           final counts = qrNoteCounts(blockNotes[k].cm, value: got.value, asset: got.asset, addr: qrOwnerTag(keys.nk, got.d), rho: rhos[k], r: got.r);
           if (!counts) continue;
           final name = _hex(qrNullifier(keys.nk, rhos[k]));
@@ -696,6 +801,8 @@ class QrWalletLedger {
     });
     if (!r.ok) return r;
     locks.apply(lockPlan!);
+    // A slot not tried on this block is from here on not one tried on every block.
+    if (height >= codes.birth) _tried = _tried?.intersection({...?scanned});
     // The transactions that spend a note of this wallet, by their place in the block.
     final spentBy = <int, List<int>>{};
     for (var i = 0; i < parts.length; i++) {
@@ -708,6 +815,8 @@ class QrWalletLedger {
       _byNf[_hex(nf)]?.spentAt ??= height;
     }
     for (final MapEntry(key: k, value: (got, rho, slot)) in found.entries) {
+      // A note on a private code says the code was made: it is listed (QrPrivateCodes.found).
+      codes.found(slot);
       final n = r.notes[k];
       final own = QrOwnNote(
         height: height,
@@ -1245,6 +1354,14 @@ bool _hex48(String s) {
 }
 
 bool _same(Uint8List a, Uint8List b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+bool _sameList(List<int> a, List<int> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;

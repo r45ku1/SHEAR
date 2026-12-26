@@ -206,6 +206,16 @@ class _QrShellState extends State<QrShell> {
         if (qrCoinGoalLine(_c) case final merging?) Text(merging, key: const Key('qr-goal-merge'), style: t.bodySmall),
         const SizedBox(height: 12),
         Text(_followLine(h), key: const Key('qr-follow'), style: t.bodySmall),
+        // Asked before the older blocks are read from a public node (Owner, 25 Dec 2026).
+        if (_c.askPublicCheck)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              key: const Key('qr-ask-public-check'),
+              onPressed: () => unawaited(_c.allowPublicCheck()),
+              child: const Text(kQrAskPublicCheckButton),
+            ),
+          ),
         if (widget.wallet.startedAgain != null)
           Text(
               widget.wallet.startedAgain == 'qr_state_chain'
@@ -217,13 +227,15 @@ class _QrShellState extends State<QrShell> {
   }
 
   String _followLine(int height) {
+    // Asked in every state, also before the first dial of a wallet opened again.
+    if (_c.askPublicCheck) return _c.publicCheckQuestion;
     switch (_c.phase) {
       case QrWalletPhase.atTip:
         return 'Checked to block $height, the tip of ${_c.node?.ownMachine == true ? 'the node on this machine' : 'the node followed'}.${qrSaveFaultNote(_c)}';
       case QrWalletPhase.noNode:
         return _c.lastFault == null ? 'No node answers.' : 'No node answers (${_c.lastFault}).';
       case QrWalletPhase.syncing:
-        return _c.nodeTip == null ? 'Checking the chain: block $height.' : 'Checking the chain: block $height of ${_c.nodeTip}.';
+        return qrSyncingLine(_c);
       case QrWalletPhase.starting:
         return 'Looking for a node.';
     }
@@ -281,7 +293,7 @@ class _QrShellState extends State<QrShell> {
           codes: _c.sync.ledger.codes,
           tipHeight: _c.phase == QrWalletPhase.atTip ? _c.sync.ledger.height : null,
           onChanged: (QrPrivateCodes _) {
-            unawaited(_c.saveState());
+            unawaited(_c.codesChanged());
             _changed();
           },
         ),

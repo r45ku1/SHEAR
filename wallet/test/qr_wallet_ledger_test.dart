@@ -3,7 +3,8 @@
 // for each wallet, the same notes (place, value, rho, nullifier, the key slot that opened it, the
 // block that spent it) and the same Spendable after every block as the chain's reference wallet,
 // which the builders' own record confirmed. A main code, a private code (PL-5 C), a restore that
-// tries all 9 keys and one told no private code was made (PL-8 C), and a stranger.
+// tries all 9 keys, the same from a record with an earlier wallet's tick "I never made a private
+// code" (which counts for nothing: Owner, 25 Dec 2026), and a stranger.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +16,8 @@ import 'package:shear_wallet/qr/qr_suite.dart';
 import 'package:shear_wallet/qr/qr_tree.dart';
 import 'package:shear_wallet/qr/qr_wallet_ledger.dart';
 import 'package:shear_wallet/qr/qr_wire.dart';
+
+import 'support/qr_old_wallet_file.dart';
 
 Uint8List _b(Object? h) {
   final s = h as String;
@@ -46,7 +49,7 @@ void main() {
     final keys = QrWalletKeys.fromSeed(_b(wallets[name]!['seed']));
     final codes = switch (name) {
       'alice' || 'bob' => QrPrivateCodes.fresh(birth: 0),
-      'aliceNeverMade' => QrPrivateCodes.restored(birth: 0)..neverMade = true,
+      'aliceNeverMade' => QrPrivateCodes.decode(testTickedCodes(QrPrivateCodes.restored(birth: 0).encode())),
       _ => QrPrivateCodes.restored(birth: 0),
     };
     return QrWalletLedger(keys: keys, codes: codes);
@@ -54,7 +57,9 @@ void main() {
 
   for (final name in wallets.keys) {
     test('$name: the notes and Spendable after every block are the chain\'s', () {
-      final want = wallets[name]!['view'] as Map<String, dynamic>;
+      // The vector's own view of the ticked wallet is that of one that tries its main key only: no
+      // wallet does that any more. It finds what the seed holds.
+      final want = wallets[name == 'aliceNeverMade' ? 'aliceRestored' : name]!['view'] as Map<String, dynamic>;
       final ledger = ledgerOf(name);
       final spendable = <String>[];
       for (final b in blocks) {
@@ -70,6 +75,8 @@ void main() {
       expect(ledger.notes.map(_note).toList(), (want['notes'] as List).cast<Map<String, dynamic>>());
       expect(spendable, (want['spendable'] as List).cast<String>());
       expect(ledger.height, blocks.length);
+      // A code a note was found for is listed as made, whoever made it.
+      expect(ledger.codes.list(ledger.keys).map((c) => c.slot).toSet(), {for (final n in ledger.notes) if (n.slot > 0) n.slot});
       // Every unspent note it holds can be spent: its path in the tree leads to the tree's root.
       for (final n in ledger.notes.where((n) => n.spentAt == null)) {
         expect(_h(qrPathRoot(n.cm, n.position, ledger.tree.path(n.position))), _h(ledger.tree.root()), reason: '$name ${n.position}');

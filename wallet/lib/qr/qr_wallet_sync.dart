@@ -98,7 +98,13 @@ class QrWalletSync {
       } on QrError {
         throw QrError('qr_state_shape');
       }
-      final ledger = QrWalletLedger(keys: keys, codes: codes, reserve: reserve, book: book)..restore(QrLedgerSnapshot.fromJson(j['ledger'], keys));
+      // The ledger is made as a new wallet's is (the genesis note known), so it can read the
+      // chain again from the start ([startAgain]); the saved state then takes its place.
+      final ledger = QrWalletLedger(keys: keys, codes: codes, genesisNote: genesisNote, genesisValue: genesisValue, reserve: reserve, book: book)
+        ..restore(QrLedgerSnapshot.fromJson(j['ledger'], keys))
+        ..triedFrom(j['tried']);
+      final left = _leftFrom(j['left']);
+      final ask = j['publicAsk'];
       // The holder of the genesis note holds it in every state (C-1237). A file written before
       // the wallet knew the note has no word on whether it was spent since, so it is not
       // patched: it is refused, and the chain is read again from the start with the note known.
@@ -149,6 +155,8 @@ class QrWalletSync {
         if (!ledger.holds(kept)) throw QrError('qr_state_shape');
         sync._snaps[h] = kept;
       }
+      sync._left = left;
+      sync.publicAsk = ask == 1 || ask == 2 || ask == 3 ? ask as int : 0;
       return sync;
     } on QrError catch (e) {
       if (e.reason.startsWith('qr_state_')) rethrow;
@@ -166,6 +174,12 @@ class QrWalletSync {
         // A developer chain is its genesis id and its start time: every regtest chain has the same id.
         'genesisTimeMs': genesis.timeMs.toString(),
         'codes': qrHexOf(ledger.codes.encode()),
+        // The private code slots tried on every block read (QrWalletLedger.codesWhole). A wallet
+        // from before this was kept does not read it, and a file without it is read again.
+        if (ledger.triedJson case final tried?) 'tried': tried,
+        // While the chain is read again: how far the wallet had read before ([shortOfLeft]).
+        if (shortOfLeft) 'left': {'h': _left!.height, 'work': _left!.work.toString()},
+        if (publicAsk != 0) 'publicAsk': publicAsk,
         'ledger': ledger.snapshot().toJson(),
         'held': [
           for (final e in _held.entries)
@@ -196,6 +210,12 @@ class QrWalletSync {
   /// no time, so a frame is drawn between them. Null: the blocks of a range are read in one go, as
   /// they always are in a change of branch until the new one is read past the chain left.
   Future<void> Function()? breath;
+
+  /// The keys of the wallet tried on a block's notes, run off this isolate (qr_open_off_ui.dart):
+  /// when set, the follow waits for it before each block that holds a note, and the ledger reads
+  /// the block with what it found. Null: the keys are tried where the follow runs. As with
+  /// [breath], not in a change of branch until the new one is read past the chain left.
+  Future<QrBlockOpened> Function(QrOpenJob job)? openOff;
   final BigInt Function() nowMs;
   final int reorgMaxDepth;
 
@@ -231,6 +251,53 @@ class QrWalletSync {
   int _worked = 0;
 
   QrSyncResult _fail(String reason, [int? fork]) => QrSyncResult._(false, reason, ledger.height, fork, _worked);
+
+  // The chain the wallet had read when it began to read again ([startAgain]): its height and
+  // its work from the first block. Kept in the wallet file while the reading is short of it.
+  ({int height, BigInt work})? _left;
+
+  /// Whether the wallet reads its chain again and has not yet read a chain with the work of the
+  /// one it had. Until then no block it stands at is the tip: a node that is behind, or on a
+  /// lighter branch, would else pass for the tip, which it could not for the wallet that knew
+  /// its chain. A heavier branch than the one left ends it like the chain left itself.
+  bool get shortOfLeft => _left != null && (_held[ledger.height]?.work ?? BigInt.zero) < _left!.work;
+
+  /// The height a node must have to be read from: the ledger's, or while [shortOfLeft] that of
+  /// the chain left (the blocks read so far are of a chain with less work, whatever its height).
+  int get stoodAt => shortOfLeft ? _left!.height : ledger.height;
+
+  /// The reading again and a node on the user's own machine that does not serve the old blocks
+  /// (it joined the chain later): 0, no such node was met; 1, one was, and the user has not
+  /// said that the old blocks may be read from a public node; 2, the user has said so; 3, the
+  /// old blocks are read, and the wallet is on its way back to its own node. Kept in the
+  /// wallet file until the wallet is on its own node again (QrWalletController), and in no
+  /// backup: it is about this device and its node, and the yes was given here.
+  int publicAsk = 0;
+
+  static ({int height, BigInt work})? _leftFrom(Object? saved) {
+    if (saved == null) return null;
+    if (saved is! Map) throw QrError('qr_state_shape');
+    final h = saved['h'], work = saved['work'];
+    final sum = work is String ? BigInt.tryParse(work) : null;
+    if (h is! int || h < 0 || sum == null || sum.isNegative) throw QrError('qr_state_shape');
+    return (height: h, work: sum);
+  }
+
+  /// Read the chain again from the start: the ledger back before block 1 (QrWalletLedger
+  /// .startAgain), and nothing held of the chain but its genesis. For a wallet whose blocks were
+  /// not all tried with every key it is to try (QrWalletLedger.codesWhole). Not during a follow.
+  void startAgain() {
+    _undo = null;
+    final was = _held[ledger.height];
+    if (was != null && was.work > (_left?.work ?? BigInt.zero)) _left = (height: ledger.height, work: was.work);
+    ledger.startAgain();
+    _held
+      ..clear()
+      ..[0] = _Held(genesis, null, BigInt.zero);
+    _snaps
+      ..clear()
+      ..[0] = ledger.snapshot(light: true);
+  }
 
   // Put the wallet back as it was before a move it did not finish. True when it did.
   bool _abort() {
@@ -285,6 +352,8 @@ class QrWalletSync {
     var differs = false;
     late final int fork;
     for (;;) {
+      // Below what the wallet still holds of its chain (a node whose tip lies that far down).
+      if (shortOfLeft && from <= mine && !_held.containsKey(from)) return _heavierFromFirst(headersAt, work, tip);
       final hs = await headersAt(from);
       if (hs.isEmpty) throw QrError('sync_headers');
       int? off;
@@ -304,11 +373,11 @@ class QrWalletSync {
         fork = off - 1;
         break;
       }
-      if (mine - (from - 1) > reorgMaxDepth) return _fail('reorg_too_deep');
+      if (mine - (from - 1) > reorgMaxDepth) return shortOfLeft ? _heavierFromFirst(headersAt, work, tip) : _fail('reorg_too_deep');
       from -= qrWalletRange;
     }
     if (!differs && tip <= mine) return QrSyncResult._(true, null, mine, null, 0);
-    if (mine - fork > reorgMaxDepth) return _fail('reorg_too_deep');
+    if (mine - fork > reorgMaxDepth) return shortOfLeft ? _heavierFromFirst(headersAt, work, tip) : _fail('reorg_too_deep');
 
     // The node's headers above the fork, checked onto it range by range. On another branch,
     // blocks are read only once its headers have more work than the wallet's above the fork.
@@ -356,7 +425,7 @@ class QrWalletSync {
         // read so far is heavier than the chain left.
         final back = _snaps.lastKeyBefore(fork + 1);
         // No saved state at or below the fork: as deep as the wallet can go back.
-        if (back == null) return _fail('reorg_too_deep');
+        if (back == null) return _fail(shortOfLeft ? 'reorg_start_again' : 'reorg_too_deep');
         _movedAt = fork;
         final old = Map.of(_held);
         _undo = (ledger: ledger.snapshot(), held: old, snaps: SplayTreeMap.of(_snaps), until: run.tip.height);
@@ -383,6 +452,46 @@ class QrWalletSync {
   // hash it wants, the hash is waited for off this isolate, and the check goes on from that
   // header: the same headers are hashed, in the same order, as when [hash] is called in place,
   // and a header refused before its hash costs none.
+  // The chain is read again and is short of the one the wallet had, and the node's chain parts
+  // from the part read deeper than the wallet can go back. That part is given up only for a
+  // chain that has more work than it, by the node's headers from the first block, checked here
+  // as on any first read: then the reading starts once more (QrWalletController), and nothing is
+  // changed here. Headers that do not check, or a chain of no more work, drop nothing.
+  Future<QrSyncResult> _heavierFromFirst(Future<List<Uint8List>> Function(int from) headersAt, QrWorkPolicy work, int tip) async {
+    final base = _held[0]!;
+    final run = QrHeaderRun(base.point);
+    final ours = _held[ledger.height]!.work;
+    // First with no hash: each header on its parent, its time and its bits by the chain's own
+    // rule, as for a node whose work is taken on trust. A chain that does not hold together is
+    // refused at its first bad header, and one that holds together can not be longer than its
+    // times allow; one that does not even claim more work costs no hash at all.
+    final claim = QrHeaderRun(base.point);
+    for (var next = 1; next <= tip && claim.work <= ours;) {
+      final start = qrWalletRangeStart(next);
+      final hs = await headersAt(start);
+      if (next - start >= hs.length) return _fail('sync_headers');
+      final part = hs.sublist(next - start);
+      final verdict = qrCheckHeaders(claim, part, genesis: genesis, nowMs: nowMs(), work: QrWorkPolicy.trustedNode(), hash: hash);
+      if (!verdict.ok) return _fail(verdict.reason!);
+      next += part.length;
+    }
+    final claimed = claim.work;
+    if (claimed <= ours) return QrSyncResult._(true, null, ledger.height, null, 0);
+    for (var next = 1; next <= tip;) {
+      final start = qrWalletRangeStart(next);
+      final hs = await headersAt(start);
+      if (next - start >= hs.length) return _fail('sync_headers');
+      final part = hs.sublist(next - start);
+      final verdict = await _checkHeaders(run, part, work);
+      if (!verdict.ok) return _fail(verdict.reason!);
+      final cp = checkpoint;
+      if (cp != null && cp.height >= next && cp.height < next + part.length && !_same(run.chain[cp.height - 1].id, cp.id)) return _fail('qr_wallet_checkpoint');
+      if (run.work > ours) return _fail('reorg_start_again');
+      next += part.length;
+    }
+    return QrSyncResult._(true, null, ledger.height, null, 0);
+  }
+
   Future<QrHeaderVerdict> _checkHeaders(QrHeaderRun run, List<Uint8List> part, QrWorkPolicy work) async {
     final off = hashOff;
     if (off == null) return qrCheckHeaders(run, part, genesis: genesis, nowMs: nowMs(), work: work, hash: hash);
@@ -425,7 +534,20 @@ class QrWalletSync {
         if (block.height != h) return 'sync_scan';
         if (block.reason != null) return 'scan_unserved:${block.reason}';
         final held = heldAt(h);
-        final r = ledger.addBlock(h, held.header!, block.served);
+        QrBlockOpened? opened;
+        final off = openOff;
+        if (off != null && _undo == null) {
+          final job = ledger.openJob(h, held.header!, block.served);
+          if (job != null) {
+            // A helper that fails is no fault of the node's: the keys are then tried in place.
+            try {
+              opened = await off(job);
+            } catch (_) {
+              opened = null;
+            }
+          }
+        }
+        final r = ledger.addBlock(h, held.header!, block.served, opened: opened);
         if (!r.ok) return r.reason;
         _keep(h, held);
         h++;

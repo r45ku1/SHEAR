@@ -498,7 +498,10 @@ void main() {
     final ledger = me.sync.ledger;
     final slots = ledger.codes.scanSlots(ledger.height + 1).length;
     ledger.codes.make(ledger.keys, height: ledger.height);
-    expect(ledger.codes.scanSlots(ledger.height + 1).length, slots + 1, reason: 'control: the slots changed');
+    // Every key of the seed is tried from the start (qr_private_codes.dart): a code made changes
+    // nothing a node could see, not even which blocks the wallet reads.
+    expect(ledger.codes.scanSlots(ledger.height + 1).length, slots, reason: 'control: the key of the new code was tried already');
+    expect(ledger.codesWhole, isTrue);
     await me.round();
     expect([node.closed, dials, node.asked, me.incoming.fault], [isEmpty, dialled, asked + 1, null], reason: 'the same link asked as before; nothing closed, nothing dialled');
     expect(qrIncomingWaitingLineOf(me.incomingWaiting), 'Incoming: ${sheText(amount)} SHE · waiting for block');

@@ -105,8 +105,8 @@ void main() {
     (oldForm["ledger"] as Map)["height"] = 3;
     expect(() => resume(_copy(oldForm), note: cm, worth: value), _refused("qr_state_shape"));
     final same = qrStartLedger(keys: keys, restored: false, genesisNote: cm, genesisValue: value, saved: _copy(oldForm), again: "qr_state_shape");
-    expect(same.codes.scanSlots(6), [0], reason: "the code was made at block 7: not tried before it");
-    expect(same.codes.scanSlots(7), contains(made2.slot));
+    expect(same.codes.scanSlots(1), contains(made2.slot), reason: "every key is tried from the wallet's first block, whenever its code was made");
+    expect(same.codes.list(keys).single.slot, made2.slot, reason: "the code the user made is still listed");
     expect(same.shareSecret(commitment), isNotNull);
 
     // A file of another chain (the network started again): the codes are the seed's, so the

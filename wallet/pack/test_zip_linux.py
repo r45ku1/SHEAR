@@ -112,11 +112,17 @@ class ZipLinuxTest(unittest.TestCase):
         with zipfile.ZipFile(arch) as z:
             text = z.read("PKGBUILD").decode("utf-8")
         pkgver = re.search(r"^pkgver=(\S+)$", text, re.M).group(1)
-        source = re.search(r'^source=\("(.+)"\)$', text, re.M).group(1).replace("${pkgver}", pkgver)
-        # The release tag is v and the wallet's full version, x.y.z.
-        pubspec = (HERE.parent / "pubspec.yaml").read_text(encoding="utf-8")
-        full = re.search(r"^version: (\d+\.\d+\.\d+)\+\d+$", pubspec, re.M).group(1)
-        self.assertEqual(source, f"https://git.shear.digital/russell/SHEAR/releases/download/v{full}/shear-wallet-{pkgver}-linux.zip")
+        release = re.search(r"^_release=(\S+)$", text, re.M).group(1)
+        source = re.search(r'^source=\("(.+)"\)$', text, re.M).group(1).replace("${pkgver}", pkgver).replace("${_release}", release)
+        # The release tag is v and the name of the release the wallet shows (kWalletRelease): the packs of
+        # a later release of the same pin have the same file names, and only the tag tells them apart.
+        main = (HERE.parent / "lib" / "main.dart").read_text(encoding="utf-8")
+        shown = re.search(r"^const kWalletRelease = '(\d+\.\d+\.\d+)';$", main, re.M).group(1)
+        self.assertEqual(release, shown)
+        self.assertTrue(shown.startswith(pkgver + "."))
+        self.assertEqual(source, f"https://git.shear.digital/russell/SHEAR/releases/download/v{shown}/shear-wallet-{pkgver}-linux.zip")
+        # A package of the same pkgver as the one before is an update only with a higher pkgrel.
+        self.assertEqual(int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)), int(shown.split(".")[2]))
         depends = re.search(r"^depends=\((.*)\)$", text, re.M).group(1).split()
         self.assertEqual(depends, ["'gtk3'", "'libsecret'", "'glibc>=2.38'"])
 
@@ -130,7 +136,7 @@ class ZipLinuxTest(unittest.TestCase):
 
     def test_a_pkgbuild_that_would_keep_no_sum_or_no_glibc_is_refused(self):
         source = Path(zip_linux.ARCH_PKGBUILD).read_text(encoding="utf-8")
-        for old, new in (("@LINUX_ZIP_SHA256@", "SKIP"), ("@GLIBC@", "2.4"), ("pkgrel=1", "pkgrel=@REL@")):
+        for old, new in (("@LINUX_ZIP_SHA256@", "SKIP"), ("@GLIBC@", "2.4"), ("pkgrel=2", "pkgrel=@REL@")):
             self.assertIn(old, source)
             WORK.mkdir(parents=True, exist_ok=True)
             other = WORK / "PKGBUILD"

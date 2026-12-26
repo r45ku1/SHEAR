@@ -164,11 +164,11 @@ void main() {
       expect(poll.uiItems, 1);
     }, skip: skip);
 
-    // PA P2-1 (round 2): a change of the scan slots (a private code made or entered, the restore
-    // tick) is no network event: the link is kept and asked as before, at its time. What it was
-    // sent is opened again here, with the new slots, from the bytes the view keeps.
-    test('a private code made while the link lists things keeps the link: it is asked as before, not dialled again; a payment to the new code already listed shows with no new page', () async {
-      // The stand-in job: item 2 makes a note that only a second slot's keys open.
+    // PA P2-1 (round 2): a private code made or entered is no network event: the link is kept and
+    // asked as before, at its time. Nor is it any work: every key was tried on what the link sent
+    // (qr_private_codes.dart), so a payment to a code not made here yet shows from the first.
+    test('a payment to a private code not made here yet shows at once; the code made while the link lists it keeps the link, asked as before, and opens nothing again', () async {
+      // The stand-in job: item 2 makes a note that only the second of the wallet's keys (slot 1) opens.
       final slotsSeen = <int>[];
       Future<List<QrWaitingSeen?>> runSlots(QrWaitingJob job) async {
         slotsSeen.add(job.delivery.length);
@@ -182,24 +182,28 @@ void main() {
         ];
       }
 
-      final poll = QrIncomingPoll(run: runSlots);
-      final l = ledger();
-      final link = _Scripted([_answer([1, 2]), _answer([3]), _answer([])]);
-      final t1 = await poll.tick(l, link);
-      expect([t1.asked, t1.failed], [true, false]);
-      expect(poll.all, isEmpty, reason: 'no slot opens item 2 yet');
-      final before = l.codes.scanSlots(l.height + 1).length;
-      l.codes.make(l.keys, height: l.height);
-      expect(l.codes.scanSlots(l.height + 1).length, before + 1, reason: 'control: the slots changed');
-      final t2 = await poll.tick(l, link);
-      expect([t2.asked, t2.failed, poll.fault], [true, false, null], reason: 'the link is asked as before');
-      expect(link._at, 2, reason: 'the same link, asked once more, no other ask');
-      expect([for (final w in poll.all) w.amount], [BigInt.from(700)], reason: 'the payment to the new code, already listed, shows from what the view keeps');
-      expect(t2.changed, isTrue);
-      expect(slotsSeen.last, before + 1, reason: 'what was held was opened with the new slots');
-      final t3 = await poll.tick(l, link);
-      expect([t3.asked, t3.failed, t3.changed, poll.fault], [true, false, false, null]);
-      expect(poll.all.length, 1, reason: 'still listed, still shown');
+      for (final codes in [QrPrivateCodes.fresh(birth: 0), QrPrivateCodes.restored(birth: 0)]) {
+        slotsSeen.clear();
+        final poll = QrIncomingPoll(run: runSlots);
+        final l = QrWalletLedger(keys: QrWalletKeys.fromSeed(Uint8List(32)..[0] = 0x61), codes: codes, book: _book);
+        final link = _Scripted([_answer([1, 2]), _answer([]), _answer([3])]);
+        final t1 = await poll.tick(l, link);
+        expect([t1.asked, t1.failed], [true, false]);
+        expect([for (final w in poll.all) w.amount], [BigInt.from(700)], reason: 'the payment to the code not made here yet');
+        expect(slotsSeen, [9], reason: 'the main key and all 8 private code keys');
+        final before = l.codes.scanSlots(l.height + 1);
+        l.codes.make(l.keys, height: l.height);
+        expect(l.codes.scanSlots(l.height + 1), before, reason: 'the keys tried are the same');
+        final t2 = await poll.tick(l, link);
+        expect([t2.asked, t2.failed, t2.changed, poll.fault], [true, false, false, null], reason: 'the link is asked as before');
+        expect(link._at, 2, reason: 'the same link, asked once more, no other ask');
+        expect(slotsSeen, [9], reason: 'nothing is opened again for the code');
+        expect(poll.all.length, 1, reason: 'still listed, still shown');
+        final t3 = await poll.tick(l, link);
+        expect([t3.asked, t3.failed, poll.fault], [true, false, null]);
+        expect(slotsSeen, [9, 9], reason: 'the new item, with the same keys');
+        expect(poll.all.length, 1);
+      }
     }, skip: skip);
   });
 }

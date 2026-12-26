@@ -58,7 +58,9 @@ describe('wallet version pins', () => {
     const pkgbuild = read('wallet/pack/archlinux/PKGBUILD');
     assert.doesNotMatch(one(pubspec, /^description: (.*)$/m, 'pubspec description'), /testnet/i);
     assert.doesNotMatch(one(pkgbuild, /^pkgdesc=(.*)$/m, 'pkgdesc'), /testnet/i);
-    assert.equal(one(pkgbuild, /^source=\("(.+)"\)$/m, 'source'), 'https://git.shear.digital/russell/SHEAR/releases/download/v${pkgver}.0/shear-wallet-${pkgver}-linux.zip');
+    assert.equal(one(pkgbuild, /^source=\("(.+)"\)$/m, 'source'), 'https://git.shear.digital/russell/SHEAR/releases/download/v${_release}/shear-wallet-${pkgver}-linux.zip');
+    // The tag is that of the release the wallet names on its settings page.
+    assert.equal(one(pkgbuild, /^_release=(\S+)$/m, '_release'), one(read('wallet/lib/main.dart'), /^const kWalletRelease = '(\d+\.\d+\.\d+)';$/m, 'kWalletRelease'));
     assert.doesNotMatch(pkgbuild, /testnet/i);
   });
 

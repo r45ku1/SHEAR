@@ -45,6 +45,45 @@ const kQrSpendableNoNode = 'not syncing: no node answers';
 
 enum QrWalletPhase { starting, syncing, atTip, noNode }
 
+/// Asked on the home page when [QrWalletController.askPublicCheck]: nothing is read from a
+/// public node for the check of the older blocks before the user says so. What the public node
+/// is sent is what any first read sends: asks for headers and for ranges of whole blocks, no
+/// key, no code, no address of the wallet's. It sees where the asks come from.
+const kQrAskPublicCheck = 'Your own node does not hold the older blocks. Check them through the public node? '
+    'It will see your IP address, not your codes or your SHE.';
+const kQrAskPublicCheckButton = 'Check through the public node';
+
+/// In place of the question while the node on this machine runs and can not serve the check just
+/// now ([QrWalletController.askPublicCheck]): the wallet waits for it, nothing needs a press, and
+/// the public node is offered.
+const kQrOfferPublicBehind = 'Your own node is behind. Your wallet waits for it and checks the older blocks when it has caught up. '
+    'You can use the public node now instead: it sees your IP address, not your codes or your SHE.';
+const kQrOfferPublicNotReady = 'Your own node is not ready. Your wallet waits for it and checks the older blocks when it is ready. '
+    'You can use the public node now instead: it sees your IP address, not your codes or your SHE.';
+
+/// The line under the figures while the wallet reads blocks (both shells show it): where it stands,
+/// and, when it reads its chain again from the first block ([QrWalletController.readingAgain]), that
+/// it does, so a wallet that stood at the tip a moment ago does not seem to have lost its place.
+String qrSyncingLine(QrWalletController c) {
+  final height = c.sync.ledger.height, tip = c.nodeTip;
+  final at = tip == null ? 'block $height' : 'block $height of $tip';
+  if (c.askPublicCheck) return c.publicCheckQuestion;
+  // Whole, and on its way back to the node on this machine, which is some blocks behind.
+  if (c.sync.publicAsk == 3 && c.stalled) return 'The older blocks are checked. Waiting for your own node to be ready.';
+  if (!c.readingAgain) return 'Checking the chain: $at.';
+  if (c.stalled && c.lastFault != null) {
+    // No node asked has the chain this wallet had read: that is not a check on its way.
+    if (c.lastFault == 'node_behind') {
+      return 'The node has fewer blocks than this wallet had read. Nothing is lost: your sum shows when the node has caught up.';
+    }
+    // Nor is one that no node serves just now.
+    return 'The older blocks can not be read from a node just now. Nothing is lost: the check goes on when one serves them.';
+  }
+  const rest = 'Nothing is lost: your sum shows, and you can send, when this is done.';
+  // Before the reading has begun the ledger still stands where the file left it: no block is named.
+  return c.sync.ledger.codesWhole ? 'Checking older blocks again: $at. $rest' : 'Checking older blocks again. $rest';
+}
+
 /// What the wallet says beside its follow line while a save of the wallet file has not landed
 /// (C-1170): the figures are the chain's all the same, and the wallet saves again by itself.
 const String kQrSaveFaultNote = ' The wallet file could not be saved; the wallet will try again.';
@@ -991,7 +1030,9 @@ class QrWalletController extends ChangeNotifier {
   // The ledger may lack blocks the wallet has read before, so it is no word on what the chain has
   // taken or spent. [_shortOfTip] does not say that: a catch-up read in part lacks nothing read before.
   // Nor does it cover a heavier branch that is not longer, or the time the follow still runs.
-  bool _branchUnread = false;
+  // A wallet opened in the middle of a reading again (QrWalletSync.shortOfLeft) starts as one
+  // whose branch is not read: nothing is judged from a chain that is short of the one it had.
+  late bool _branchUnread = sync.shortOfLeft;
 
   // From the end of a follow that left the ledger below the tip known until a follow reaches it.
   bool _shortOfTip = false;
@@ -1026,8 +1067,15 @@ class QrWalletController extends ChangeNotifier {
     final now = _clock();
     _worked.removeWhere((h, at) => now - at >= qrKnownTipHold || (reached && h <= height));
     final known = _worked.keys.fold(0, max);
-    final short = height < (reached ? known : max(known, nodeTip ?? 0));
-    if (reached) _branchUnread = false;
+    // A ledger whose blocks were not all tried with every key of the wallet (a wallet file of
+    // before every key was tried, QrWalletLedger.codesWhole) is not the tip's: a note of the
+    // wallet may be in a block it read. The next follow reads the chain again.
+    // Nor is one that reads its chain again and has not yet read a chain with the work of the
+    // one it had (QrWalletSync.shortOfLeft): the node may be behind.
+    final short = !sync.ledger.codesWhole || sync.shortOfLeft || height < (reached ? known : max(known, nodeTip ?? 0));
+    // Not while the chain read again is short of the one the wallet had: the blocks that say
+    // what became of a record may not be read yet, on a node that is behind or a lighter branch.
+    if (reached && !sync.shortOfLeft) _branchUnread = false;
     _moveGoalHold();
     // Before the listeners are told: what the blocks read have settled is kept no longer.
     _prune();
@@ -1037,9 +1085,35 @@ class QrWalletController extends ChangeNotifier {
       if (reached || phase == QrWalletPhase.atTip) _set(QrWalletPhase.syncing);
     } else if (reached) {
       _shortOfTip = false;
+      _readingAgain = false;
       _set(QrWalletPhase.atTip);
     }
   }
+
+  /// Whether the wallet reads its chain again from the first block, or is about to: from the
+  /// moment a key is to be tried that the blocks read were not tried with, until it stands at the
+  /// tip again.
+  bool get readingAgain => _readingAgain || !sync.ledger.codesWhole || sync.shortOfLeft;
+  bool _readingAgain = false;
+
+  // A wallet whose blocks were not all tried with every key (QrWalletLedger.codesWhole: a
+  // wallet file of before every key was tried on every block) reads its chain again from the
+  // start, with a node to read from at hand. What is on its way, the votes and what the wallet
+  // goes on with by itself stay as they are: the blocks read again say what became of them, as
+  // after a move to another branch.
+  void _readAgain() {
+    if (sync.ledger.codesWhole) return;
+    _readingAgain = true;
+    sync.startAgain();
+    // The wallet file is written once the follow is over, also when it ends at the height the
+    // file already names: the file then says which keys its blocks were tried with.
+    _unsaved = true;
+    _onBack();
+  }
+
+  /// The private codes changed (Closure: one made or entered): the wallet file is saved. Every
+  /// key was tried on every block already, so nothing is read again for it.
+  Future<void> codesChanged() => saveState();
 
   // The follow took the ledger back: told to the listeners before any block is read again.
   void _onBack() {
@@ -2190,6 +2264,78 @@ class QrWalletController extends ChangeNotifier {
     p?.source.close('reconnect');
   }
 
+  // The node on this machine was left during a reading again because it does not serve the old
+  // blocks: kept with the chain read, so it also holds after the wallet was closed (QrWalletSync.publicAsk).
+  bool get _ownLacks => sync.publicAsk != 0;
+
+  /// The last round ended with no node held: none answered, or each was left.
+  bool stalled = false;
+
+  // A node on this machine answered the last dial of it but is behind the wallet ([_dialOwn]).
+  bool _ownBehind = false;
+
+  // A node on this machine answered a dial in this round, whatever came of it since.
+  bool _ownAnswered = false;
+
+  /// The wallet checks its older blocks again, the node on this machine does not hold them, and
+  /// the user has not yet said that they may be read from a public node ([allowPublicCheck]).
+  /// Until then no public node is dialled, and the wallet shows no figure.
+  ///
+  /// Also while the check is not done and a node on this machine runs but can not serve it just
+  /// now (it is behind, takes the connection and opens no link, or was left for a fault): the
+  /// wallet waits for that node, goes on by itself when it serves, and the public node is
+  /// offered meanwhile. Of that nothing is kept in the wallet file: a wallet opened again finds
+  /// it anew.
+  bool get askPublicCheck => sync.publicAsk == 1 || (_waitOwn && _mayWait);
+
+  /// The words on the home page while [askPublicCheck].
+  String get publicCheckQuestion => sync.publicAsk == 1 ? kQrAskPublicCheck : (_waitBehind ? kQrOfferPublicBehind : kQrOfferPublicNotReady);
+
+  // The older blocks are not all checked, or the wallet is below the chain it had read.
+  bool get _checkOpen => !sync.ledger.codesWhole || sync.shortOfLeft;
+
+  // The one condition under which the wallet waits for the node on this machine: the check is
+  // open and nothing was asked or answered yet. The dial sets the wait by it and the offer is
+  // shown by it, so that neither outlives the other.
+  bool get _mayWait => sync.publicAsk == 0 && _checkOpen;
+
+  // The check is open, nothing was asked or answered, and a node on this machine runs but gave
+  // no link to read on in the last dial ([_dialNode]); whether because it is behind. It stays so
+  // while that node is dialled again and gives nothing new, so the offer does not go and come
+  // back: it ends when the node serves what the check needs ([_onRead]), at the user's yes, and
+  // when the check is done. A dial of that node that is refused does not end it ([_dialNode]).
+  bool _waitOwn = false;
+  bool _waitBehind = false;
+
+  // Something on this machine took a connection of this round at a node's address: a link came
+  // of the dial, or it ended in any way but a connection that was refused (qrNoConnection).
+  bool _ownRuns = false;
+
+  // A node on this machine was read from in this round and left because it has fewer blocks
+  // than the chain the wallet had: it is behind, though no dial passed it over.
+  bool _ownLeftBehind = false;
+
+  /// The user's yes to [askPublicCheck]: the older blocks are read from a public node, once;
+  /// the wallet then goes back to the node on its own machine.
+  Future<void> allowPublicCheck() async {
+    if (!askPublicCheck || _disposed) return;
+    sync.publicAsk = 2;
+    _waitOwn = false;
+    // What the own node was left for is answered by the press: no round has ended since.
+    lastFault = null;
+    stalled = false;
+    notifyListeners();
+    // A save that does not land is said and tried again like any other; the yes stands meanwhile.
+    await _saveKept();
+    if (!_disposed) unawaited(round(timed: false));
+  }
+
+  // Hang up every link to the node: the one followed on and the one asked on for what waits.
+  void _hangUpAll() {
+    _closeWaitLink('reconnect');
+    _redial();
+  }
+
   // The nodes left for a fault in this round: not dialled again in it.
   final Set<QrNodeAddress> _leftNow = {};
 
@@ -2302,9 +2448,11 @@ class QrWalletController extends ChangeNotifier {
   bool get _dialOver => _disposed || _chosen != null;
 
   // A node on the user's own machine that may be taken: the one held (`prefer`) asked first, then
-  // the others. Only one that is not behind what the wallet has read: an own node still reading
-  // the chain would show an old tip as the tip and refuse the wallet's sends. No own node is taken
-  // but through here.
+  // the others. One that is behind what the wallet has read is passed over (an own node still
+  // reading the chain would show an old tip as the tip and refuse the wallet's sends), but for
+  // the check of the older blocks: while that is open it is read from as far as it has blocks
+  // the check has not read, and its tip is never shown as the tip. No own node is taken but
+  // through here.
   Future<QrPickedNode?> _dialOwn(List<QrNodeAddress> open, QrNodeAddress? prefer) async {
     final own = [
       if (prefer != null && prefer.ownMachine && open.contains(prefer)) prefer,
@@ -2312,13 +2460,32 @@ class QrWalletController extends ChangeNotifier {
         if (a.ownMachine && a != prefer) a,
     ];
     for (final a in own) {
-      final mine = await qrPickWalletNode([a], connect, timeout: pickTimeout, start: sync.genesis.timeMs, within: _dialWithin);
+      // Whether nothing took the connection. The app's dial ends only when the whole handshake
+      // of the link is done: a node that is busy, full or hung takes the connection and opens
+      // no link, and is a node that runs all the same.
+      var refused = false;
+      Future<QrWalletSource> taken(QrNodeAddress to) async {
+        try {
+          return await connect(to);
+        } catch (error) {
+          refused = qrNoConnection(error);
+          rethrow;
+        }
+      }
+
+      final mine = await qrPickWalletNode([a], taken, timeout: pickTimeout, start: sync.genesis.timeMs, within: _dialWithin);
       if (_dialOver) {
         mine?.source.close(_disposed ? 'closed' : 'other_node');
         return null;
       }
+      if (!refused) _ownRuns = true;
       if (mine == null) continue;
-      if (mine.status.height >= sync.ledger.height) return mine;
+      _ownAnswered = true;
+      if (mine.status.height >= sync.stoodAt) return mine;
+      // Behind the wallet, it is still the node the older blocks are checked on while it has one
+      // the wallet has not read in that check: before the check began every block is such a one.
+      if (!sync.ledger.codesWhole || (sync.shortOfLeft && mine.status.height > sync.ledger.height)) return mine;
+      _ownBehind = true;
       mine.source.close('behind');
     }
     return null;
@@ -2350,12 +2517,45 @@ class QrWalletController extends ChangeNotifier {
     // gone or at fault, the one held before that. Never every public node at once while it answers.
     final back = _publicHeld;
     final held = prefer != null && !prefer.ownMachine && open.contains(prefer) ? prefer : (back != null && open.contains(back) ? back : null);
-    final mine = await _dialOwn(open, prefer);
+    _ownBehind = false;
+    var mine = await _dialOwn(open, prefer);
+    // While nothing may go to a public node, the node on this machine is asked every round,
+    // also when it was just left for a fault: the dial tells nobody anything.
+    if (mine == null && !_dialOver && (_ownLacks || _checkOpen) && sync.publicAsk != 2) {
+      mine = await _dialOwn([for (final a in _aside) if (a.ownMachine) a], null);
+    }
     if (mine != null) {
       if (held != null) _publicHeld = held;
       return mine;
     }
     if (_dialOver) return null;
+    // The check is open and nothing was asked yet: while a node of the user's runs on this
+    // machine, nothing of the check goes to a public node. The wallet waits for its own node
+    // and offers the public one ([askPublicCheck]). With no node on this machine at all the
+    // wallet is where one without a node of its own is. But a node it waits for already is
+    // still waited for when a dial of it is refused (it was stopped, or is starting again):
+    // the screen says that the wallet waits, and the offer is there for the user who does not.
+    final wait = _mayWait && (_ownRuns || _waitOwn);
+    final behind = _ownBehind || _ownLeftBehind;
+    if (wait != _waitOwn || (wait && _waitBehind != behind)) {
+      _waitOwn = wait;
+      _waitBehind = behind;
+      notifyListeners();
+    }
+    // The user is asked first ([askPublicCheck]): no public node is dialled.
+    if (askPublicCheck) return null;
+    // On its way back to its own node after the old blocks were read from a public one: while
+    // that node runs (it answered a dial of this round: it is behind, or was left for a fault
+    // since), it is waited for, and nothing goes to a public node. When no node answers on this
+    // machine at all, the wallet is where one without a node of its own is, and goes on as that
+    // one does. That holds too for something on this machine that takes the connection and never
+    // answers as a node: the check is done, there is no offer to show any more, and a wallet that
+    // waited for it would show no sum for as long as it stayed so (as 11.3.0).
+    if (sync.publicAsk == 3) {
+      if (_ownBehind || _ownAnswered) return null;
+      sync.publicAsk = 0;
+      _unsaved = true;
+    }
     if (held != null) {
       final again = await qrPickWalletNode([held], connect, timeout: pickTimeout, start: sync.genesis.timeMs, within: _dialWithin);
       if (again != null) return again;
@@ -2376,6 +2576,33 @@ class QrWalletController extends ChangeNotifier {
     return any;
   }
 
+  // A round ended with the link to the node on this machine dropped, every time it was dialled
+  // again, while the older blocks are checked or the user's yes still lasts (the app holds its
+  // node, so a dropped link is dialled again and the node is not left). It is put aside as a
+  // node at fault.
+  // Nothing asked yet: the wallet offers the public node ([askPublicCheck]). The node is dialled
+  // again every round all the same ([_dialNode]) and read from as soon as it serves: then the
+  // offer goes ([_onRead]).
+  // After the user's yes: the next dial passes it by and asks the public node, as the user
+  // said. The yes is in the wallet file and this mark is not, so the mark is made anew by every
+  // round that ends so: after a restart, after coming back to the front, after its time is up.
+  // The yes lasts until the public node's tip ([QrWalletSync.publicAsk] 2), which is past the
+  // height the wallet had, where the check itself is done: the node is passed by for as long
+  // as the yes lasts.
+  // With nothing to check and nothing answered the node is held as it always was: not put
+  // aside, nothing said.
+  void _offerForDropped(QrNodeAddress? own) {
+    if (own == null || !(_checkOpen || sync.publicAsk == 2)) return;
+    _faults[own] = DateTime.now();
+    // Only while nothing was asked is there something to say: after the yes the wallet goes on.
+    if (sync.publicAsk != 0) return;
+    lastFault = 'sync_node';
+    if (_waitOwn && !_waitBehind) return;
+    _waitOwn = true;
+    _waitBehind = false;
+    notifyListeners();
+  }
+
   // The follow; at the tip, the ask of what waits it started (not part of the busy section), and whether the
   // wallet file is to be written now.
   Future<({Future<void>? ask, bool save})> _follow() async {
@@ -2383,9 +2610,17 @@ class QrWalletController extends ChangeNotifier {
     if (_busy) return none;
     _busy = true;
     _leftNow.clear();
+    // A link to a node on this machine held from the round before is one that answered.
+    _ownAnswered = _picked?.address.ownMachine == true;
+    _ownRuns = _ownAnswered;
+    _ownLeftBehind = false;
     try {
       // Whether a node answered a dial of this round, or the link held was still there.
       var reached = false;
+      // The node on this machine whose link dropped in this round while it is held ([hold])
+      // and nothing is asked just now (mark 0 or 2). What follows from it is decided when the
+      // round ends ([_offerForDropped]).
+      QrNodeAddress? dropped;
       // At most one try per node in a round.
       for (var left = nodes().length + 1; left > 0; left--) {
         if (_disposed) return none;
@@ -2402,6 +2637,13 @@ class QrWalletController extends ChangeNotifier {
               left += 1;
               continue;
             }
+            // The user is asked before a public node is read from, or the wallet waits for its
+            // own node to catch up on its way back to it: that is no node at fault.
+            if (askPublicCheck || sync.publicAsk == 3) {
+              _hiccups = 0;
+              _set(QrWalletPhase.syncing);
+              return (ask: null, save: _unsaved);
+            }
             if (hold && nodes().isNotEmpty) {
               _hiccups += 1;
               if (_hiccups <= 3) continue;
@@ -2413,6 +2655,8 @@ class QrWalletController extends ChangeNotifier {
           }
           _picked = picked;
           node = picked.address;
+          // A node is held again: no line says any more that none is.
+          stalled = false;
         }
         reached = true;
         final before = sync.ledger.height;
@@ -2420,6 +2664,11 @@ class QrWalletController extends ChangeNotifier {
           final tip = (await _within(picked.source.hello(), pickTimeout)).height;
           nodeTip = tip;
           if (phase != QrWalletPhase.atTip || tip - before > qrWalletRange) _set(QrWalletPhase.syncing);
+          // A wallet file of before every key was tried on every block: read again from the
+          // start, on this link, which was dialled for it (such a file is found when the
+          // wallet opens, before any link). The node is asked what a first read asks.
+          _readAgain();
+          final again = readingAgain;
           final r = await sync.follow(picked.source, work: picked.work(), onRead: _onRead, onBack: _onBack);
           _noteWork(r);
           if (r.ok) {
@@ -2428,7 +2677,41 @@ class QrWalletController extends ChangeNotifier {
             // At the tip as soon as the tip block is read: the figures are the chain's from here,
             // and they do not wait for the wallet file.
             _followEnded(reached: true);
-            final save = sync.ledger.height != before || r.fork != null || _unsaved;
+            // A reading again is saved when it ends, also at the height it began at, and when a
+            // save on its way took the mark: the file then says the reading is done.
+            final save = sync.ledger.height != before || r.fork != null || _unsaved || again;
+            // The old blocks came from another node because the one on this machine does not
+            // serve them (one that joined the chain later): the wallet goes back to its own,
+            // which serves the tip, before anything more is asked or handed in.
+            if (_ownLacks && phase == QrWalletPhase.atTip) {
+              _unsaved = true;
+              if (picked.address.ownMachine || sync.publicAsk == 3) {
+                // On its own node again (or on one the user chose since): nothing is pending.
+                sync.publicAsk = 0;
+              } else {
+                // Whole, on the public node: the mark stays, in the file too, until the wallet
+                // is on its own node. This link is hung up before anything more is asked or
+                // handed in on it, and the own node is dialled in this round.
+                sync.publicAsk = 3;
+                _faults.removeWhere((a, _) => a.ownMachine);
+                _hangUpAll();
+                _prefer = null;
+                node = null;
+                nodeTip = null;
+                left += 1;
+                continue;
+              }
+            }
+            // The node has less than the chain the wallet had read (it is behind, or on a
+            // lighter branch): it is left like a node at fault, and the next one is asked.
+            if (sync.shortOfLeft) {
+              // Written when something was read, not at every round on a node that stays behind.
+              _unsaved = _unsaved || sync.ledger.height != before || r.fork != null;
+              if (picked.address.ownMachine) _ownLeftBehind = true;
+              _leave('node_behind');
+              _set(QrWalletPhase.syncing);
+              continue;
+            }
             // What waits for a block in the node's open mempool: one ask a round, on a link of its
             // own to this node (C-1275), outside the busy section. A failed answer dials that link
             // again next round; it holds nothing against the node.
@@ -2441,6 +2724,25 @@ class QrWalletController extends ChangeNotifier {
           // dropped link. It is dialled again; it is not left for [faultHold].
           if (hold && _droppedLink(r.reason)) throw TimeoutException(r.reason);
           _followEnded(reached: false);
+          // The chain read again so far is a branch the wallet can not leave by going back, it
+          // is short of the chain the wallet had, and this node's chain has more work by headers
+          // that were checked (QrWalletSync.follow): the reading starts once more, on this node.
+          if (r.reason == 'reorg_start_again') {
+            sync.startAgain();
+            _worked.clear();
+            _unsaved = true;
+            _onBack();
+            left += 1;
+            continue;
+          }
+          // The node on this machine does not serve the old blocks (it joined the chain later):
+          // once they are read from another node the wallet comes back to it.
+          // Also on the way back ([QrWalletSync.publicAsk] 3): an own node that does not serve the
+          // blocks the wallet needs next is not one to wait for. The user is asked, as before.
+          if (picked.address.ownMachine && (r.reason ?? '').startsWith('scan_unserved') && ((again && sync.publicAsk == 0) || sync.publicAsk == 3)) {
+            sync.publicAsk = 1;
+            _unsaved = true;
+          }
           _leave(r.reason ?? 'sync_failed');
         } catch (error) {
           if (_disposed) return none;
@@ -2448,15 +2750,22 @@ class QrWalletController extends ChangeNotifier {
           if (hold && qrTransientDrop(error)) {
             _redial();
             _hiccups += 1;
+            // The node on this machine dropped the link and nothing is asked just now: when the
+            // round ends so, the wallet offers the public node while the older blocks are still
+            // to check or, for as long as the user's yes lasts, passes the node by
+            // ([_offerForDropped]).
+            if (picked.address.ownMachine && (sync.publicAsk == 0 || sync.publicAsk == 2)) dropped = picked.address;
             if (_hiccups <= 3) continue;
             _hiccups = 0;
             _set(QrWalletPhase.syncing);
+            _offerForDropped(dropped);
             return none;
           }
           _leave('sync_node');
         }
         _set(QrWalletPhase.syncing);
       }
+      _offerForDropped(dropped);
       if ((hold || reached) && phase != QrWalletPhase.atTip) {
         _hiccups = 0;
         // Syncing is said of a node that is read from: with none reached there is nothing to wait for.
@@ -2466,9 +2775,11 @@ class QrWalletController extends ChangeNotifier {
           _noNode();
         }
       }
-      return none;
+      // What was read from a node that was left (one behind the chain the wallet had) is written.
+      return (ask: null, save: _unsaved);
     } finally {
       _busy = false;
+      stalled = _picked == null;
     }
   }
 
@@ -2868,6 +3179,14 @@ class QrWalletController extends ChangeNotifier {
   // A range of blocks was read on the way to the tip: the screen shows the new height, and the
   // wallet is saved when the last save is [progressSave] old.
   Future<void> _onRead() async {
+    // The node on this machine serves the old blocks after all: nothing is asked any more.
+    if (sync.publicAsk == 1 && _picked?.address.ownMachine == true) {
+      sync.publicAsk = 0;
+      _unsaved = true;
+    }
+    // The node on this machine, waited for, serves blocks again and is not behind the chain the
+    // wallet had: the offer goes. One that is still behind stays the node waited for.
+    if (_waitOwn && _picked?.address.ownMachine == true && (nodeTip ?? 0) >= sync.stoodAt) _waitOwn = false;
     _moveGoalHold();
     notifyListeners();
     if (DateTime.now().difference(_savedAt) >= progressSave) await _saveKept();
@@ -4992,11 +5311,16 @@ class QrWalletController extends ChangeNotifier {
   bool _owing(String id, _QueuedVote q) {
     final k = _liveLock(id);
     if (k != null) {
+      // What is still to cast is counted from the ledger as it stands, also below the tip.
       final asks = _asks(k, q.ballot, q.byte);
       q.tags = asks.tags;
       if (asks.tooLate) _voteLate = (ballot: q.ballot, choice: q.choice);
       if (asks.tags.isNotEmpty || asks.open) return true;
     }
+    // Only the tip says that a lock is gone or that nothing is owed: a ledger that is short of
+    // it (the chain read again, a branch not yet read) may not have reached the lock's block,
+    // or the block of a vote. The vote stays queued.
+    if (phase != QrWalletPhase.atTip) return true;
     if (identical(_votes[id], q)) _votes.remove(id);
     return false;
   }
@@ -5091,6 +5415,9 @@ class QrWalletController extends ChangeNotifier {
           // The node has it now: an earlier hand-in of it has its answer.
           _lost.removeWhere((v) => v.isFor(id, q.ballot, q.byte, second));
           q.readyAt = null;
+          // The ledger went below the lock's block while the vote was proved (a change of branch):
+          // it can not say what is left, and the vote just taken is no longer one to cast.
+          if (phase != QrWalletPhase.atTip && _liveLock(id) == null) q.tags = [for (final t in q.tags) if (t != second) t];
           _owing(id, q);
         } catch (e) {
           _LostVote record(bool tag, {required bool sent, QrAnchorHold? hold}) => _LostVote(

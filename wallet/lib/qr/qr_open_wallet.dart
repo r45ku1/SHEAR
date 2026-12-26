@@ -130,6 +130,9 @@ QrOpenWallet qrOpenWallet({
   Uint8List? Function(Uint8List header) hash = shearV3Native,
   // The same hash off the UI isolate (qr_hash_off_ui.dart qrHashOffUi): the app gives it.
   Future<Uint8List?> Function(Uint8List header)? hashOff,
+  // The wallet's keys tried on a block's notes off the UI isolate (qr_open_off_ui.dart qrOpenNotesOffUi):
+  // the app gives it.
+  Future<QrBlockOpened> Function(QrOpenJob job)? openOff,
   // A turn of the event loop between two blocks of a range (QrWalletSync.breath): the app gives it.
   Future<void> Function()? breath,
   BigInt Function()? nowMs,
@@ -180,6 +183,7 @@ QrOpenWallet qrOpenWallet({
     checkpoint: network.checkpoint,
   );
   sync.hashOff = hashOff;
+  sync.openOff = openOff;
   sync.breath = breath;
   final controller = QrWalletController(
     sync: sync,

@@ -63,6 +63,7 @@ import 'qr/qr_wallet_controller.dart';
 import 'qr/qr_pending_change.dart';
 import 'qr/qr_suite.dart';
 import 'qr/qr_hash_off_ui.dart';
+import 'qr/qr_open_off_ui.dart';
 import 'qr/qr_history.dart';
 import 'qr/qr_continuity_rows.dart';
 import 'qr/qr_incoming_waiting.dart';
@@ -105,6 +106,16 @@ import 'pool_setting.dart';
 import 'shear_password_field.dart';
 
 const kWalletVersion = '11.3';
+
+/// The build number of wallet/pubspec.yaml (test/wallet_release_line_test.dart holds the two together).
+const kWalletBuild = 102;
+
+/// The release this wallet came in. Its packs have the file names of every release of the pin, so the
+/// Arch package takes its zip from this release's tag (wallet/pack/archlinux/PKGBUILD, held by tests).
+const kWalletRelease = '11.3.2';
+
+/// What Closure shows: the name of that release, and the build.
+const kWalletReleaseLine = 'Shear $kWalletRelease (build $kWalletBuild)';
 
 /// The name of this wallet release. The short pin stays [kWalletVersion].
 const kWalletReleaseName = "Shear";
@@ -2532,6 +2543,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
       hash: widget.qrHash ?? shearV3Native,
       // The app's own hash runs off the UI isolate; a test's stand-in is called in place.
       hashOff: widget.qrHash == null ? qrHashOffUi : null,
+      // The wallet's keys are tried on each block's notes off the UI isolate too.
+      openOff: widget.qrHash == null ? qrOpenNotesOffUi : null,
       // A frame can be drawn between two blocks of a range being read.
       breath: () => Future<void>.delayed(Duration.zero),
       nowMs: widget.qrNowMs,
@@ -3567,13 +3580,15 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final c = _qr?.controller;
     if (c == null) return 'Looking for a node.';
     final height = c.sync.ledger.height;
+    // Asked in every state, also before the first dial of a wallet opened again.
+    if (c.askPublicCheck) return c.publicCheckQuestion;
     switch (c.phase) {
       case QrWalletPhase.atTip:
         return 'Checked to block $height, the tip of ${c.node?.ownMachine == true ? 'the node on this machine' : 'the node followed'}.${qrSaveFaultNote(c)}';
       case QrWalletPhase.noNode:
         return c.lastFault == null ? 'No node answers.' : 'No node answers (${c.lastFault}).';
       case QrWalletPhase.syncing:
-        return c.nodeTip == null ? 'Checking the chain: block $height.' : 'Checking the chain: block $height of ${c.nodeTip}.';
+        return qrSyncingLine(c);
       case QrWalletPhase.starting:
         return 'Looking for a node.';
     }
@@ -3783,7 +3798,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         tipHeight: w != null && w.controller.phase == QrWalletPhase.atTip ? w.controller.sync.ledger.height : null,
         onChanged: (codes) {
           if (w == null) return;
-          unawaited(w.controller.saveState());
+          unawaited(w.controller.codesChanged());
         },
       ),
     ];
@@ -4700,6 +4715,16 @@ class ShearWalletAppState extends State<ShearWalletApp>
         // What was not finished when the wallet was closed: it was not sent.
         QrUnfinishedLine(controller: _qr!.controller),
         SheText(_qrFollowLine(), key: const Key('qr-follow')),
+        // Asked before the older blocks are read from a public node (Owner, 25 Dec 2026).
+        if (_qr!.controller.askPublicCheck)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              key: const Key('qr-ask-public-check'),
+              onPressed: () => unawaited(_qr!.controller.allowPublicCheck()),
+              child: const SheText(kQrAskPublicCheckButton),
+            ),
+          ),
       ] else if (widget.newChain) ...[
         // No node has answered yet: there is no figure, and nothing of the old chain's ledger is
         // shown in its place (Owner order, 21 Dec 2026).
@@ -5278,9 +5303,14 @@ class ShearWalletAppState extends State<ShearWalletApp>
 
   /// The new chain's Shearview History rows, newest first: built from what the ledger read from
   /// blocks, once for each block read or state gone back to (qr_history.dart).
+  ///
+  /// None while the chain is read again for the private codes and the wallet is not at the tip:
+  /// until a node is reached the ledger still holds the rows of the old file, which may lack a
+  /// landing, and during the reading it holds a part. The line in place of the list says why.
   List<QrHistoryRow> _v13HistoryRows() {
     final w = _qr;
     if (w == null) return const [];
+    if (w.controller.readingAgain && w.controller.phase != QrWalletPhase.atTip) return const [];
     final sync = w.controller.sync;
     return _qrHistory.rows(sync.ledger, timeAt: sync.timeMsAt, waiting: _v13Waiting());
   }
@@ -5369,7 +5399,11 @@ class ShearWalletAppState extends State<ShearWalletApp>
       ),
       if (rows.isEmpty && incoming.isEmpty)
         SheText(
-          'No landings yet. A found block seals hash bonus and your pot share (after the pool fee) to this dest in that block. Spendable once an anchor holds them, after ${ShearLedger.spendableConfirmations} confirmations, up to 7 blocks later. Tap a row for its Advanced / raw Tx detail.',
+          // While the chain is read again the list is empty because it is not read yet.
+          _qr?.controller.readingAgain == true && _qr!.controller.phase != QrWalletPhase.atTip
+              // The question itself, with its button, is on the home page.
+              ? (_qr!.controller.askPublicCheck ? 'The older blocks are not checked yet: see the home page.' : _qrFollowLine())
+              : 'No landings yet. A found block seals hash bonus and your pot share (after the pool fee) to this dest in that block. Spendable once an anchor holds them, after ${ShearLedger.spendableConfirmations} confirmations, up to 7 blocks later. Tap a row for its Advanced / raw Tx detail.',
           key: const Key('shearview-empty'),
           style: TextStyle(color: shearMutedOf(context)),
         ),
@@ -8080,7 +8114,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         'Closure  G_{μν}',
         style: TextStyle(fontWeight: FontWeight.w700),
       ),
-      if (widget.newChain) SheText('Shear $kWalletVersion', key: const Key('wallet-version')),
+      if (widget.newChain) SheText(kWalletReleaseLine, key: const Key('wallet-version')),
       const SheText(
         'Settings. Every wallet setting is here; the top bar only shows status.',
       ),
