@@ -10,8 +10,8 @@ import path from 'node:path';
 import { hostAddressLines, root } from './host_addresses.js';
 
 const LAUNCHERS = [
-  'pool/example.bat',
-  'pool/example.sh',
+  'pool/pack/example.bat',
+  'pool/pack/example.sh',
   'sentinel/pack/example.bat',
   'sentinel/pack/example.sh',
   'sheark-miner/example.bat',

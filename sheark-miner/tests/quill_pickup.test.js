@@ -61,7 +61,10 @@ test('every share the pool takes is in the shares file and is left sealed at the
   const { pickupUploader } = await import('../quill/pickup.js');
   const { startShearPool } = await import('../../pool/src/shear_boot.js');
   const tag = claimKeyTag(claimKeySecret(walletKeys().sk, 0));
-  const live = await startShearPool({ book: QR_REGTEST_NAME, stats: { host: '127.0.0.1', port: 0 } });
+  // The pool's counts and boxes are read as the minute began: the test holds the pool's clock and reads in the minute after.
+  const { STATS_MINUTE_MS } = await import('../../pool/src/shear_stats.js');
+  let t = 1_800_000_000_000;
+  const live = await startShearPool({ book: QR_REGTEST_NAME, stats: { host: '127.0.0.1', port: 0 }, statsNow: () => t });
   const api = `http://127.0.0.1:${live.statsPort}`;
   const dir = mkdtempSync(join(tmpdir(), 'sheark-pickup-'));
   const file = join(dir, 'shares.ndjson');
@@ -82,6 +85,7 @@ test('every share the pool takes is in the shares file and is left sealed at the
     await until(() => uploader.stats.left + uploader.stats.failed === miner.stats.shares);
     assert.equal(uploader.stats.failed, 0);
     assert.deepEqual([...new Set(events.map((e) => JSON.stringify(e)))], ['{"type":"receipt"}']);
+    t += STATS_MINUTE_MS;
     const page = await (await fetch(`${api}/api/miner/rig-a/receipts?after=0`)).json();
     assert.equal(page.receipts.length, miner.stats.shares);
     assert.equal(Object.keys(page.sessions).length, 1, 'one run is one session');

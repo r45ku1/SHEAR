@@ -4,6 +4,7 @@
 // made it, and nothing a node sends tells its own from what it passes on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { PEER, QPeers, PEER_MSG as T, peerFrame, peerSay, peerNetGroup, peerCopyGroup, peerAskerGroup } from './qr/peer.js';
 import { shownWait } from './qr/shown.js';
@@ -310,6 +311,19 @@ test('a stem copy of what a node holds on its stem is answered as by a node that
   // Each edge was sent each stem once: a copy does not send it the same way again.
   assert.deepEqual([edges.h.asked(T.tx).map((m) => m.stem), edges.f.asked(T.tx).map((m) => m.stem)], [[true, true], [true]]);
   assert.deepEqual([h.faults(), f.faults()], [[], []]);
+});
+
+test('a test peer that dials tells a port this machine gives no listening socket: its name is never that of a peer the node dialled', async () => {
+  // A node names a peer of its own machine by the port the peer says it listens on. A test
+  // peer that dials says a port out of a count; one that listens has the port the system gave
+  // it. Were the count within the system's own range, the two could be one name, and the node
+  // would hang up on the second as a peer it has already. (That fits the one time the case
+  // below failed; that it was this is not proven.)
+  const h = await peerNode(newClock(), { name: 'h' });
+  const dials = await rogue(h);
+  const range = '/proc/sys/net/ipv4/ip_local_port_range';
+  const [low, high] = existsSync(range) ? readFileSync(range, 'utf8').trim().split(/\s+/).map(Number) : [49_152, 65_535];
+  assert.ok(dials.port < low - 1_000 || dials.port > high, `${dials.port} is within reach of ${low} to ${high}`);
 });
 
 test('a stem copy of a held transaction goes the way of the peer that gave the copy, and a node that opens stems opens it', async () => {

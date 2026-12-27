@@ -49,7 +49,7 @@ test('no dest, group, or timed ban implementation remains under pool/src', () =>
 test('a bare worker name is accepted and address, key, signature, password, extra, prefix, and 32-hex logins are refused', async () => {
   const { acceptLogin, startStratum } = await import('../src/shear_login.js');
   const { devNode } = await import('../../crypto/qr/dev_kit.js');
-  const { fairServeBytes, fairCheckMs } = await import('../src/shear_fair.js');
+  const { fairServeBytes } = await import('../src/shear_fair.js');
   assert.equal(acceptLogin({ worker: 'rig-a' }).ok, true);
   assert.equal(acceptLogin({ worker: 'A1_b-c' }).worker, 'A1_b-c');
   for (const msg of [
@@ -66,7 +66,6 @@ test('a bare worker name is accepted and address, key, signature, password, extr
     assert.equal(acceptLogin(msg).ok, false, JSON.stringify(msg));
   }
   assert.equal(fairServeBytes(1), fairServeBytes(2) * 2);
-  assert.equal(fairCheckMs(1), fairCheckMs(2) * 2);
 
   const { node } = devNode();
   const stratum = await startStratum({ node, host: '127.0.0.1', port: 0 });

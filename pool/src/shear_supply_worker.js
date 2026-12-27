@@ -5,11 +5,16 @@
 // serves miners.
 //
 //   in:  { t: 'step', block }   the block after the one the replay reached
-//        { t: 'reset' }         start again from genesis
-//   out: { t: 'state', result, stuck, tookMs }   after each, and once when ready
-//        { t: 'fault' }                           the network could not be built
+//        { t: 'reset', height, tip }   start again from the save kept at that height with that
+//                                      tip (shear_supply_ring.js), or from genesis (null)
+//   out: { t: 'state', result, stuck, tookMs, saves }   after each, and once when ready (saves:
+//                                      the saves kept, as heights and tips)
+//        { t: 'fault' }                           the network could not be built (the
+//                                                 pool says `supply_unstarted`; what the
+//                                                 supply answer is then: shear_supply.js)
 import { parentPort, workerData } from 'node:worker_threads';
 import { supplyReplay } from '../../crypto/qr/supply.js';
+import { supplyRing } from './shear_supply_ring.js';
 
 // A message carries a Buffer as plain bytes: every one is a Buffer again here, as the
 // replay's rule code expects (the same bytes, not a copy).
@@ -38,8 +43,11 @@ async function networkOf(spec) {
     const { openRegtest } = await import('./shear_boot.js');
     return openRegtest(spec.regtestGenesis, spec.verifyDir).node.network;
   }
-  const { openTestnet } = await import('./shear_boot.js');
-  return openTestnet(spec.genesis, spec.genesisPay, spec.verifyDir).node.network;
+  if (spec.kind === 'mainnet') {
+    const { openMainnet } = await import('./shear_boot.js');
+    return openMainnet(spec.verifyDir).node.network;
+  }
+  throw new Error('supply_spec');
 }
 
 let network = null;
@@ -52,11 +60,12 @@ try {
 }
 
 if (replay !== null) {
-  const state = (result, stuck, tookMs) => parentPort.postMessage({ t: 'state', result, stuck, tookMs });
+  const ring = supplyRing();
+  const state = (result, stuck, tookMs) => parentPort.postMessage({ t: 'state', result, stuck, tookMs, saves: ring.list() });
   parentPort.on('message', (msg) => {
     const from = Date.now();
     if (msg.t === 'reset') {
-      replay = supplyReplay(network);
+      replay = ring.start(network, Number.isInteger(msg.height) ? msg.height : null, typeof msg.tip === 'string' ? msg.tip : null);
       state(replay.result(), null, Date.now() - from);
       return;
     }
@@ -72,8 +81,10 @@ if (replay !== null) {
     } catch {
       r = replay.pending('fetch_failed');
     }
-    if (r === null) state(replay.result(), null, Date.now() - from);
-    else if (r.status === 'mismatch') state(r, null, Date.now() - from);
+    if (r === null) {
+      ring.after(replay);
+      state(replay.result(), null, Date.now() - from);
+    } else if (r.status === 'mismatch') state(r, null, Date.now() - from);
     else state(replay.result(), r.reason, Date.now() - from);
   });
   state(replay.result(), null, 0);

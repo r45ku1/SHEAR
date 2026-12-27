@@ -1,0 +1,15 @@
+{
+  "name": "shear-pool",
+  "version": "11.2.0",
+  "private": true,
+  "type": "module",
+  "description": "The Shear mainnet pool: stratum in front of a Sentinel node, and its read-only stats",
+  "scripts": {
+    "pool": "node pool/src/main.js",
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 pool/tests/*.test.js pool/tests/test_*.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

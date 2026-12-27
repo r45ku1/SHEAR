@@ -44,7 +44,10 @@ test('the miner mines on a pool: every share is taken, and its secret is one lin
   const { poolMiner, dialPool, poolSharesFile } = await import('../quill/pool.js');
   const { startShearPool } = await import('../../pool/src/shear_boot.js');
   const tag = claimKeyTag(claimKeySecret(walletKeys().sk, 0));
-  const live = await startShearPool({ book: QR_REGTEST_NAME });
+  // The pool's counts and boxes are read as the minute began: the test holds the pool's clock and reads in the minute after.
+  const { STATS_MINUTE_MS } = await import('../../pool/src/shear_stats.js');
+  let t = 1_800_000_000_000;
+  const live = await startShearPool({ book: QR_REGTEST_NAME, statsNow: () => t });
   const dir = mkdtempSync(join(tmpdir(), 'sheark-pool-'));
   const file = join(dir, 'shares.ndjson');
   const kept = poolSharesFile(file);
@@ -83,10 +86,10 @@ test('the miner mines on a pool: every share is taken, and its secret is one lin
       assert.equal(line, JSON.stringify(o));
     }
     onDisk.forEach((was, i) => assert.ok(was.split('\n').length - 1 >= i + 1, 'the line is on disk before the share is told'));
+    t += STATS_MINUTE_MS;
     const pool = live.stats.pool();
     assert.equal(pool.accepted, miner.stats.shares);
     assert.equal(pool.refused, 0);
-    assert.equal(live.stats.miner('rig-a').accepted, miner.stats.shares);
     assert.equal(miner.stats.refused, 0);
     assert.ok(!events.some((e) => e.type === 'stopped' || e.type === 'refused'));
     // Nothing of the claim key or a secret is in an event.

@@ -1,0 +1,36 @@
+# Built natives and their build trees.
+crypto/native/*.node
+crypto/native/*.dll
+crypto/native/win_node_import.a
+crypto/native/qr/hqc/*.node
+crypto/native/qr/hqc/target/
+crypto/native/qr/binius-spend/target/
+# The Binius64 tree fetch-binius64.sh fetches and patches.
+crypto/native/qr/binius64-s128/
+crypto/randomx/build/
+crypto/randomx/build-win/
+crypto/randomx/build-mingw/
+sheark-miner/src/*.d
+*.o
+# Release packs and their work folders.
+dist/
+release-out/
+pool/pack/out/
+__pycache__/
+*.pyc
+node_modules
+.DS_Store
+*.log
+# A pool's own state: never in git.
+.env
+*.env
+verify/
+stats/
+fee/
+pay*.txt
+# No font files are kept here; the site serves Great Vibes (SIL OFL 1.1).
+*.otf
+*.ttf
+*.woff
+*.woff2
+*.eot

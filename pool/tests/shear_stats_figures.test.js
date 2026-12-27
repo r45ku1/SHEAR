@@ -10,8 +10,8 @@ import { QR_REGTEST_NAME } from '../../crypto/qr/params.js';
 import { shareFloorTier } from '../../crypto/qr/share_dag.js';
 
 const KEYS = [
-  'accepted', 'bits', 'bitsPacked', 'blockBits', 'blocks', 'book', 'connections', 'hashrate', 'height', 'lastFoundAt', 'liveMinBits', 'maxBits',
-  'miners', 'nodesOnline', 'ok', 'poolNow', 'recentBlocks', 'refused', 'shareBits', 'since', 'stale', 'targetBlockIntervalMs', 'uptimeMs', 'workerCount',
+  'accepted', 'bits', 'bitsPacked', 'blockBits', 'blocks', 'book', 'connections', 'feeBps', 'hashrate', 'hashrateBlocks', 'hashrateWindowMs', 'height', 'lastFoundAt', 'liveMinBits', 'maxBits',
+  'miners', 'nodesOnline', 'ok', 'poolHashrate', 'poolNow', 'recentBlocks', 'refused', 'shareBits', 'since', 'stale', 'targetBlockIntervalMs', 'uptimeMs', 'workerCount',
 ];
 
 async function until(cond, ms = 60_000) {
@@ -25,6 +25,7 @@ async function until(cond, ms = 60_000) {
 test('the pool-wide answer gives the chain and clock figures of a live pool, and names no worker', async () => {
   const { poolMiner, dialPool } = await import('../../sheark-miner/quill/pool.js');
   const { startShearPool } = await import('../src/shear_boot.js');
+  const { STATS_MINUTE_MS } = await import('../src/shear_stats.js');
   const live = await startShearPool({ book: QR_REGTEST_NAME, stats: { host: '127.0.0.1', port: 0 } });
   const read = async () => {
     const res = await fetch(`http://127.0.0.1:${live.statsPort}/api/stats`);
@@ -51,6 +52,8 @@ test('the pool-wide answer gives the chain and clock figures of a live pool, and
     assert.ok(first.liveMinBits <= first.bits && first.bits <= first.maxBits);
     assert.equal(first.targetBlockIntervalMs, Number(BLOCK_INTERVAL_MS));
     assert.equal(first.targetBlockIntervalMs, 90_000);
+    // The fee the pool takes, in basis points: this pool opened none.
+    assert.equal(first.feeBps, 0);
     assert.ok(first.poolNow >= before && first.poolNow <= Date.now());
     assert.equal(first.uptimeMs, first.poolNow - first.since);
     assert.ok(first.uptimeMs >= 0);
@@ -61,13 +64,15 @@ test('the pool-wide answer gives the chain and clock figures of a live pool, and
     await until(() => live.stats.pool().blocks >= 1);
     await miner.stop();
     const { json: after, text } = await read();
-    assert.ok(after.lastFoundAt >= before && after.lastFoundAt <= after.poolNow);
+    // Given to the minute: no earlier than the minute the read began in.
+    assert.ok(after.lastFoundAt >= Math.floor(before / STATS_MINUTE_MS) * STATS_MINUTE_MS && after.lastFoundAt <= after.poolNow);
     assert.equal(after.workerCount, after.connections);
     assert.equal(after.blocks, live.stats.pool().blocks);
     assert.equal(after.height, live.node.height);
     assert.equal(after.bitsPacked, live.node.dag.bitsRule(live.node.dag.tip, live.node.dag.tip.timeMs + 1n));
-    // The pool as a whole names no worker, and lists none.
+    // The pool as a whole names no worker.
     assert.ok(!text.includes('Rig_Seven-07'));
+    assert.ok(!text.includes('claim') && !text.includes('worker"'));
     assert.ok(!('workers' in after));
   } finally {
     await miner.stop();

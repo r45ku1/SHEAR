@@ -100,7 +100,6 @@ describe('build rules', () => {
     const allowed = new Set([
       'node/tests/mine_worker.mjs',
       'node/tests/load_verify_pow_child.js',
-      'pool/tests/seek_block_worker.mjs',
       'tests/test_build_rules.js',
       'crypto/hash_lane.test.js',
       'crypto/native_hash_threads.test.js',

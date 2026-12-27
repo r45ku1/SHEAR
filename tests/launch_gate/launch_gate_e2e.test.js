@@ -377,7 +377,14 @@ test('C-1264: a spend and a claim handed to one node reach the others, and a nod
     return Date.now();
   };
   await level(B, [1, 'B level with A at the tip']);
-  const probes = await Promise.all(['probe-b', 'probe-b-again', 'probe-c', 'probe-a-trace'].map((name) => startProbe({ bin: BIN, work, genesis: GENESIS, syncPort: A.port, height: H, name, trace: name === 'probe-a-trace' })));
+  // (One after another, never side by side: the probes and the follower are nodes in this one
+  // thread, and each checks a proof with a call that holds the thread until it is done. A probe
+  // that comes level asks A for what it holds, and A asks it back at once and waits 30 s for
+  // the answer (peer.js requestMs). With the others still reading the chain in the same thread,
+  // that probe's turn could come later than that: A then hung up on it with `peer fault:
+  // no_held`, which step 6 reads in A's log. Seen once, in a heavy run of the pool update.)
+  const probes = [];
+  for (const name of ['probe-b', 'probe-b-again', 'probe-c', 'probe-a-trace']) probes.push(await startProbe({ bin: BIN, work, genesis: GENESIS, syncPort: A.port, height: H, name, trace: name === 'probe-a-trace' }));
   fact(`held step 1: Sentinels A and B linked at block ${H}`);
 
   // 2. A spend and a claim handed to A. B holds both, the pool reads pending 2 at H.
@@ -546,6 +553,21 @@ test('C-1264: a spend and a claim handed to one node reach the others, and a nod
 
   // 6. One block, made through the pool (ShearK-Miner on it, the node's own miner stopped): it
   // names both; the block after it holds them; every node at one tip.
+  // The pool makes its job once for a tip and again at each minute's start, never at a login
+  // (pool/src/shear_job.js jobCache; Owner ruling C-1244 card P1 and card K5-1). Its cost is
+  // written there: a transaction that comes
+  // within the minute is in the pool's jobs up to a minute later. The pool held both only
+  // after it came level, so the job of this minute may name neither: the miner is started in the
+  // minute after, on a job made with both held, and the pool is read to hold both still.
+  const heldMinute = Math.floor(Date.now() / 60_000);
+  await until(step(6, 'the minute after the pool held both'), () => Math.floor(Date.now() / 60_000) > heldMinute && Date.now() % 60_000 >= 2_000, { ms: 75_000, every: 250 });
+  let before = {};
+  await until(step(6, 'the pool answers'), async () => {
+    before = await poolMempool(pool);
+    return before.pending !== undefined;
+  }, { ms: 20_000, every: 500 });
+  assert.equal(before.pending, digests.length, step(6, `the pool holds both as its job of the new minute is made; read ${JSON.stringify(before)}`));
+  assert.equal(before.tip, H, step(6, `no block yet; read ${JSON.stringify(before)}`));
   const rig = regtestWallet('pool-held', dir);
   const shearK = procs.fork(SHEARK_MAIN, ['--network', 'regtest', '--pool', `127.0.0.1:${pool.port}`, '--claim-key', rig.tag, '--worker', 'lg-pool-held', '--shares', rig.shares], { name: 'miner-pool-held' });
   try {

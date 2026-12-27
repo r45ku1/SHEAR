@@ -45,11 +45,18 @@ test('over TLS the miner is given a job and its share is taken; a certificate th
   const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { encoding: 'utf8', timeout: 60_000 });
   assert.equal(made.status, 0, made.stderr);
   const cert = readFileSync(join(dir, 'cert.pem'));
-  const live = await startShearPool({ book: QR_REGTEST_NAME });
+  // The pool's counts and boxes are read as the minute began: the test holds the pool's clock and reads in the minute after.
+  const { STATS_MINUTE_MS } = await import('../../pool/src/shear_stats.js');
+  let t = 1_800_000_000_000;
+  const live = await startShearPool({ book: QR_REGTEST_NAME, statsNow: () => t });
   // The TLS edge in front of the pool's plain miner port, as the pool server has it.
+  // `sent` counts every byte a client sends inside TLS: a login is such bytes, so 0 says no worker
+  // name left the miner.
   const alpn = [];
+  let sent = 0;
   const edge = tls.createServer({ key: readFileSync(join(dir, 'key.pem')), cert }, (socket) => {
     alpn.push(socket.alpnProtocol);
+    socket.on('data', (d) => { sent += d.length; });
     const up = net.connect(live.port, '127.0.0.1');
     socket.on('error', () => up.destroy());
     up.on('error', () => socket.destroy());
@@ -69,9 +76,13 @@ test('over TLS the miner is given a job and its share is taken; a certificate th
     // Unknown issuer, and a name the certificate is not for: no job, and nothing was logged in.
     await assert.rejects(dialPool({ host: 'localhost', port, worker: 'rig-tls', book: live.book, tls: true, timeoutMs: 5_000 }), /CERT|SELF_SIGNED|UNABLE/);
     await assert.rejects(dialPool({ host: '127.0.0.1', port, worker: 'rig-tls', book: live.book, tls: true, ca: cert, timeoutMs: 5_000 }), /ALTNAME|CERT/);
-    assert.equal(live.stats.miner('rig-tls'), null);
     // A plain dial of the TLS port gets no job either.
     await assert.rejects(dialPool({ host: 'localhost', port, worker: 'rig-tls', book: live.book, timeoutMs: 3_000 }));
+    // (The pool's counts are read as the minute began, so they could not say it: the edge does.)
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(sent, 0, 'a refused dial sent nothing inside TLS: no login, no worker name');
+    t += STATS_MINUTE_MS;
+    assert.equal(live.stats.pool().accepted, 0);
     miner.start();
     const from = Date.now();
     while (taken.length < 2) {
@@ -79,7 +90,10 @@ test('over TLS the miner is given a job and its share is taken; a certificate th
       await new Promise((r) => setTimeout(r, 20));
     }
     await miner.stop();
-    assert.equal(live.stats.miner('rig-tls').accepted, miner.stats.shares);
+    // (The pool answers for no worker name by itself any more: its own total says it.)
+    t += STATS_MINUTE_MS;
+    assert.equal(live.stats.pool().accepted, miner.stats.shares);
+    assert.ok(sent > 0, 'the count at the edge sees a login that is sent');
     assert.equal(miner.stats.refused, 0);
     // No ALPN was offered: the edge tells a miner from a browser by that.
     assert.ok(alpn.length >= 2 && alpn.every((a) => a === false));

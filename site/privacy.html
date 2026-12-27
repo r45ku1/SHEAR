@@ -111,7 +111,7 @@
           <li>The pages of shear.digital, the pool, the explorer, the mempool, BluNotes and Vortices are static pages. Every page, font, image and script they use is served from shear.digital and its subdomains; none of them loads anything from another company's servers.</li>
           <li>Some pages read live network figures from Shear's own servers, and the number of the latest release from git.shear.digital.</li>
           <li>The pages carry no analytics, no advertising and no tracking scripts.</li>
-          <li>Your browser keeps one cookie and one local storage entry, <code>shear-theme</code>, which holds only light or dark. It is set for one year on .shear.digital, so your choice applies across the Shear sites. The pool page also keeps the worker name you type into its form in your browser's local storage, and the pool and explorer pages keep a list of the pool's recent block times there.</li>
+          <li>Your browser keeps one cookie and one local storage entry, <code>shear-theme</code>, which holds only light or dark. It is set for one year on .shear.digital, so your choice applies across the Shear sites. The explorer page also keeps a list of the pool's recent block times in your browser's local storage. An earlier pool page kept the worker name you typed there; clearing the site's data in your browser removes it.</li>
           <li>A listing you send on the Vortices page (its title, explanation, <code>vort1</code> link and tag) is shown on that page to everyone.</li>
           <li>The web servers, like any server, receive your IP address with each request.</li>
         </ul>
@@ -128,8 +128,8 @@
         <ul>
           <li>There is no pool account. In ShearK-Miner's own words, the pool “is given your worker name and nothing else of you”. A worker name is never an address.</li>
           <li>The pool receives the IP address of each miner connection, as any server does.</li>
-          <li>The pool counts what it has seen of each worker name: the shares it took and refused, the blocks among them, and a hashrate. Anyone who asks the pool's miner page for that worker name can see these figures. The pool keeps them in memory, and they start again when the pool restarts.</li>
-          <li>With <code>--pickup-key</code>, the miner also leaves each share's secret at the pool, sealed so that only your wallet opens it.</li>
+          <li>Of each worker name the pool holds the shares it took, refused and found too late, the minutes it was first and last seen, and how many connections it has now. It holds these in memory only and writes no worker name to its disk, and they start again when the pool restarts. The pool's miner page shows no figures for a worker name until release 11.4. The pool itself sees each worker name's shares as they arrive.</li>
+          <li>With <code>--pickup-key</code>, the miner also leaves each share's secret at the pool, sealed so that only your wallet opens it. Until release 11.4, anyone who knows your worker name can see how many sealed shares are left under it, and about when they came, but cannot open them.</li>
         </ul>
 
         <h3>Running a node</h3>

@@ -3,321 +3,136 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <script>
+    (function () {
+      var KEY = 'shear-theme';
+      function readCookie() {
+        var found = '';
+        var parts = String(document.cookie || '').split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (p.indexOf(KEY + '=') !== 0) continue;
+          try {
+            var v = decodeURIComponent(p.slice(KEY.length + 1));
+            if (v === 'dark' || v === 'light') found = v;
+          } catch (e1) {}
+        }
+        return found;
+      }
+      function writeCookie(t) {
+        var clear = KEY + '=; Path=/; Max-Age=0; SameSite=Lax';
+        document.cookie = clear;
+        if (location.protocol === 'https:') document.cookie = clear + '; Secure';
+        var bits = KEY + '=' + encodeURIComponent(t) + '; Path=/; Max-Age=31536000; SameSite=Lax';
+        if (/(^|\.)shear\.digital$/.test(location.hostname || '')) bits += '; Domain=.shear.digital';
+        if (location.protocol === 'https:') bits += '; Secure';
+        document.cookie = bits;
+      }
+      try {
+        var t = readCookie();
+        if (t !== 'dark' && t !== 'light') {
+          try { t = localStorage.getItem(KEY); } catch (e2) { t = ''; }
+        }
+        if (t === 'dark' || t === 'light') {
+          try { localStorage.setItem(KEY, t); } catch (e3) {}
+          if (readCookie() !== t) writeCookie(t);
+        } else {
+          t = 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+<title>Your miner</title>
+  <meta name="robots" content="noindex"/>
   <meta name="referrer" content="no-referrer"/>
-  <script src="/brand/theme.js?v=15"></script>
-  <title>Shear miner · ShearHash-v3</title>
+  <meta name="description" content="Mine SHE with the Shear pool. The pool never holds your coins, and this page lists no miners."/>
   <link rel="icon" href="/brand/favicon-32.png" sizes="32x32"/>
   <link rel="icon" href="/brand/favicon.ico"/>
-  <link rel="stylesheet" href="/brand/theme.css?v=30"/>
-  <link rel="stylesheet" href="/shared/shear-chrome.css?v=20260926dag"/>
-  <style>
-    :root, html[data-theme="dark"] {
-      --bg: #07090c; --card: #11161f; --ink: #e8eef4; --muted: #8b9aab;
-      --cyan: #5eead4; --blue: #5eead4; --green: #5dcc7a; --radius: 0px;
-      --banner: rgba(7,9,12,.92); --input: #0c1016; --code: #0c1016; --gold: #f0b429;
-    }
-    html[data-theme="light"] {
-      --bg: #f4f7fa; --card: #ffffff; --ink: #0f172a; --muted: #475569;
-      --cyan: #0f766e; --blue: #0f766e; --green: #15803d; --radius: 0px;
-      --banner: rgba(255,255,255,.92); --input: #ffffff; --code: #eef2f6; --gold: #b45309;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin:0; font:15px/1.4 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
-    .wrap { width:100%; max-width:72rem; margin:0 auto; padding:16px 12px 48px; }
-    h1, h2, .label { font-family:"Segoe UI",system-ui,sans-serif; }
-    h1 { font-size:1.28rem; font-weight:800; margin:0 0 8px; }
-    h2 { font-size:1.12rem; font-weight:800; margin:0 0 8px; }
-    p { margin:0 0 8px; overflow-wrap:anywhere; }
-    .panel-card {
-      border: 1px solid rgba(94,234,212,.22); border-radius: var(--radius); padding: 10px 12px; margin: 8px 0;
-      background: var(--card);
-    }
-    html[data-theme="light"] .panel-card { border-color: rgba(15,118,110,.28); }
-    .grid { display:grid; gap:8px; width:100%; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 8px 0 16px; }
-    .grid .panel-card { margin:0; padding:7px 8px; }
-    .grid .split-card { gap: 0; }
-    .split-stat {
-      display: grid;
-      grid-template-columns: 1fr 1px 1fr;
-      width: 100%;
-      align-items: stretch;
-    }
-    .split-col {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      align-items: center;
-      text-align: center;
-      min-width: 0;
-    }
-    .split-rule { width: 1px; background: rgba(94,234,212,.28); }
-    html[data-theme="light"] .split-rule { background: rgba(15,118,110,.28); }
-    .pay-banner {
-      display:grid; gap:8px; width:100%;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      margin: 8px 0 16px; align-items: stretch;
-    }
-    .pay-banner .panel-card { margin:0; padding:7px 8px; min-width:0; }
-    .pay-banner .hint { color:var(--muted); font-size:.75rem; margin:.35rem 0 0; font-weight:500; }
-    .label { color:var(--muted); font-size:.75rem; letter-spacing:.05em; text-transform:uppercase; }
-    .payout-err { color:var(--muted); font-size:.75rem; margin:.35rem 0 0; font-weight:500; }
-    .value { font-size:.9rem; font-weight:650; margin-top:2px; color:var(--cyan); overflow-wrap:anywhere; }
-    .value.yellow { color:var(--gold); }
-    .hid { display:none !important; }
-    .err { color:#b42318; font-size:.85rem; min-height:1.1em; margin:6px 0 0; }
-    .err.sent { color:var(--green); font-weight:750; }
-    a { color:var(--cyan); }
-    .mono { font-family: ui-monospace, Consolas, monospace; font-size:.88rem; }
-    table { width:100%; border-collapse:collapse; }
-    th, td { text-align:left; padding:.35rem .45rem; border-bottom:1px solid rgba(26,111,181,.2); font-size:.88rem; overflow-wrap:anywhere; }
-    .table-wrap { width:100%; max-width:100%; overflow-x:auto; }
-    #back-pool-box .back-pool {
-      display: inline-block; margin: 2px 0 0; text-align: left;
-      color: #1558c0; font-size: .9rem; font-weight: 750;
-      text-decoration: underline; text-underline-offset: 3px;
-      text-transform: uppercase; letter-spacing: .04em;
-    }
-    #back-pool-box .back-pool:hover,
-    #back-pool-box .back-pool:focus {
-      color: #0a3d86; text-decoration: underline;
-    }
-    html[data-theme="dark"] #back-pool-box .back-pool { color: #7eb6ff; }
-    html[data-theme="dark"] #back-pool-box .back-pool:hover,
-    html[data-theme="dark"] #back-pool-box .back-pool:focus { color: #c5e0ff; }
-    .pulse { color:var(--green); font-size:.8rem; }
-    #freeze-banner {
-      text-align:center; margin:4px 0 8px; padding:10px 12px;
-      font-size:.95rem; font-weight:750; color:#7a3b00;
-      background:#fff6e0; border:1px solid #e0a84a;
-    }
-    #freeze-banner[hidden] { display:none !important; }
-    html[data-theme="dark"] #freeze-banner {
-      color:#ffe14a; background:#2a1a08; border-color:#e08a4c;
-    }
-    .top-banner {
-      display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; width:100%; min-height:44px; padding:6px 12px;
-      border-bottom:1px solid rgba(26,111,181,.25); background:var(--banner);
-      position:sticky; top:0; z-index:40;
-    }
-
-    @media (max-width: 1024px) {
-      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .pay-banner { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="/fonts/greatvibes/great-vibes.css" />
+  <link rel="stylesheet" href="/css/site.css"/>
+  <link rel="stylesheet" href="/pool-theme.css"/>
+  <link rel="stylesheet" href="/shared/shear-chrome.css?v=nav"/>
+  <link rel="stylesheet" href="https://shear.digital/css/saas-dark.css" />
+<style>
+.pp{--c:#12274a;--t:#eaf3f8;--m:#b4c6d6;--l:#2c4a78;--k:#4fd8ea;--kt:#04222b;--in:#0a1c2b;--warn:#f2c56b;max-width:1120px;margin:0 auto;padding:0 20px 64px;box-sizing:border-box;color:var(--t);font-size:16px;line-height:1.5}
+html[data-theme=light] .pp{--c:#fff;--t:#10243a;--m:#4a5f74;--l:#c9d6e2;--k:#00697a;--kt:#fff;--in:#fff;--warn:#8a5a00}
+.pp [hidden]{display:none!important}.pp *{box-sizing:border-box}.pp h1,.pp h2,.pp p,.pp ol,.pp dl,.pp dd{margin:0}
+.pp h1{font-size:clamp(32px,6vw,46px);line-height:1.1;font-weight:700;color:var(--t);text-wrap:balance}.pp h2{font-size:24px;line-height:1.2;font-weight:600;color:var(--t)}
+.pp a{color:var(--k)}.pp .m{color:var(--m)}
+.pp :is(a,button,input):focus-visible{outline:3px solid var(--k);outline-offset:3px}
+.pp .hero{padding:52px 0 40px;display:flex;flex-direction:column;gap:16px;max-width:760px}
+.pp .card{background:var(--c);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+html[data-theme=light] .pp .card{border:1px solid var(--l)}
+.pp .row{display:flex;flex-wrap:wrap;gap:12px}
+.pp input{flex:1 1 280px;min-width:0;height:54px;padding:0 18px;border-radius:12px;border:2px solid var(--k);background:var(--in);color:var(--t);font:500 16px/1 inherit;font-family:inherit}
+.pp .b{height:54px;padding:0 28px;border-radius:27px;border:2px solid var(--k);background:var(--k);color:var(--kt);font:600 16px/1 inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.pp .b.o{background:transparent;color:var(--t);height:48px;padding:0 22px}.pp .b[disabled]{opacity:.6;cursor:default}
+.pp .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px}
+.pp .stats dd{font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.pp .stats dt{color:var(--m)}.pp .stats div{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:2px}
+.pp .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:24px;align-items:start;margin-top:24px}
+.pp ol{padding-left:22px;display:flex;flex-direction:column;gap:12px}
+.pp table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;background:transparent}.pp th,.pp td{padding:11px 6px;text-align:left;border:0;border-bottom:1px solid var(--l);color:var(--t);background:transparent;font-size:16px}.pp th{color:var(--m);font-weight:500;font-size:14px;text-transform:none;letter-spacing:0}.pp tr>:last-child{text-align:right}.pp tbody tr:last-child td{border-bottom:0}
+.pp .w{color:var(--warn)!important}
+.pp .card p,.pp .hero p,.pp li{font-size:16px!important;line-height:1.5;color:var(--t);opacity:1}.pp .card p.m,.pp .hero p.m{font-size:15px!important;color:var(--m)!important}
+.pp .card,.pp button.b{margin-top:0;margin-bottom:0}.pp button.b,.pp input{margin:0!important;transform:none!important;font-size:16px!important}.pp button.b{font-weight:600!important}
+.pp .col{display:flex;flex-direction:column;gap:24px;min-width:0}
+</style>
 </head>
 <body>
-  <div id="shear-chrome-root" data-active="POOL" data-brand-base="/brand/" data-network-pill="1"></div>
-  <script src="/shared/shear-chrome.js?v=20260926dag"></script>
-  <div class="wrap">
-    <section class="panel-card">
-      <h1>Miner stats · <span class="mono" id="miner-tag">—</span></h1>
-      <p id="payout-note">Live work for this miner: hashrate, shares, and blocks found.</p>
-      <p class="pulse" id="live-pulse">live</p>
-      <p id="freeze-banner" role="status" hidden></p>
-    </section>
-    <div class="pay-banner" id="pay-banner">
-      <article class="panel-card">
-        <div class="label">Ongoing hashbonus</div>
-        <div class="value yellow" id="m-hashbonus">Shear Privacy</div>
-        <p class="hint">The amount stays on your notes.</p>
-      </article>
-      <article class="panel-card">
-        <div class="label">Pending confirmed</div>
-        <div class="value yellow" id="m-pending">Shear Privacy</div>
-        <p class="hint">Sealed coins under 9 confirmations stay on your notes.</p>
-      </article>
-      <article class="panel-card">
-        <div class="label" id="m-sent-label">Confirmed sent</div>
-        <div class="value yellow" id="m-confirmed">Shear Privacy</div>
-        <p class="hint">Spendable coins stay in Continuum.</p>
-      </article>
-    </div>
-    <div class="grid" id="stat-grid">
-      <article class="panel-card"><div class="label">Tag</div><div class="value mono" id="m-tag">—</div></article>
-      <article class="panel-card"><div class="label">Miner</div><div class="value" id="m-name">—</div></article>
-      <article class="panel-card"><div class="label">Version</div><div class="value" id="m-version">—</div></article>
-      <article class="panel-card"><div class="label">Client</div><div class="value" id="m-client">—</div></article>
-      <article class="panel-card"><div class="label">Algo</div><div class="value" id="m-algo">ShearHash-v3</div></article>
-      <article class="panel-card"><div class="label">Connected</div><div class="value" id="m-connected">—</div></article>
-      <article class="panel-card"><div class="label">Rho</div><div class="value" id="m-hashrate">0.0 R/s</div></article>
-      <article class="panel-card split-card" id="m-finds-box">
-        <div class="split-stat">
-          <div class="split-col">
-            <div class="label">Session finds</div>
-            <div class="value" id="m-blocks-session">0</div>
-          </div>
-        </div>
-      </article>
-      <article class="panel-card"><div class="label">Accepted work</div><div class="value" id="m-accepted">0</div></article>
-      <article class="panel-card"><div class="label">Stale shares</div><div class="value" id="m-stale">0</div></article>
-      <article class="panel-card"><div class="label">Orphans</div><div class="value" id="m-orphans">0</div></article>
-      <article class="panel-card"><div class="label">CPU threads</div><div class="value" id="m-threads">0</div></article>
-      <article class="panel-card"><div class="label">Hashes this round</div><div class="value" id="m-round">0</div></article>
-      <article class="panel-card"><div class="label">First seen</div><div class="value" id="m-first">—</div></article>
-      <article class="panel-card"><div class="label">Last seen</div><div class="value" id="m-last">—</div></article>
-      <article class="panel-card" id="back-pool-box">
-        <div class="label">Pool</div>
-        <a class="back-pool" href="/">back to pool</a>
-      </article>
-    </div>
-    <section class="panel-card" id="worker-table">
-      <h2>Workers</h2>
-      <div class="table-wrap">
-      <table id="workers">
-        <thead>
-          <tr>
-            <th>Worker</th>
-            <th>Client</th>
-            <th>Rho</th>
-            <th>Session finds</th>
-            <th>Accepted shares</th>
-            <th>Hashes reported</th>
-            <th>Stale shares</th>
-            <th>CPU threads</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-      </div>
-    </section>
+  <div id="shear-chrome-root" data-active="POOL" data-brand-base="https://shear.digital/brand/" data-testnet-pill="1"><header class="top-banner" id="shear-topbar">
+  <div class="banner-brand">
+    <a href="https://shear.digital/" aria-label="Shear home">
+      <img id="shear-wordmark" class="banner-wordmark theme-img-light" alt="Shear"
+        src="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-light="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-dark="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+      <img class="banner-wordmark theme-img-dark" alt=""
+        src="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+    </a>
   </div>
-  <script>
-    // (A name with a broken escape is no name: the page says so, and its script goes on.)
-    const tag = (() => { try { return decodeURIComponent((location.pathname.split('/miner/')[1] || '').split('/')[0] || ''); } catch { return '%'; } })();
-    const BOOT = /*MINER_BOOT*/null;
-    function fmtRate(n) {
-      const v = Number(n) || 0;
-      if (!Number.isFinite(v) || v <= 0) return '0.0 R/s';
-      const units = ['R/s', 'kR/s', 'mR/s', 'gR/s', 'tR/s', 'pR/s', 'eR/s', 'zR/s'];
-      let x = v;
-      let i = 0;
-      while (x >= 1000 && i < units.length - 1) { x /= 1000; i += 1; }
-      return (i === 0 ? x.toFixed(1) : x.toFixed(2)) + ' ' + units[i];
-    }
-    function ago(ms) {
-      const t = Number(ms) || 0;
-      if (!t) return '—';
-      const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
-      const h = Math.floor(sec / 3600);
-      const m = Math.floor((sec % 3600) / 60);
-      const s = sec % 60;
-      return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + ' ago';
-    }
-    function set(id, v) {
-      const el = document.getElementById(id);
-      if (el) el.textContent = v;
-    }
-    function paintFreezeBanner(el, s) {
-      if (!el) return;
-      const frozen = !!(s && s.frozen);
-      const policy = (s && s.policy) || {};
-      const line = frozen ? String(policy.freeze_banner || s.freeze_banner || '') : '';
-      el.hidden = !line;
-      el.textContent = line;
-    }
-    function esc(v) {
-      return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
-        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
-      });
-    }
-    function paintWorkers(rows) {
-      const body = document.querySelector('#workers tbody');
-      if (!body) return;
-      const list = (Array.isArray(rows) ? rows : []).slice().sort(function (a, b) {
-        return (Number(b.hashrate) || 0) - (Number(a.hashrate) || 0);
-      });
-      if (!list.length) {
-        body.innerHTML = '<tr><td colspan="8">No live workers</td></tr>';
-        return;
-      }
-      body.innerHTML = list.map(function (w) {
-        const client = [w.name, w.version].filter(Boolean).join(' ') || '—';
-        const finds = Number(w.blocksSession != null ? w.blocksSession : w.blocks) || 0;
-        const hashes = w.hashes != null ? Number(w.hashes) : (Number(w.roundHashes) || Number(w.provenHashes) || 0);
-        return '<tr><td>' + esc(w.worker || 'worker') + '</td><td>' + esc(client) + '</td><td>' +
-          esc(fmtRate(w.hashrate)) + '</td><td>' + finds + '</td><td>' +
-          (Number(w.accepted) || 0) + '</td><td>' + hashes + '</td><td>' +
-          (Number(w.stale) || 0) + '</td><td>' + (Number(w.threads) || 0) + '</td></tr>';
-      }).join('');
-    }
-    // This page does not take a key. Login is a worker name.
-    function showSections(on) {
-      ['pay-banner', 'stat-grid', 'worker-table'].forEach(function (id) {
-        const el = document.getElementById(id);
-        if (el) el.style.display = on ? '' : 'none';
-      });
-    }
-    function paintPrivate() {
-      showSections(false);
-      set('miner-tag', tag || '—');
-      set('payout-note', 'This page does not take a key. Login is a worker name.');
-      set('live-pulse', 'private');
-    }
-    function paint(d) {
-      if (d && d.reason === 'private') {
-        paintPrivate();
-        return;
-      }
-      if (!d || !d.ok) {
-        set('live-pulse', 'unknown miner');
-        return;
-      }
-      showSections(true);
-      paintFreezeBanner(document.getElementById('freeze-banner'), d);
-      set('miner-tag', d.tag);
-      set('m-tag', d.tag);
-      set('m-name', d.name || '—');
-      set('m-version', d.version || '—');
-      set('m-client', d.client || 'ShearHash');
-      set('m-algo', d.personalisation || 'ShearHash-v3');
-      set('m-connected', d.connected ? 'yes' : 'no');
-      set('m-hashrate', fmtRate(d.hashrate));
-      set('m-blocks-session', String(d.blocksSession != null ? d.blocksSession : 0));
-      set('m-accepted', String(d.accepted || 0));
-      set('m-stale', String(d.stale || 0));
-      set('m-orphans', String(d.orphans || 0));
-      set('m-threads', String(d.threads || 0));
-      set('m-round', String(d.hashes || d.roundHashes || 0));
-      set('m-hashbonus', 'Shear Privacy');
-      set('m-pending', 'Shear Privacy');
-      set('m-confirmed', 'Shear Privacy');
-      set('m-sent-label', d.confirmedSentLabel || 'Confirmed sent');
-      var note = 'Live work for this miner: hashrate, shares, and blocks found.';
-      if (d.hasPayoutDest === false) note = 'This miner has no worker name.';
-      set('payout-note', note);
-      set('m-first', ago(d.firstSeen));
-      set('m-last', ago(d.lastSeen));
-      paintWorkers(d.workers);
-      document.title = d.tag + ' · Shear miner';
-    }
-    // The pool's worker-name rule (crypto/qr/miner_login.js, the rule its /api/miner/ route
-    // takes): 1 to 32 of A-Z, a-z, 0-9, _ and -, not a wallet name, not 32 hex characters.
-    function minerTagOk(name) {
-      if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(name)) return false;
-      if (/^(shear1|she1|ssa1)/i.test(name)) return false;
-      return !/^[0-9a-fA-F]{32}$/.test(name);
-    }
-    // The pool's path for what it has seen of a worker name, or null for no worker name.
-    function minerApi(name) {
-      return minerTagOk(name) ? '/api/miner/' + encodeURIComponent(name) : null;
-    }
-    function tick() {
-      const path = minerApi(tag);
-      if (path === null) {
-        set('live-pulse', 'bad miner tag');
-        return;
-      }
-      fetch(path + '?_=' + Date.now(), {
-        cache: 'no-store',
-      })
-        .then(function (r) { return r.json(); })
-        .then(paint)
-        .catch(function () { set('live-pulse', 'retrying miner stats'); });
-    }
-    showSections(false);
-    setInterval(tick, 1000);
-    tick();
-  </script>
+  <nav class="nav" id="shear-nav" aria-label="Product">
+      <a class="nav-btn" href="https://shear.digital/">MAIN</a>
+      <a class="nav-btn is-on active" href="https://pool.shear.digital/">POOL</a>
+      <a class="nav-btn" href="https://explorer.shear.digital/">EXPLORER</a>
+      <a class="nav-btn" href="https://blunote.shear.digital/shearmap/">SHEARMAP</a>
+      <a class="nav-btn" href="https://shear.digital/miner/">MINER</a>
+      <a class="nav-btn" href="https://shear.digital/node/">NODE</a>
+      <a class="nav-btn" href="https://shear.digital/wallet/">WALLET</a>
+      <a class="nav-btn" href="https://vortices.shear.digital/">VORTICES</a>
+      <a class="nav-btn" href="https://shear.digital/docs/">DOCS</a>
+  </nav>
+  <div class="banner-tools">
+      <span class="shear-chrome-pill">Mainnet</span>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark" title="Dark">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>
+      </button>
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="shear-nav" aria-label="Open menu" title="Menu"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+  </div>
+</header></div>
+  <script src="/shared/shear-chrome.js?v=nav"></script>
+
+  <main class="pp">
+  <section class="hero" style="padding-bottom:28px"><p><a href="/">Back to the pool</a></p><h1 id="mine-head">Your miner</h1><p class="w" id="mine-text" role="status" style="font-weight:600">Available in release 11.4</p><p class="m">Until then this page shows no figures for one miner, whatever worker tag a link or an address carries. Your miner keeps mining and your rewards are in your wallet.</p></section>
+  <section class="card" id="accounting" style="margin-top:24px"><h2>Rewards</h2>
+    <p style="font-weight:600">Accounting table coming soon</p>
+    <p class="m">It will show every block you earned from: what you mined, the pool fee, and what is yours. Until then, your rewards are in your wallet.</p>
+    <div style="overflow-x:auto"><table style="min-width:520px"><thead><tr><th scope="col">Block</th><th scope="col">Time</th><th scope="col">Mined</th><th scope="col">Pool fee</th><th scope="col">Yours</th><th scope="col">Status</th></tr></thead><tbody><tr><td colspan="6" class="m" style="text-align:center;padding:28px 6px">Coming soon</td></tr></tbody></table></div></section>
+</main>
+<footer class="footer">
+    <div class="wrap footer-inner">
+      <div data-shear-foot data-wallet-fallback="11.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
+      <nav>
+        <a href="https://shear.digital/">Home</a>
+        <a href="https://shear.digital/network.html">Network</a>
+        <a href="https://shear.digital/docs/index.html">Docs</a>
+        <a href="https://shear.digital/privacy.html">Privacy</a>
+        <a href="https://shear.digital/legal.html">Legal &amp; licences</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>

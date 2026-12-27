@@ -56,9 +56,7 @@ test('a pool given its public host answers the wallet check with that host and i
       assert.deepEqual(r.json, got.json);
       assert.equal(r.text.includes('203.0.113.9'), false);
     }
-    assert.equal(stats.miner('m0a1b2c3d'), null);
-    assert.equal(stats.miner('Rig_One-01'), null);
-    assert.equal(stats.pool().miners, 0);
+    assert.deepEqual([stats.pool().miners, stats.pool().accepted], [0, 0]);
 
     // That path takes a POST and nothing else; the read-only paths still take a GET only.
     for (const method of ['GET', 'PUT', 'DELETE', 'HEAD', 'OPTIONS']) {

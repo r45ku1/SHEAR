@@ -62,6 +62,9 @@ const TURN_MS = 2000;
 // While shares wait for their check, no check of a payment's proof begins for so long after the last
 // one ended, in ms.
 const SHARES_FIRST_MS = 6000;
+// How long a link stays at a close with openHeld after this node told a block (the pool's copy
+// alone, pool/NODE-FILES.md): the peer may ask for a seat of it that it lacks.
+const BLOCK_TOLD_STAY_MS = 2000;
 
 export const PEER_MSG = Object.freeze({ hello: 1, tip: 2, getHeaders: 3, headers: 4, getBlocks: 5, block: 6, tx: 7, share: 8, compact: 9, getParts: 10, parts: 11, gone: 12, chunk: 13, ping: 14, pong: 15, cancel: 16, getNamed: 17, named: 18, getHeld: 19, held: 20, getAddrs: 21, addrs: 22 });
 const T = PEER_MSG;
@@ -788,7 +791,7 @@ export class QPeers {
   // to the proxy as written, and is not looked up here), or null.
   constructor({
     node, host = '127.0.0.1', port = 0, now = () => Date.now(), random = () => randomInt(2 ** 32) / 2 ** 32,
-    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ownPeers = [], addrs = null, proxy = null, chosen = false, ...other
+    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ownPeers = [], addrs = null, proxy = null, chosen = false, unheld = [], ...other
   } = {}) {
     if (!node || typeof node.acceptBlock !== 'function' || Object.keys(other).length > 0) throw new Error('qr_peers');
     if (addrs !== null && (typeof addrs?.port !== 'function' || typeof addrs.give !== 'function' || typeof addrs.heard !== 'function')) throw new Error('qr_peers');
@@ -842,6 +845,7 @@ export class QPeers {
     this.server = null;
     this.sync = null;
     this.closed = false;
+    this.closing = null;
     // The checks of payments' proofs that wait for their turn (#inTurn), by address
     // group, and how many run.
     this.turns = Object.fromEntries(['link', 'peer', 'stem'].map((what) => [what, { groups: new Map(), took: new Map(), passed: 0 }]));
@@ -888,6 +892,20 @@ export class QPeers {
     this.rejects = new Map();
     // Keys that sent false data, key -> until. A clean drop is not entered.
     this.falseUntil = new Map();
+    // The keys ('host:port') of peers that are not held off (#holdFalse): a pool's own node
+    // above it, on its own machine.
+    // The connection that was at fault is hung up on all the same. (Not in the node's own
+    // release, v11.3.1: the pool's copy of this file has it.)
+    // Only an address of this machine may be named ('host:port', its host a loopback address): a
+    // node afar is held off as any peer is, whoever asks.
+    const here = (k) => {
+      if (typeof k !== 'string') return false;
+      const at = k.lastIndexOf(':');
+      const p = Number(k.slice(at + 1));
+      return at > 0 && /^[0-9]{1,5}$/.test(k.slice(at + 1)) && p >= 1 && p <= 65535 && loopback(plainAddr(k.slice(0, at)));
+    };
+    if (!Array.isArray(unheld) || !unheld.every(here)) throw new Error('qr_peers');
+    this.unheld = new Set(unheld);
     this.epoch = null;
     // Timers of the stem and of what is told later, to be stopped with the node.
     this.waits = new Set();
@@ -1028,6 +1046,18 @@ export class QPeers {
     return [...this.peers].filter((p) => p.hello).map((p) => ({ key: p.key, outbound: p.outbound, host: plainAddr(p.host), listens: p.listens, addr: p.outbound && this.proxy === null && typeof p.socket.remoteAddress === 'string' ? plainAddr(p.socket.remoteAddress) : null }));
   }
 
+  // The keys of the peers this node gave its tip to, for one who watches a node (a pool's
+  // count of the nodes online). A block that is given is not answered, so such a peer's own
+  // word of its tip (list) is still the block before. It is taken to have the block when it
+  // was at the block before, by its own word or by this same reckoning, until its own word
+  // says where it is (#tell). Nothing of a sync or of what is asked of a peer reads this.
+  // (Not in the node's own release, v11.3.1: the pool's copy of this file has it, as the
+  // pool's copy had before.)
+  givenTip() {
+    const id = this.node.tip.id;
+    return [...this.peers].filter((p) => p.hello && p.given !== null && p.given.equals(id)).map((p) => p.key);
+  }
+
   // Whether the connection of this key has made up what it owed from its start
   // (#checkTimeLeft): until then what it sends to be checked waits or is not read. (For
   // those who watch a node, and for tests: nothing on the wire says it.)
@@ -1043,7 +1073,169 @@ export class QPeers {
     for (const p of [...this.peers]) if (p.key === key) this.#drop(p, 'disconnect');
   }
 
-  close() {
+  // Close the peer layer. Plainly, what is held on the stem is let go, as at any node: its stop
+  // tells no peer what it held, and whoever else holds a stem opens it after its wait.
+  // openHeld (a pool, for the shares of its own miners; never a node that holds payments of a
+  // wallet): the shares of this node's own that it still holds are opened first and its peers are
+  // told of them, and of every share in the open they still wait to be told of, and the close
+  // waits until that is sent: a stop tells the shares still held before the links go. A peer
+  // gives no word that it took a share, so they are told no faster than a node reads them
+  // (#heldPace), and the links stay as long as its reading takes.
+  // No longer than mostMs in all. Resolves, with openHeld, to { held, sent, refused, unsent }:
+  // how many of its own it held, how many of those were sent, how many the open refused (stale by
+  // then), and the shares, as handed in, that no peer was sent: the caller's to keep.
+  // (What a peer gave this node on the stem is not opened: that is the giver's to open.)
+  // (openHeld is not in the node's own release, v11.3.1: the pool's copy of this file has it.
+  // The places where the pool's copy differs are listed in pool/NODE-FILES.md.)
+  close({ openHeld = false, mostMs = 60_000 } = {}) {
+    if (this.closing) return this.closing;
+    if (!openHeld || this.closed) return this.#closeNow();
+    this.closing = this.#sendHeld(mostMs).then((told) => this.#closeNow().then(() => told));
+    return this.closing;
+  }
+
+  // How shares are told at a stop: so many at once, then one in so many ms. A node reads what
+  // comes in the open from the time for checks of the connection's side, and keeps up to
+  // limits.unreadKeep unread for a connection; past that it does not read. Half of what it
+  // keeps is sent at once; then one share in the time one side alone gives a check
+  // (limits: r ms a second give r / (1 + r / 1000) of checking), the smaller side's.
+  #heldPace() {
+    const { shareCheckMs, checkMsPerSec, checkOutboundMsPerSec, unreadKeep } = this.limits;
+    const r = Math.max(1, Math.min(checkOutboundMsPerSec, checkMsPerSec - checkOutboundMsPerSec));
+    return { first: Math.max(1, Math.floor(unreadKeep / 2)), everyMs: Math.ceil((shareCheckMs * (1000 + r)) / r) };
+  }
+
+  // The pace #heldPace gives, for a pool that tells its node at a start of the shares it kept
+  // over its stop (openShare): { first, everyMs }.
+  heldPace() {
+    return this.#heldPace();
+  }
+
+  async #sendHeld(mostMs) {
+    const end = this.now() + mostMs;
+    const pause = (ms) => new Promise((done) => {
+      const timer = this.timers.set(() => { this.waits.delete(timer); done(); }, ms);
+      this.waits.add(timer);
+    });
+    // (The peers a stem may go to: one this node dialled to hear blocks from alone, `noStem`, is
+    // told of a share as of any in the open, at the wait it is shown it by, and a stop waits for
+    // none of them. Told at once and in order, such a peer would learn which shares are this
+    // node's own.)
+    const linked = () => [...this.peers].filter((p) => p.hello && !p.gone && !p.noStem);
+    // A block this node told a moment ago: the peer may still ask for a part of it (a seat it
+    // lacks), so the link stays that little while.
+    const blockTold = async () => {
+      const till = Math.min(end, (this.toldAt ?? -Infinity) + BLOCK_TOLD_STAY_MS);
+      while (!this.closed && this.now() < till && linked().length > 0) await pause(50);
+    };
+    // (In an order drawn anew, not the order they were taken in: a peer that is told of them one
+    // after another learns nothing of when each came to this node.)
+    const own = [...this.stem.values()].filter((s) => s.own && s.kind === 'share');
+    for (let i = own.length - 1; i > 0; i--) {
+      const j = Math.floor(this.random() * (i + 1));
+      [own[i], own[j]] = [own[j], own[i]];
+    }
+    const told = { held: own.length, sent: 0, refused: 0, unsent: [] };
+    if (linked().length === 0) {
+      told.unsent = own.map((s) => s.wire);
+      this.onEvent({ type: 'held_sent', held: told.held, sent: 0, refused: 0, unsent: told.unsent.length });
+      return told;
+    }
+    // Tell every linked peer of the share in the open under this key now, and surely: with no
+    // room on a link it waits for room there (#tellsAgain), not for the wait the peer is shown it by.
+    const tellNow = (key) => {
+      let to = 0;
+      for (const p of linked()) {
+        const telling = p.tells.get(key);
+        if (telling === undefined || telling.kind !== 'share') continue;
+        const sure = { ...telling, sure: true };
+        p.tells.set(key, sure);
+        this.#tellNow(p, sure);
+        to += 1;
+      }
+      return to;
+    };
+    // (With no link left nothing was taken by one.)
+    const flushed = () => {
+      const l = linked();
+      return l.length > 0 && l.every((p) => p.tellsWait.size === 0 && p.link.queued === 0);
+    };
+    const { first, everyMs } = this.#heldPace();
+    // First what is in the open here already and waits to be told (a share is shown to a peer
+    // some seconds after it is opened, limits.fluffMeanMs), then this node's own held.
+    const waiting = new Set();
+    for (const p of linked()) for (const [key, t] of p.tells) if (t.kind === 'share') waiting.add(key);
+    const turns = [...[...waiting].map((key) => ({ key })), ...own.map((s) => ({ s }))];
+    if (turns.length === 0) {
+      // (Nothing to tell: a link that takes nothing holds no stop.)
+      await blockTold();
+      this.onEvent({ type: 'held_sent', held: 0, sent: 0, refused: 0, unsent: 0 });
+      return told;
+    }
+    const ownTold = [];
+    const faulted = [];
+    let n = 0;
+    let through = 0;
+    for (const turn of turns) {
+      if (this.closed || this.now() >= end || linked().length === 0) break;
+      if (n >= first) await pause(everyMs);
+      if (this.closed) break;
+      if (turn.key !== undefined) {
+        if (tellNow(turn.key) > 0) n += 1;
+        continue;
+      }
+      const { s } = turn;
+      if (this.stem.get(s.id) !== s) {
+        // (Opened meanwhile, by a peer's copy or its own wait: it is in the open, and told as such.)
+        const key = this.openKeys.get(s.id);
+        if (key !== undefined) tellNow(key);
+        ownTold.push(s);
+        n += 1;
+        continue;
+      }
+      let r;
+      try {
+        r = this.#open(s.id);
+      } catch (e) {
+        this.onEvent({ type: 'error', reason: String(e?.message ?? e) });
+        r = { ok: false, reason: 'node_fault' };
+        // (This node's own fault, no verdict on the share: it is held no more and no peer was
+        // told of it. It is given back, for the caller to keep.)
+        faulted.push(s);
+      }
+      if (r?.ok) {
+        const key = this.openKeys.get(s.id);
+        if (key !== undefined) tellNow(key);
+        ownTold.push(s);
+        n += 1;
+      }
+      if (flushed()) through = ownTold.length;
+    }
+    // Until every link has taken what it was told; then for as long as the peer reads what it kept.
+    while (!this.closed && this.now() < end && linked().length > 0 && !flushed()) await pause(20);
+    if (flushed()) through = ownTold.length;
+    // The peer keeps up to `first` of what it was told unread and reads one in everyMs: the link
+    // stays that long. Where the time runs out or the link goes before, the last told count as
+    // not sent, as many as the peer may not have read: the caller keeps them.
+    const kept = Math.min(n, first);
+    const from = this.now();
+    const until = Math.min(end, from + kept * everyMs);
+    while (n > 0 && !this.closed && this.now() < until && linked().length > 0) await pause(Math.min(50, everyMs));
+    const unread = Math.max(0, kept - Math.floor((this.now() - from) / everyMs));
+    told.sent = Math.max(0, through - unread);
+    await blockTold();
+    const done = new Set(ownTold.slice(0, told.sent));
+    // (Given back: what is still held, what was told and may be unread, and what came into the
+    // open by another way meanwhile, a peer's copy or its own wait, which no peer was told of at
+    // once; and what this node failed to open by a fault of its own. What is left is what the
+    // node's rules refused by then: stale.)
+    told.unsent = own.filter((s) => !done.has(s) && (this.stem.get(s.id) === s || ownTold.includes(s) || faulted.includes(s) || this.openKeys.has(s.id))).map((s) => s.wire);
+    told.refused = told.held - told.sent - told.unsent.length;
+    this.onEvent({ type: 'held_sent', held: told.held, sent: told.sent, refused: told.refused, unsent: told.unsent.length });
+    return told;
+  }
+
+  #closeNow() {
     this.closed = true;
     this.turnsOver();
     if (this.sync) this.#aheadEnd(this.sync);
@@ -1076,7 +1268,7 @@ export class QPeers {
       // connection (C-852: a node has no identity).
       nonce: peerNonce(this.addrs !== null),
       probe: null, look: look === true, listens: null, addrsAsked: false, addrsGave: null,
-      socket, outbound, host, port, key: outbound ? `${host}:${port}` : null, hello: null, tip: { id: null, height: 0, work: 0n },
+      socket, outbound, host, port, key: outbound ? `${host}:${port}` : null, hello: null, tip: { id: null, height: 0, work: 0n }, given: null,
       known: new Remembered(this.limits.knownMax), stuck: null, pace: { bytes: 0, ms: 0 }, pingOut: false, cancelled: false, checking: false, piece: false, controlQueued: 0, headersWait: null, stemsWait: new Set(), tells: new Map(), tellsWait: new Set(), serve: this.serveRoom.holder(), part: this.joinRoom.holder(), queue: [], relayQueued: 0, relaying: false, relayMissed: false, join: this.joinRoom.holder(), tokens: { msgs: this.limits.msgBurst, bytes: this.limits.byteBurst, stems: this.limits.stemBurst, opens: this.limits.stemBurst, at: this.now() }, egress: { bytes: this.limits.serveStartBytes, at: this.now(), timer: null, blocks: this.limits.serveStartBlocks, blocksAt: this.now(), blocksTimer: null }, checkTime: { ms: -owed, at: this.now(), owes: !place.own }, headTime: { ms: -Math.min(this.limits.headCheckBurstMs, owed), at: this.now() }, later: [], laterBytes: 0, laterTimer: null, asked: null, chunks: null, pending: null, waiting: null, behind: null, heard: this.now(), pinged: null, gone: false,
     };
     const refusal = place.refusal;
@@ -1685,7 +1877,7 @@ export class QPeers {
   // peer is held off for limits.falseHoldMs (C-1076). A dropped link is not entered
   // here. There is no group ban and no strike list (C-861).
   #holdFalse(key) {
-    if (typeof key !== 'string' || key.length === 0) return;
+    if (typeof key !== 'string' || key.length === 0 || this.unheld.has(key)) return;
     const until = this.now() + this.limits.falseHoldMs;
     this.falseUntil.delete(key);
     this.falseUntil.set(key, until);
@@ -1897,6 +2089,7 @@ export class QPeers {
     }
     peer.hello = msg;
     peer.tip = { id: msg.tip, height: msg.height, work: msg.work };
+    peer.given = null;
     peer.known.add(hex(msg.tip));
     this.#alive(peer);
     this.onEvent({ type: 'peer', key: peer.key, outbound: peer.outbound });
@@ -2004,6 +2197,7 @@ export class QPeers {
 
   #onTip(peer, msg) {
     peer.tip = { id: msg.tip, height: msg.height, work: msg.work };
+    peer.given = null;
     peer.known.add(hex(msg.tip));
     return this.#consider();
   }
@@ -3240,13 +3434,23 @@ export class QPeers {
   // node's new tip, else (the node went over to another branch) as the tip it led to.
   #tell(block, from, r) {
     if (r.side) return undefined;
-    if (r.reorg) return this.#announce();
-    const id = hex(headerId(block.header));
+    if (r.reorg) {
+      this.toldAt = this.now();
+      return this.#announce();
+    }
+    const tipId = headerId(block.header);
+    const id = hex(tipId);
+    const prev = decodeHeader(block.header).prev;
     const msg = shortBlock(block, this.node.proofWire, this.node.height, this.node.work);
     for (const p of this.peers) {
       if (!p.hello || p === from || p.known.has(id)) continue;
       p.known.add(id);
+      // (For a close with openHeld alone: when this node last told a block.)
+      this.toldAt = this.now();
       this.#send(p, msg, true);
+      // (For givenTip alone: a peer that was at the block before this one is taken to have it.)
+      const was = p.given ?? p.tip.id;
+      p.given = was !== null && was.equals(prev) ? tipId : null;
     }
     this.#stemOver();
     return undefined;
@@ -3262,6 +3466,7 @@ export class QPeers {
     }
     peer.known.add(hex(id));
     peer.tip = { id, height: msg.height, work: msg.work };
+    peer.given = null;
     // One thing at a time with each peer: what is passed over now is caught up by a sync.
     if (peer.pending || peer.asked) return undefined;
     // The header's work is checked from this peer's time. With none left the block is not
@@ -4056,6 +4261,37 @@ export class QPeers {
     return undefined;
   }
 
+
+  // A share this node had before a stop (a pool's, kept over its stop: pool/src/shear_kept.js),
+  // taken into the open here and told to every peer as any share in the open is, each at the
+  // wait it is shown it by. A share goes on a stem once; one that was told at the stop, or
+  // whose stem ended with the stop, has no stem to go on again. Checked and kept as every node
+  // checks and keeps what is in the open.
+  // (Not in the node's own release, v11.3.1: the pool's copy of this file has it, pool/NODE-FILES.md.)
+  openShare(share) {
+    if (this.closed || this.closing) return { ok: false, reason: 'closed' };
+    if (!share || !share.coinbase) return { ok: false, reason: 'malformed:share' };
+    const wire = bare(share);
+    const id = wireId(wire);
+    if (this.stem.has(id)) return this.#open(id);
+    const r = this.ownCheck(() => this.#openIn('share', wire, wire, null, id, null));
+    // One that is in the open here already (this node opened it, or passed it on): a peer linked since,
+    // or again, was not told of it. It is told now, as of any open share.
+    if (r?.ok !== true && r?.reason === 'share_known') {
+      const key = this.openKeys.get(id);
+      const held = key === undefined ? undefined : this.node.shares.held.get(key);
+      if (held !== undefined) {
+        const e = { id: key, since: held.since };
+        const msg = peerSay.relay('share', wire, false);
+        for (const p of this.peers) {
+          if (!p.hello || p.known.has(id)) continue;
+          p.known.add(id);
+          this.#tellIn(p, 'share', e, { msg: () => msg, sure: false });
+        }
+      }
+    }
+    return r;
+  }
 
   // A share of this node's own miner.
   submitShare(share) {

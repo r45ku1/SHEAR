@@ -15,6 +15,7 @@ import { claimKeySecret, claimKeyTag, shareCommit } from '../../crypto/qr/dins.j
 import { QR_REGTEST_NAME } from '../../crypto/qr/params.js';
 import { shareFloorTier } from '../../crypto/qr/share_dag.js';
 import { walletKeys } from '../../crypto/qr/tx_build.js';
+import { shareOnly } from './support/stratum_rig.js';
 
 const FEE_FILE = 'pool-fee-shares.ndjson';
 const ZERO = Buffer.alloc(48);
@@ -63,7 +64,7 @@ async function login(port, worker) {
 // One share on a login's job, with the fee and pool commitment given; the pool's answer.
 async function share(seat, { tag, minerDir, feeBps, poolCommitment }) {
   const { mineShearShare } = await import('../../sheark-miner/shear_mine.mjs');
-  const made = mineShearShare({ job: seat.job, tag, tier: shareFloorTier(seat.job.bits), feeBps, poolCommitment, dir: minerDir, send: (bytes) => seat.sock.write(bytes) });
+  const made = shareOnly(() => mineShearShare({ job: seat.job, tag, tier: shareFloorTier(seat.job.bits), feeBps, poolCommitment, dir: minerDir, send: () => {} }), seat.job.bits, (bytes) => seat.sock.write(bytes));
   return { made, reply: await seat.next() };
 }
 
@@ -74,10 +75,17 @@ async function feePool(feeBps = 100) {
   const dir = mkdtempSync(join(tmpdir(), 'shear-fee-job-'));
   const minerDir = mkdtempSync(join(tmpdir(), 'shear-fee-miner-'));
   const poolTag = tagOf();
-  const live = await startShearPool({ book: QR_REGTEST_NAME, dir, fee: feeBps === 0 ? null : { tag: poolTag, feeBps } });
+  // The counts' own clock: the pool's counts are read as they stood when the minute began.
+  const { STATS_MINUTE_MS } = await import('../src/shear_stats.js');
+  let t = 1_800_000_000_000;
+  const live = await startShearPool({ book: QR_REGTEST_NAME, dir, fee: feeBps === 0 ? null : { tag: poolTag, feeBps }, statsNow: () => t });
   const seats = [];
   return {
     live, dir, minerDir, poolTag,
+    // To the next minute, where what the last one changed is seen.
+    nextMinute() {
+      t += STATS_MINUTE_MS;
+    },
     async login(worker) {
       const seat = await login(live.port, worker);
       seats.push(seat);
@@ -144,6 +152,7 @@ test('a share is taken only at its job\'s own fee and under its job\'s own pool 
     // The job's own.
     const taken = await send(a, 100, own);
     assert.equal(taken.reply.ok, true, taken.reply.reason);
+    pool.nextMinute();
     assert.equal(pool.live.stats.pool().accepted, 1);
     // Its secret is the one line of the fee file, which only the owner reads.
     const kept = feeLines(pool.dir);
@@ -167,6 +176,7 @@ test('a share is taken only at its job\'s own fee and under its job\'s own pool 
     b.sock.destroy();
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(pool.live.desk.admit(stray), { ok: false, reason: 'pool_commitment' });
+    pool.nextMinute();
     assert.equal(pool.live.stats.pool().accepted, 1);
     assert.equal(feeLines(pool.dir).length, 1);
     const counts = pool.live.stats.pool();
@@ -245,7 +255,9 @@ test('a pool with a fee keeps its fee secrets in a folder of its owner alone, in
   const { startShearPool } = await import('../src/shear_boot.js');
   const base = mkdtempSync(join(tmpdir(), 'shear-fee-folder-'));
   const minerDir = mkdtempSync(join(tmpdir(), 'shear-fee-miner-'));
-  const start = (dir) => startShearPool({ book: QR_REGTEST_NAME, dir, fee: { tag: tagOf(), feeBps: 100 } });
+  // The pool-wide counts are as they stood when the minute began: the test's clock steps.
+  let t = Date.now();
+  const start = (dir) => startShearPool({ book: QR_REGTEST_NAME, dir, fee: { tag: tagOf(), feeBps: 100 }, statsNow: () => t });
   const refusedFolder = (e) => e.code === 'fee_folder';
   try {
     // A folder that is not there is made, for its owner alone.
@@ -264,8 +276,9 @@ test('a pool with a fee keeps its fee secrets in a folder of its owner alone, in
     const file = join(base, 'a-file');
     writeFileSync(file, '');
     await assert.rejects(start(file), refusedFolder);
-    // A fee file that is a link to somewhere else is not written through: the share is
-    // refused, and what the link points at is untouched.
+    // A fee file that is a link to somewhere else is not written through: the share is the
+    // miner's all the same (the fee is the operator's loss), and what the link points at is
+    // untouched.
     const linked = join(base, 'linked');
     mkdirSync(linked, { mode: 0o700 });
     const target = join(base, 'target');
@@ -276,8 +289,9 @@ test('a pool with a fee keeps its fee secrets in a folder of its owner alone, in
       const seat = await login(live.port, 'rig-link');
       const sent = await share(seat, { tag: tagOf(), minerDir, feeBps: 100, poolCommitment: Buffer.from(seat.job.poolCommitment, 'hex') });
       seat.sock.destroy();
-      assert.deepEqual(sent.reply, { ok: false, reason: 'fee_unsaved' });
-      assert.equal(live.stats.pool().accepted, 0);
+      assert.deepEqual(sent.reply, { ok: true });
+      t += 60_000;
+      assert.equal(live.stats.pool().accepted, 1);
       assert.equal(readFileSync(target, 'utf8'), 'kept as it was\n');
     } finally {
       await live.close();

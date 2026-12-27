@@ -587,7 +587,8 @@ describe('deploy headers', () => {
       assert.equal(fs.existsSync(path.join(root, gone)), false, gone);
     }
     const unit = fs.readFileSync(path.join(root, 'deploy/shear-pool.service'), 'utf8');
-    assert.match(unit, /^ExecStart=\/usr\/bin\/node pool\/src\/main\.js$/m);
+    // (The unit starts the pool's pack by its launcher, which runs pool/src/main.js of the pack.)
+    assert.match(unit, /^ExecStart=\/opt\/shear-pool\/shear-pool$/m);
     assert.match(unit, /^Environment=SHEAR_STRATUM=3333$/m);
     const main = fs.readFileSync(path.join(root, 'pool/src/main.js'), 'utf8');
     const at = main.indexOf('return startShearPool({');

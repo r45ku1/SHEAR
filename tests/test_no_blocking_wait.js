@@ -85,6 +85,31 @@ describe('tests keep their event loop free', () => {
     assert.deepEqual(bad, [], `spawnSync without a bounded timeout: ${bad.join(', ')}`);
   });
 
+  // A helper that gives spawnSync a default bound (`runSync` in the pool's tests) keeps the rule only
+  // if no caller takes the bound away: a call of it that names a timeout names a number, at most 15
+  // minutes.
+  it('a call of a bounded helper that names a timeout names a number of at most 15 minutes', () => {
+    const MAX_MS = 900_000;
+    const bad = [];
+    let helpers = 0;
+    for (const file of testFiles()) {
+      const rel = path.relative(root, file).split(path.sep).join('/');
+      const src = fs.readFileSync(file, 'utf8');
+      if (!/\bconst runSync = /.test(src)) continue;
+      helpers += 1;
+      for (const m of src.matchAll(/\brunSync\s*\(/g)) {
+        const args = callArgs(src, m.index + m[0].length - 1) || '';
+        const line = src.slice(0, m.index).split('\n').length;
+        for (const t of args.matchAll(/\btimeout\s*:\s*([^,}\s]+)/g)) {
+          const ms = /^[0-9_]+$/.test(t[1]) ? Number(t[1].replace(/_/g, '')) : NaN;
+          if (!(ms > 0 && ms <= MAX_MS)) bad.push(`${rel}:${line} timeout=${t[1]}`);
+        }
+      }
+    }
+    assert.ok(helpers >= 5, 'the pool tests have the helper');
+    assert.deepEqual(bad, [], `a helper's bound taken away: ${bad.join(', ')}`);
+  });
+
   // mineTemplate hashes on the caller's thread, so the file's own timeout cannot
   // fire while it searches. At a live book's genesis seed (17 bits, about 2^17
   // tries a block) one block takes tens of minutes on the light backend:

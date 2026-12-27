@@ -63,7 +63,7 @@ Shear pool book:
 
 ## Ports
 
-- Miner port: the pool listens on `127.0.0.1` only (`SHEAR_STRATUM`, 3333 in `deploy/shear-pool.service`) and speaks no TLS itself. A TLS front ends TLS for the public: `deploy/nginx-stratum-edge.conf` on the public pool, `pool/deploy/nginx-stratum-tls.conf` for another operator. This tree does not ship TLS certificates.
+- Miner port: the pool listens on `127.0.0.1` only (`SHEAR_STRATUM`, 3333 in `deploy/shear-pool.service`) and speaks no TLS itself. A TLS front ends TLS for the public: `deploy/nginx-stratum-edge.conf` on the public pool (it sends no PROXY line: the pool behind it runs without `SHEAR_STRATUM_PROXY`), `pool/deploy/nginx-stratum-tls.conf` for another operator. This tree does not ship TLS certificates.
 - Dashboard: nginx `pool.shear.digital` (TLS) reverse-proxied to the pool HTTP
 
 ## UI

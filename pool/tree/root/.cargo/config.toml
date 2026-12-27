@@ -1,0 +1,14 @@
+# Rust's x86_64 Windows targets turn on SSE3 and CMPXCHG16B by default (the
+# Linux target stops at SSE2), so rustc may emit them anywhere: it did, a
+# haddpd in std's gimli Value::from_u64 and a cmpxchg16b in core's 128-bit
+# atomic Debug impls. Off here, at the x86-64 baseline. The prebuilt std was
+# compiled with them on and LTO does not rebuild it, so pool/pack/build_windows.sh
+# also builds std, core, alloc, compiler_builtins and panic_unwind from source
+# (-Zbuild-std, RUSTC_BOOTSTRAP on stable with its own rust-src), and these flags
+# reach that build. This is the only place the flags are set; the pack's
+# scripts/isa_scan.py step fails without them.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "target-cpu=x86-64", "-C", "target-feature=-sse3,-cmpxchg16b"]
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64", "-C", "target-feature=-sse3,-cmpxchg16b"]

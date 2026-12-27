@@ -47,14 +47,14 @@ const PAGES = [
   'site/privacy.html',
   'site/js/site.js',
   'site/shared/site-identity.js',
-  'pool/public/index.html',
-  'pool/public/miner.html',
-  'pool/public/explorer.html',
-  'pool/public/pool-theme.css',
+  // (The pool's pages are not in these lists since the pool update of 25 December 2026: by the Owner's
+  // ruling pool/public holds the live pool's pages byte for byte, and the pool's own tests check them:
+  // pool/tests/shear_pool_pages.test.js holds them byte for byte; shear_pool_page.test.js and the
+  // shear_pages_* files read their text.)
   'explorer/explorer.html',
   'mempool/index.html',
 ];
-const CHROME = ['site', 'pool/public', 'explorer', 'mempool'].flatMap((dir) => [
+const CHROME = ['site', 'explorer', 'mempool'].flatMap((dir) => [
   `${dir}/shared/shear-chrome.js`,
   `${dir}/shared/shear-chrome.css`,
 ]);
@@ -137,7 +137,6 @@ describe('public web templates on mainnet', () => {
     assert.ok(painted.length >= 10, painted.join('\n'));
     assert.deepEqual([...fallbacks, ...painted].filter((s) => !s.endsWith(` ${MAINNET}`)), []);
     assert.match(read('site/shared/site-identity.js'), /var FALLBACK_NET = 'shear-mainnet-q1';/);
-    assert.match(read('pool/public/index.html'), /id="network">shear-mainnet-q1</);
   });
 
   it('put no date in the copy', () => {
@@ -223,7 +222,7 @@ function dartString(rel, name) {
   return [...m[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((x) => x[1].replace(/\\'/g, "'")).join('');
 }
 
-const MINER_HOWTO = ['site/miner/index.html', 'site/mine.html', 'site/node/index.html', 'pool/public/index.html'];
+const MINER_HOWTO = ['site/miner/index.html', 'site/mine.html', 'site/node/index.html'];
 const POOL_COMMAND = /(?:\.\/shear-k|shear-k\.cmd) --claim-key shc1(?:\.\.\.|…) --pool pool\.shear\.digital:3334 --tls --worker rig1/;
 
 describe('the miner how-to on mainnet: ShearK-Miner on the public pool with the wallet claim key', () => {
@@ -481,12 +480,12 @@ describe('the public pages name the published versions', () => {
 // page with a prerendered nav writes the same span), and no testnet name is left in its markup,
 // code or style.
 describe('the network badge', () => {
-  const HOMES = ['site/shared', 'pool/public/shared', 'explorer/shared', 'mempool/shared'];
+  const HOMES = ['site/shared', 'explorer/shared', 'mempool/shared'];
   const BADGE = '<span class="shear-network-badge">Mainnet</span>';
   const BADGE_PAGES = [
     'site/index.html', 'site/network.html', 'site/governance.html', 'site/mine.html',
     'site/miner/index.html', 'site/node/index.html', 'site/wallet/index.html', 'site/privacy.html',
-    'pool/public/index.html', 'pool/public/miner.html', 'explorer/explorer.html', 'mempool/index.html',
+    'explorer/explorer.html', 'mempool/index.html',
   ];
 
   // Load the chrome script with a page still loading, then mount it on a root with these attributes.
@@ -525,7 +524,7 @@ describe('the network badge', () => {
     return { api: window.ShearChrome, mountOn };
   };
 
-  it('is one chrome, the same in all four homes, with no testnet name in its code or style', () => {
+  it('is one chrome, the same in all three homes, with no testnet name in its code or style', () => {
     for (const ext of ['js', 'css']) {
       const first = read(`site/shared/shear-chrome.${ext}`);
       for (const dir of HOMES) {
@@ -621,11 +620,30 @@ describe('the privacy page', () => {
     const given = 'is given your worker name and nothing else of you';
     assert.ok(MINER_USAGE.replace(/\s+/g, ' ').includes(given));
     assert.ok(t.includes(`“${given}”`));
-    // The pool's stats: counted per worker name, in memory, shown to whoever asks for the name.
+    // The pool's stats: counted per worker name, in memory alone, no name on disk, and no figure of a
+    // name given to anyone who asks (the pool update of 25 December 2026).
     const stats = read('pool/src/shear_stats.js');
-    assert.match(stats, /The counts are kept in memory and begin again when the pool starts/);
-    assert.match(read('pool/src/shear_http.js'), /GET \/api\/miner\/<tag> {4}what the pool has seen of one worker name/);
-    assert.match(t, /The pool keeps them in memory, and they start again when the pool restarts\./);
+    assert.match(stats, /A name's counts are held in memory alone: no answer is made of them and\n\/\/ none is written to the pool's file/);
+    assert.match(read('pool/src/shear_http.js'), /GET \/api\/miner\/<tag> {4}\{ ok, tag \}: the name asked and no figure, for every name alike/);
+    assert.match(stats, /its shares taken, stale and refused, and the minutes it was first and last\n\/\/ seen\), that row as the minute began, and how many connections it has/);
+    assert.match(t, /Of each worker name the pool holds the shares it took, refused and found too late, the minutes it was first and last seen, and how many connections it has now\./);
+    assert.match(t, /It holds these in memory only and writes no worker name to its disk, and they start again when the pool restarts\./);
+    assert.match(t, /The pool's miner page shows no figures for a worker name until release 11\.4\./);
+    assert.doesNotMatch(t, /Anyone who asks the pool's miner page/);
+    // The pickup box: whoever names a worker tag is given its sealed receipts, with no key, until the
+    // sealed box of v11.4.0. The page says so as long as the pool answers so.
+    assert.match(read('pool/src/shear_http.js'), /GET {2}\/api\/miner\/<tag>\/receipts\?after=<n> {2}\{ ok, box, oldest, next, receipts, sessions \}/);
+    assert.match(t, /Until release 11\.4, anyone who knows your worker name can see how many sealed shares are left under it, and about when they came, but cannot open them\./);
+    // What a page keeps in the browser: the theme everywhere; the explorer its list of block times; the
+    // pool's pages nothing else, so the page claims no worker name kept by today's pool page.
+    const stored = (dir) => [...new Set(fs.readdirSync(path.join(root, dir), { recursive: true }).map(String)
+      .filter((f) => /\.(html|js)$/.test(f))
+      .flatMap((f) => [...read(`${dir}/${f.split(path.sep).join('/')}`).matchAll(/localStorage\.(?:get|set|remove)Item\(\s*([A-Za-z_'"-]+)/g)].map((m) => m[1])))].sort();
+    assert.deepEqual(stored('pool/public'), ['KEY']);
+    assert.deepEqual(stored('explorer'), ['FIND_LEDGER_KEY', 'KEY']);
+    for (const rel of ['pool/public/index.html', 'pool/public/brand/theme.js', 'pool/public/shared/shear-chrome.js']) assert.match(read(rel), /var KEY = 'shear-theme';/, rel);
+    assert.match(t, /The explorer page also keeps a list of the pool's recent block times in your browser's local storage\. An earlier pool page kept the worker name you typed there; clearing the site's data in your browser removes it\./);
+    assert.doesNotMatch(t, /The pool page also keeps the worker name/);
     // The one theme cookie: shear-theme, light or dark, one year, on .shear.digital.
     const chromeJs = read('site/shared/shear-chrome.js');
     assert.match(chromeJs, /var KEY = 'shear-theme';/);
@@ -633,7 +651,8 @@ describe('the privacy page', () => {
     assert.match(chromeJs, /Domain=\.shear\.digital/);
     assert.match(t, /one cookie and one local storage entry, shear-theme, which holds only light or dark\. It is set for one year on \.shear\.digital/);
     // Pages load nothing from another host: every src and stylesheet is local or a shear.digital host.
-    const homes = [...ALL, 'vortices/index.html'].filter((rel) => rel.endsWith('.html'));
+    // (The pool's own pages are read here too: the promise is made for the pool as well.)
+    const homes = [...ALL, 'vortices/index.html', 'pool/public/index.html', 'pool/public/miner.html', 'pool/public/explorer.html'].filter((rel) => rel.endsWith('.html'));
     const foreign = [];
     for (const rel of homes) {
       for (const m of read(rel).matchAll(/<(?:script|img|iframe|source)\b[^>]*\bsrc="(https?:)?\/\/([^/"]+)|<link\b[^>]*\bhref="(https?:)?\/\/([^/"]+)[^>]*>|fetch\(\s*'https?:\/\/([^/']+)/g)) {

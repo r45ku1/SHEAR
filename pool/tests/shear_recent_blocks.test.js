@@ -25,14 +25,18 @@ test('the pool keeps the last ten blocks it found, the highest first, with the t
   assert.deepEqual(stats.pool().recentBlocks, []);
   const a = stats.login('Rig_Seven-07');
   const b = stats.login('other-rig');
-  at += 1_000;
+  at += 61_000;
   a.share({ ok: true, block: true, blockId: id(5), blockHeight: 5 }, 8n);
-  at += 3_000;
+  at += 183_000;
   b.share({ ok: true, block: true, blockId: id(6), blockHeight: 6 }, 8n);
-  // The first block since the pool started has no block before it to time from: null, not 0.
+  // The pool is read as it stood when the minute began: what changed in one is seen in the next.
+  at += 60_000;
+  // Each find is given to the minute (1_061_000 and 1_244_000 found), and the time between
+  // them is whole minutes. The first block since the pool started has no block before it to
+  // time from: null, not 0.
   assert.deepEqual(stats.pool().recentBlocks, [
-    { id: id(6), height: 6, foundAt: 1_004_000, foundInMs: 3_000 },
-    { id: id(5), height: 5, foundAt: 1_001_000, foundInMs: null },
+    { id: id(6), height: 6, foundAt: 1_200_000, foundInMs: 180_000 },
+    { id: id(5), height: 5, foundAt: 1_020_000, foundInMs: null },
   ]);
   // A share that is no block, a refused one, and a block told without its id or height add no row.
   a.share({ ok: true }, 8n);
@@ -40,20 +44,23 @@ test('the pool keeps the last ten blocks it found, the highest first, with the t
   a.share({ ok: true, block: true }, 8n);
   a.share({ ok: true, block: true, blockId: 'zz', blockHeight: 7 }, 8n);
   a.share({ ok: true, block: true, blockId: id(7), blockHeight: -1 }, 8n);
+  at += 60_000;
   assert.equal(stats.pool().recentBlocks.length, 2);
   assert.equal(stats.pool().blocks, 5);
   for (let h = 10; h < 22; h++) {
-    at += 90_000;
+    at += 120_000;
     a.share({ ok: true, block: true, blockId: id(h), blockHeight: h }, 8n);
   }
+  at += 60_000;
   const rows = stats.pool().recentBlocks;
   assert.deepEqual(rows.map((r) => r.height), [21, 20, 19, 18, 17, 16, 15, 14, 13, 12]);
-  assert.ok(rows.every((r) => r.foundInMs === 90_000));
+  assert.ok(rows.every((r) => r.foundInMs === 120_000));
   for (const r of rows) assert.deepEqual(Object.keys(r), ['id', 'height', 'foundAt', 'foundInMs']);
   // A row is a copy: what a reader does to it is not in the next answer.
   rows[0].height = 0;
   assert.equal(stats.pool().recentBlocks[0].height, 21);
-  const text = JSON.stringify(stats.pool());
+  // The list of the pool's blocks names no miner (its connected miners are listed apart).
+  const text = JSON.stringify(stats.pool().recentBlocks);
   assert.ok(!text.includes('Rig_Seven') && !text.includes('other-rig'));
 });
 
@@ -81,6 +88,7 @@ test('a row is confirmed at nine blocks, pending before, and gone when the chain
 test('GET /api/stats lists the blocks a live pool found, each the chain\'s own block, and names no miner', async () => {
   const { poolMiner, dialPool } = await import('../../sheark-miner/quill/pool.js');
   const { startShearPool } = await import('../src/shear_boot.js');
+  const { STATS_MINUTE_MS } = await import('../src/shear_stats.js');
   const live = await startShearPool({ book: QR_REGTEST_NAME, stats: { host: '127.0.0.1', port: 0 } });
   const read = async () => {
     const res = await fetch(`http://127.0.0.1:${live.statsPort}/api/stats`);
@@ -113,12 +121,17 @@ test('GET /api/stats lists the blocks a live pool found, each the chain\'s own b
         assert.ok(r.height < rows[i - 1].height);
         assert.equal(rows[i - 1].foundInMs, rows[i - 1].foundAt - r.foundAt);
       }
-      assert.ok(r.foundAt <= json.poolNow && r.foundAt >= json.since);
+      // Given to the minute: no later than now, and no earlier than the minute the pool began.
+      assert.ok(r.foundAt <= json.poolNow && r.foundAt >= Math.floor(json.since / STATS_MINUTE_MS) * STATS_MINUTE_MS);
+      assert.equal(r.foundAt % STATS_MINUTE_MS, 0);
     }
     assert.equal(rows[0].foundAt, json.lastFoundAt);
     assert.ok(rows.some((r) => r.status === 'confirmed') && rows.some((r) => r.status === 'pending'));
     // Nothing of the miner: not its worker name, its claim key in either form, or the word for one.
-    for (const no of ['Rig_Seven', claimKey.toString('hex'), encodeClaimTag(claimKey), 'finder', 'worker"', 'tag', 'claim']) assert.ok(!text.includes(no), no);
+    const blocksText = JSON.stringify(json.recentBlocks);
+    for (const no of ['Rig_Seven', claimKey.toString('hex'), encodeClaimTag(claimKey), 'finder', 'worker"', 'tag', 'claim']) assert.ok(!blocksText.includes(no), no);
+    for (const no of [claimKey.toString('hex'), encodeClaimTag(claimKey), 'finder', 'worker"', 'claim']) assert.ok(!text.includes(no), no);
+    assert.ok(!text.includes('Rig_Seven'));
   } finally {
     await miner.stop();
     await live.close();

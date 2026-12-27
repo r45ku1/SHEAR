@@ -46,7 +46,9 @@ test('GET /api/mempool counts the waiting transactions and the node peers at the
   const clock = newClock();
   const up = await peerNode(clock);
   for (let i = 0; i < 3; i++) up.mine();
-  const live = await poolOn(up, clock);
+  // The pool-wide counts are as they stood when the minute began: the test's clock steps.
+  let t = 1_797_811_200_000;
+  const live = await poolOn(up, clock, { statsNow: () => t });
   await settled(() => live.node.height === up.node.height, 'pool at its node\'s height');
   let m = await get(live, '/api/mempool');
   assert.equal(m.status, 200);
@@ -68,6 +70,7 @@ test('GET /api/mempool counts the waiting transactions and the node peers at the
     sock.once('data', resolve);
     sock.once('connect', () => sock.write(`${JSON.stringify({ worker: 'Rig_Seven-07' })}\n`));
   });
+  t += 60_000;
   const stats = (await get(live, '/api/stats')).json;
   assert.equal(stats.connections, 1);
   assert.equal(stats.nodesOnline, 1);
@@ -134,7 +137,7 @@ test('the supply figures are pending until the replay has reached the tip, and a
   const supply = openShearSupply({ node, ready: () => ready, start: false, sliceMs: 0 });
   await supply.tick();
   let r = supply.read();
-  assert.deepEqual([r.status, r.reason, r.height, r.tipHeight, r.difference], ['pending', 'time_budget', 0, 6, null]);
+  assert.deepEqual([r.status, r.reason, r.height, r.tipHeight, r.difference], ['pending', 'pool_behind', 0, 6, null]);
   assert.equal(r.potEmitted, '0');
   // A slice takes one block at the least; short of the tip by more than one block it is pending.
   ready = true;
@@ -151,7 +154,7 @@ test('the supply figures are pending until the replay has reached the tip, and a
   assert.ok(!('reason' in r) && !('at' in r));
   // The node's own ledger is asked at the same tip: another figure there is a mismatch.
   const wrong = openShearSupply({
-    node: { network: node.network, block: (h) => node.block(h), get height() { return node.height; }, get tip() { return node.tip; }, ledger: { lockedRho: () => node.ledger.lockedRho() + 1n, reserveMinted: node.ledger.reserveMinted } },
+    node: { network: node.network, block: (h) => node.block(h), at: (h) => node.at(h), get height() { return node.height; }, get tip() { return node.tip; }, ledger: { lockedRho: () => node.ledger.lockedRho() + 1n, reserveMinted: node.ledger.reserveMinted } },
     start: false,
     sliceMs: 60_000,
   });
@@ -161,7 +164,7 @@ test('the supply figures are pending until the replay has reached the tip, and a
   // A block that cannot be read leaves it pending where it was, with the fixed reason.
   let broken = false;
   const flaky = openShearSupply({
-    node: { network: node.network, block: (h) => { if (broken && h > 2) throw new Error('EIO'); return node.block(h); }, get height() { return node.height; }, get tip() { return node.tip; }, ledger: node.ledger },
+    node: { network: node.network, block: (h) => { if (broken && h > 2) throw new Error('EIO'); return node.block(h); }, at: (h) => node.at(h), get height() { return node.height; }, get tip() { return node.tip; }, ledger: node.ledger },
     start: false,
     sliceMs: 0,
   });
@@ -238,22 +241,26 @@ test('a replay one block short of a tip that is no longer on its own branch is p
   const up = await peerNode(clock);
   for (let i = 0; i < 6; i++) up.mine();
   const { node } = up;
-  // The chain as the node serves it; after `reorg`, block 5 is another block than the one replayed.
+  // The chain as the node serves it; after `reorg`, block 5 is another block than the one
+  // replayed, and so the tip is another too (`branch` names the tip's branch).
   let top = 5;
   let reorg = false;
-  const view = { network: node.network, block: (h) => node.block(reorg && h === 5 ? 4 : h), get height() { return top; }, get tip() { return node.tip; }, ledger: node.ledger };
+  let branch = 0;
+  const view = { network: node.network, block: (h) => node.block(reorg && h === 5 ? 4 : h), at: (h) => node.at(reorg && h === 5 ? 4 : h), get height() { return top; }, get tip() { return branch === 0 ? node.tip : { ...node.tip, id: Buffer.alloc(48, branch) }; }, ledger: node.ledger };
   const supply = openShearSupply({ node: view, start: false, sliceMs: 60_000 });
   await supply.tick();
   top = 6;
   let r = supply.read();
   assert.deepEqual([r.status, r.height, r.tipHeight, r.difference], ['verified', 5, 6, '0']);
   reorg = true;
+  branch = 1;
   r = supply.read();
-  assert.deepEqual([r.status, r.reason, r.height, r.tipHeight, r.difference], ['pending', 'time_budget', 5, 6, null]);
+  assert.deepEqual([r.status, r.reason, r.height, r.tipHeight, r.difference], ['pending', 'branch_left', 5, 6, null]);
   // A block that cannot be read tells nothing of the chain: pending too.
-  view.block = () => { throw new Error('EIO'); };
+  view.at = () => { throw new Error('EIO'); };
+  branch = 2;
   r = supply.read();
-  assert.deepEqual([r.status, r.reason], ['pending', 'time_budget']);
+  assert.deepEqual([r.status, r.reason], ['pending', 'chain_unread']);
   // For the one who runs the pool: the slices that ran, the blocks they took, the longest.
   assert.equal(supply.timing.ticks, 1);
   assert.ok(supply.timing.maxTickMs >= 0 && supply.timing.blocks === 5);
@@ -261,14 +268,16 @@ test('a replay one block short of a tip that is no longer on its own branch is p
 });
 
 test('supply figures are pending while the pool has not caught up with the node it follows', async () => {
-  const { openShearSupply } = await import('../src/shear_supply.js');
+  const { openShearSupply, SUPPLY_BEHIND_REASONS } = await import('../src/shear_supply.js');
+  // Each reason says what is behind, never a time budget that was not spent.
+  assert.deepEqual(SUPPLY_BEHIND_REASONS, ['pool_behind', 'replay_behind', 'branch_left', 'chain_unread']);
   const clock = newClock();
   const up = await peerNode(clock);
   // A pool that has just started: its own chain is at genesis and it is not caught up.
   let ready = false;
   const supply = openShearSupply({ node: up.node, ready: () => ready, start: false, sliceMs: 60_000 });
   let r = supply.read();
-  assert.deepEqual([r.status, r.reason, r.height, r.tipHeight, r.difference], ['pending', 'time_budget', 0, 0, null]);
+  assert.deepEqual([r.status, r.reason, r.height, r.tipHeight, r.difference], ['pending', 'pool_behind', 0, 0, null]);
   for (let i = 0; i < 4; i++) up.mine();
   ready = true;
   await supply.tick();
@@ -276,7 +285,7 @@ test('supply figures are pending while the pool has not caught up with the node 
   // The link to its node goes, or the node moves ahead: checked figures of an old height are pending again.
   ready = false;
   r = supply.read();
-  assert.deepEqual([r.status, r.reason, r.height, r.difference], ['pending', 'time_budget', 4, null]);
+  assert.deepEqual([r.status, r.reason, r.height, r.difference], ['pending', 'pool_behind', 4, null]);
   ready = true;
   assert.equal(supply.read().status, 'verified');
   supply.close();
@@ -377,7 +386,7 @@ test('the replay where it is called is for tests and tools: it says so, and give
   const [a, b] = await Promise.all([there.tick(), there.tick()]);
   assert.deepEqual([a, b].sort(), [0, 1]);
   // A thread that cannot build its network leaves the figures pending, with the fixed reason.
-  const bad = openShearSupply({ node: up.node, start: false, spec: { kind: 'testnet', genesis: 'no date', genesisPay: 'no pay', verifyDir: null } });
+  const bad = openShearSupply({ node: up.node, start: false, spec: { kind: 'none' } });
   assert.equal(await bad.tick(), 0);
   assert.deepEqual([bad.read().status, bad.read().reason, bad.read().height], ['pending', 'fetch_failed', 0]);
   await Promise.all([here.close(), there.close(), bad.close()]);
@@ -435,7 +444,7 @@ test('the replay thread has a bound on its memory, and a block that cannot be ha
     },
   });
   const supply = openShearSupply({ node, start: false, sliceMs: 60_000, spec, reopenMs: 0 });
-  const bad = openShearSupply({ node: up.node, start: false, spec: { kind: 'testnet', genesis: 'no date', genesisPay: 'no pay', verifyDir: null }, reopenMs: 0 });
+  const bad = openShearSupply({ node: up.node, start: false, spec: { kind: 'none' }, reopenMs: 0 });
   try {
     // A replay that ran away could not take the pool's memory with it.
     assert.equal(SUPPLY_HEAP_MB, 1024);
@@ -457,4 +466,80 @@ test('the replay thread has a bound on its memory, and a block that cannot be ha
   } finally {
     await Promise.all([supply.close(), bad.close()]);
   }
+});
+
+test('a reorg keeps the figures of the newest block the chain still holds, while the replay goes again', async () => {
+  const { openShearSupply } = await import('../src/shear_supply.js');
+  const clock = newClock();
+  const up = await peerNode(clock);
+  for (let i = 0; i < 6; i++) up.mine();
+  const { node } = up;
+  let reorg = false;
+  // After `reorg`, block 6 is another block than the one replayed (block 5's bytes stand in).
+  const view = (top) => ({ network: node.network, block: (h) => node.block(reorg && h === 6 ? 5 : h), at: (h) => node.at(reorg && h === 6 ? 5 : h), get height() { return top; }, get tip() { return node.tip; }, ledger: node.ledger });
+  const five = openShearSupply({ node: view(5), start: false, sliceMs: 60_000 });
+  await five.tick();
+  const at5 = five.read();
+  five.close();
+  assert.equal(at5.height, 5);
+  // A slice takes one block.
+  const supply = openShearSupply({ node: view(6), start: false, sliceMs: 0 });
+  for (let i = 0; i < 6; i++) await supply.tick();
+  assert.equal(supply.read().height, 6);
+  reorg = true;
+  // A tick that takes one block of the new replay: the figures given are those checked to
+  // block 5, which the chain still holds, and never the replay's own from genesis.
+  await supply.tick();
+  const r = supply.read();
+  assert.equal(r.height, 5);
+  assert.equal(r.tip, at5.tip);
+  assert.equal(r.circulating, at5.circulating);
+  assert.notEqual(r.circulating, '0');
+  supply.close();
+});
+
+test('every reason a pending supply answer can give is named, and the README tells each', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { SUPPLY_REASONS, SUPPLY_BEHIND_REASONS } = await import('../src/shear_supply.js');
+  assert.deepEqual(SUPPLY_REASONS, [...SUPPLY_BEHIND_REASONS, 'fetch_failed', 'no_block', 'lean_body', 'no_verdict']);
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  for (const word of ['verified', 'unproven', 'mismatch', 'pending', ...SUPPLY_REASONS]) assert.match(readme, new RegExp(`\`${word}\``), word);
+});
+
+test('the supply answer reads block heads only, and figures of a branch the chain has left say so at any distance', async () => {
+  const { openShearSupply } = await import('../src/shear_supply.js');
+  const clock = newClock();
+  const up = await peerNode(clock);
+  for (let i = 0; i < 8; i++) up.mine();
+  const { node } = up;
+  let top = 5;
+  let other = false;
+  let bodies = 0;
+  // After `other`, the block at 5 is another than the one replayed, and so is each tip above it.
+  const view = {
+    network: node.network,
+    block: (h) => { bodies += 1; return node.block(h); },
+    at: (h) => node.at(other && h === 5 ? 4 : h),
+    get height() { return top; },
+    get tip() { return other ? { ...node.tip, id: Buffer.alloc(48, top) } : node.tip; },
+    ledger: node.ledger,
+  };
+  const supply = openShearSupply({ node: view, start: false, sliceMs: 60_000 });
+  await supply.tick();
+  const replayed = bodies;
+  top = 6;
+  assert.equal(supply.read().status, 'verified');
+  // A read takes no block body: the head of a block holds its id.
+  for (let i = 0; i < 5; i++) supply.read();
+  assert.equal(bodies, replayed, 'no block body is read to answer');
+  other = true;
+  for (const t of [6, 7, 8]) {
+    top = t;
+    const r = supply.read();
+    assert.deepEqual([r.status, r.reason, r.height], ['pending', 'branch_left', 5], `tip ${t}`);
+  }
+  // A heavier branch that is shorter: the figures are of a chain the node no longer holds.
+  top = 3;
+  assert.deepEqual([supply.read().status, supply.read().reason], ['pending', 'branch_left']);
+  supply.close();
 });

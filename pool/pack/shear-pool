@@ -1,0 +1,26 @@
+#!/bin/sh
+# Shear pool. Starts the pool with the Node.js runtime this pack carries, and with no other:
+# runtime/node must be there and must be the version runtime/PIN names. The pool's settings
+# come from the environment (README.txt). The one this launcher adds is the proof verifier
+# this pack carries, as SHEAR_QR_VERIFIER, when that is not set already.
+set -eu
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+NODE="$ROOT/runtime/node"
+if [ ! -x "$NODE" ] || [ ! -f "$ROOT/runtime/PIN" ]; then
+  echo "shear-pool: this pack has no runtime/node or runtime/PIN; unpack the whole pack again" >&2
+  exit 1
+fi
+want=$(tr -d '[:space:]' < "$ROOT/runtime/PIN")
+got=$("$NODE" -v 2>/dev/null || true)
+if [ "$got" != "$want" ]; then
+  echo "shear-pool: runtime/node is '$got', and this pack is pinned to '$want'" >&2
+  exit 1
+fi
+if [ -z "${SHEAR_QR_VERIFIER:-}" ]; then
+  SHEAR_QR_VERIFIER="$ROOT/bin/shear-qr-binius-spend"
+  export SHEAR_QR_VERIFIER
+fi
+# The pool's memory holds each miner's address beside its worker name: a crash writes no core
+# file of it (soft and hard limit, so the pool cannot raise it again).
+ulimit -c 0
+exec "$NODE" "$ROOT/pool/src/main.js" "$@"

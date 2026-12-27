@@ -1,0 +1,2 @@
+{"quill":"chain","bytes":297,"sha256":"fddb0e5e40f0fd1b31d41ef2743d5cc8b614b1257a1c68749cbfeb741ea92632"}
+{"$o":{"book":{"$b":"d1530f3b1a4bb328aa5fd1cf8309f3ee732679b39b932bbb13a47c0ba6ba2e82939d4fccff12535840918ca4e9be9367"},"genesis":{"$o":{"id":{"$b":"ec664e889ed6c1b2763cacf7899d95b7f347373eb982e523419feea3aa362d891b3bf025f292267a5854049091789c3e"},"bits":393216,"timeMs":{"$n":"1800000000000"}}}}}

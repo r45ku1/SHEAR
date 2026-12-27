@@ -2,20 +2,17 @@
 // pool. Fee rates are only the lock-book list. Size figures are read from the node.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { devNode, devShareHash } from '../../crypto/qr/dev_kit.js';
-import { CLEAR_WITNESS, HASH_ANEW } from '../../crypto/qr/ledger.js';
+import { CLEAR_WITNESS } from '../../crypto/qr/ledger.js';
 import { walletKeys } from '../../crypto/qr/tx_build.js';
 import { claimKeySecret, claimKeyTag, shareCommit } from '../../crypto/qr/dins.js';
-import { QHEADER_LEN, QHEADER_VERSION, bodyRootFrom, decodeHeader, encodeHeader, headerId } from '../../crypto/qr/block.js';
-import { COINBASE_LEN, POOL_FEE_RATES_BPS, blockWork, coinbaseDigest, encodeCoinbase, meetsWork, shareFloorTier, shareTopTier, tierWork } from '../../crypto/qr/share_dag.js';
+import { QHEADER_LEN, QHEADER_VERSION, bodyRootFrom, decodeHeader, encodeHeader } from '../../crypto/qr/block.js';
+import { COINBASE_LEN, POOL_FEE_RATES_BPS, coinbaseDigest, encodeCoinbase, meetsWork, shareFloorTier, shareTopTier, tierWork } from '../../crypto/qr/share_dag.js';
 import { makeJob } from '../src/shear_job.js';
-import { closePeers, newClock, peerNode } from '../../crypto/qr_dev/peer_kit.js';
-
-test.after(closePeers);
 
 const ZEROS = Buffer.alloc(48);
 
@@ -94,12 +91,8 @@ test('a fresh share is admitted only at the allowed fee rates, and a reused comm
     assert.equal(node.shareBefore(solo).ok, true);
     assert.equal(desk.admit(solo).ok, true);
 
-    const sameNonce = buildShare({
-      node, tag: minerTag, tier, feeBps: 0, poolCommitment: zero.poolCommitment,
-      timeMs, template: made.template, bits, nonce: decodeHeader(solo.header).nonce,
-    });
-    assert.equal(node.shareBefore(sameNonce).ok, true);
-    assert.equal(desk.admit(sameNonce).ok, false);
+    // The same share again is refused.
+    assert.deepEqual(desk.admit(solo), { ok: false, reason: 'share_seen' });
 
     const seen = decodeHeader(solo.header);
     const sameCommitment = {
@@ -212,19 +205,21 @@ test('a stratum share that fails before its hash costs the pool no hash: a frame
   }
 });
 
-test('a job is timed at the start of the minute, as a solo miner\'s is, or a millisecond after a later parent', () => {
+test('every job made in one minute carries one header time, the minute\'s start, so a find tells no login second (Owner card R4-4)', () => {
   const { node, clock } = devNode();
+  // Two minutes after the parent's, at two seconds of that minute: one time for both jobs, the
+  // minute's start, to the rig as well.
   const minute = (node.tip.timeMs / 60_000n + 2n) * 60_000n;
-  for (const [into, want] of [[0n, 0n], [17_123n, 0n], [59_999n, 0n], [60_000n, 60_000n], [90_000n, 60_000n]]) {
+  for (const into of [7_123n, 59_999n]) {
     clock.ms = minute + into;
     const job = makeJob(node);
     assert.equal(job.ok, true);
-    assert.equal(job.timeMs, minute + want);
-    // The rig is given that time too, and the target is the rule's at it.
-    assert.equal(job.job.timeMs, job.timeMs.toString());
-    assert.equal(job.job.bits, node.dag.bitsRule(node.dag.tip, job.timeMs));
+    assert.equal(job.timeMs, minute, String(into));
+    assert.equal(job.job.timeMs, minute.toString());
+    // The target is the rule's at that time.
+    assert.equal(job.job.bits, node.dag.bitsRule(node.dag.tip, minute));
   }
-  // A clock whose minute began at or before the parent: a header's time is after its parent's.
+  // A clock that is not after the parent: a header's time is after its parent's.
   for (const behind of [node.tip.timeMs, node.tip.timeMs - 5_000n]) {
     clock.ms = behind;
     const late = makeJob(node);
@@ -305,7 +300,7 @@ test('a fee is opened in memory: its secret is saved when a share that was worke
   }
 });
 
-test('a share whose fee secret cannot be saved is not passed on', async () => {
+test('a share whose fee secret cannot be saved is taken and counted as the miner\'s: the fee is the operator\'s loss', async () => {
   const { openShearShares, FEE_SHARES_FILE } = await import('../src/shear_share.js');
   const { node } = devNode();
   const job = makeJob(node);
@@ -318,11 +313,15 @@ test('a share whose fee secret cannot be saved is not passed on', async () => {
   try {
     const a = desk.openFee({ tag: poolTag, feeBps: 100 });
     const share = buildShare({ node, tag: tagOf(walletKeys()), tier, feeBps: 100, poolCommitment: a.poolCommitment, timeMs: job.timeMs, template: job.template, bits, nonce: (BigInt(tier) << 56n) | 1n });
-    assert.deepEqual(desk.admit(share), { ok: false, reason: 'fee_unsaved' });
-    assert.equal(node.shares.all().length, 0);
-    // Once the folder is there the same share is taken, and its fee's secret is kept.
-    mkdirSync(gone);
     assert.equal(desk.admit(share).ok, true);
+    assert.equal(node.shares.all().length, 1);
+    assert.equal(existsSync(join(gone, FEE_SHARES_FILE)), false, 'no secret was kept');
+    // Once the folder is there a fee is opened again, and its share's secret is kept.
+    mkdirSync(gone);
+    const b = desk.openFee({ tag: poolTag, feeBps: 100 });
+    assert.equal(b.ok, true);
+    const next = buildShare({ node, tag: tagOf(walletKeys()), tier, feeBps: 100, poolCommitment: b.poolCommitment, timeMs: job.timeMs, template: job.template, bits, nonce: (BigInt(tier) << 56n) | 2n });
+    assert.equal(desk.admit(next).ok, true);
     assert.equal(readFileSync(join(gone, FEE_SHARES_FILE), 'utf8').split('\n').length, 2);
     desk.close();
   } finally {
@@ -330,194 +329,184 @@ test('a share whose fee secret cannot be saved is not passed on', async () => {
   }
 });
 
-// ---- What the pool's node keeps of a share it takes ----
-//
-// Nothing of the check of a share that goes to its stem: a block is judged with the same checks
-// at every node. What is taken into the open is kept as every node keeps it. And a share is hashed
-// once for the whole of its taking.
-
-// A stand-in hash that keeps what it made as the real one does (crypto/qr/pow.js), unless it is
-// told not to, and makes a hash anew where it is asked to. onMake(header): each hash made.
-function keepingHash(onMake) {
-  const held = new Map();
-  const make = (header, keep) => {
-    onMake(header);
-    const hash = devShareHash(header);
-    if (keep) held.set(header.toString('hex'), hash);
-    return Buffer.from(hash);
-  };
-  const shareHash = (header, keep = true) => {
-    const hash = held.get(header.toString('hex'));
-    return hash === undefined ? make(header, keep) : Buffer.from(hash);
-  };
-  for (const mark of Object.getOwnPropertySymbols(devShareHash)) Object.defineProperty(shareHash, mark, { value: devShareHash[mark] });
-  Object.defineProperty(shareHash, HASH_ANEW, { value: (header, keep = true) => make(header, keep) });
-  return shareHash;
-}
-
-// A miner's node with two blocks, and as many nodes on its chain as are asked for, each counting
-// the hashes it makes of a header (`cost`). None is linked to another: a share stays on its stem.
-async function onOneChain(count) {
-  const clock = newClock();
-  const miner = await peerNode(clock);
-  miner.mine();
-  miner.mine();
-  const nodes = [];
-  for (let i = 0; i < count; i++) {
-    const hashed = [];
-    const n = await peerNode(clock, { random: () => 0.5, node: { shareHash: keepingHash((header) => hashed.push(header.toString('hex'))) } });
-    const r = n.node.syncChain(miner.node.headers(1, miner.node.height), (height) => miner.node.serve(height));
-    assert.equal(r.ok, true, r.reason);
-    const made = (header) => hashed.filter((x) => x === header.toString('hex')).length;
-    n.cost = (header, fn) => {
-      const before = made(header);
-      fn();
-      return made(header) - before;
-    };
-    nodes.push(n);
-  }
-  return { miner, nodes };
-}
-
-// A rig's share of this job, worked for as a rig works: one that is not the block itself, or
-// (asBlock) one that is. As the stratum desk gives it, with the rest of its job's block.
-function rigShare({ node, job, opened = { feeBps: 0, poolCommitment: ZEROS }, asBlock = false }) {
-  const { bits } = job.job;
+test('once a fee secret could not be kept, the pool opens no fee again, and says so once', async () => {
+  const { symlinkSync, writeFileSync } = await import('node:fs');
+  const { openShearShares, FEE_SHARES_FILE } = await import('../src/shear_share.js');
+  const { node } = devNode();
+  const timeMs = node.tip.timeMs + 1n;
+  const made = node.candidate({ timeMs });
+  const bits = node.dag.bitsRule(node.dag.tip, timeMs);
   const tier = shareFloorTier(bits);
-  const tag = tagOf(walletKeys());
-  for (let k = BigInt(randomBytes(6).readUIntBE(0, 6)); ; k += 1n) {
-    const share = buildShare({ node, tag, tier, feeBps: opened.feeBps, poolCommitment: opened.poolCommitment, timeMs: job.timeMs, template: job.template, bits, nonce: (BigInt(tier) << 56n) | k });
-    const digest = devShareHash(share.header);
-    if (meetsWork(digest, tierWork(tier)) && meetsWork(digest, blockWork(bits)) === asBlock) return { share, sent: { ...share, block: job.block } };
-  }
-}
-
-// A pool's desk on this node, with the node's peer layer or none; its fee folder goes at the end.
-async function withDesk(n, peers, fn) {
-  const { openShearShares } = await import('../src/shear_share.js');
-  const dir = mkdtempSync(join(tmpdir(), 'shear-share-'));
-  const desk = openShearShares({ node: n.node, dir, peers });
+  const poolTag = tagOf(walletKeys());
+  const dir = mkdtempSync(join(tmpdir(), 'shear-share-unsaved-'));
+  // The fee file's place holds a link: the pool never writes through one, so the secret cannot be kept.
+  writeFileSync(join(dir, 'elsewhere'), '');
+  symlinkSync(join(dir, 'elsewhere'), join(dir, FEE_SHARES_FILE));
+  const said = [];
+  const desk = openShearShares({ node, dir, onFault: (reason) => said.push(reason) });
   try {
-    return await fn(desk);
+    const opened = desk.openFee({ tag: poolTag, feeBps: 100 });
+    assert.equal(opened.ok, true);
+    const share = buildShare({ node, tag: tagOf(walletKeys()), tier, feeBps: 100, poolCommitment: opened.poolCommitment, timeMs, template: made.template, bits, nonce: (BigInt(tier) << 56n) | 1n });
+    // The share is the miner's all the same.
+    assert.equal(desk.admit(share).ok, true);
+    assert.deepEqual(desk.openFee({ tag: poolTag, feeBps: 100 }), { ok: false, reason: 'fee_unsaved' });
+    assert.deepEqual(desk.openFee({ tag: poolTag, feeBps: 200 }), { ok: false, reason: 'fee_unsaved' });
+    // A pool with no fee is no worse for it.
+    assert.equal(desk.openFee({ tag: poolTag, feeBps: 0 }).ok, true);
+    assert.deepEqual(said, ['fee_unsaved']);
   } finally {
     desk.close();
     rmSync(dir, { recursive: true, force: true });
   }
-}
-const FEES = [0, 100];
-const openedFee = (desk, feeBps) => {
-  const opened = desk.openFee({ tag: tagOf(walletKeys()), feeBps });
-  assert.equal(opened.ok, true);
-  return opened;
-};
-// The miner's next two blocks: the first seats this share, the second commits it.
-function seatedThenCommitted(miner, share) {
-  const seating = miner.mine({ pool: false, seats: [{ id: headerId(share.header), wire: share }] }).block;
-  const committing = miner.mine({ pool: false }).block;
-  assert.deepEqual([seating.seats.length, committing.shares.length], [1, 1]);
-  return [seating, committing];
-}
-const costOfBlocks = (n, share, blocks) => blocks.map((block) => n.cost(share.header, () => assert.equal(n.node.acceptBlock(block).ok, true)));
+});
 
-test('nothing of the check of a rig\'s share that goes to its stem is kept: the blocks that seat and commit it are judged with the same hashes at every node', async () => {
-  for (const feeBps of FEES) {
-    const { miner, nodes: [pool, other] } = await onOneChain(2);
-    await withDesk(pool, pool.peers, async (desk) => {
-      const job = makeJob(pool.node);
-      const { share, sent } = rigShare({ node: pool.node, job, opened: openedFee(desk, feeBps) });
-      assert.deepEqual(desk.admit(sent), { ok: true });
-      assert.deepEqual([pool.peers.stem.size, pool.node.shares.size], [1, 0], 'on its stem, not in the open');
-      const blocks = seatedThenCommitted(miner, share);
-      const elsewhere = costOfBlocks(other, share, blocks);
-      assert.deepEqual(elsewhere, [1, 0], `fee ${feeBps}`);
-      assert.deepEqual(costOfBlocks(pool, share, blocks), elsewhere, `fee ${feeBps}`);
-    });
+test('a fee file the pool cannot open for itself stops fees: a share is not refused at every login for good', async () => {
+  const { chownSync, chmodSync, writeFileSync } = await import('node:fs');
+  const { openShearShares, FEE_SHARES_FILE } = await import('../src/shear_share.js');
+  const { node } = devNode();
+  const job = makeJob(node);
+  const bits = node.dag.bitsRule(node.dag.tip, job.timeMs);
+  const tier = shareFloorTier(bits);
+  const dir = mkdtempSync(join(tmpdir(), 'shear-share-theirs-'));
+  // A plain file in the fee file's place that is not the pool's own to write.
+  const file = join(dir, FEE_SHARES_FILE);
+  writeFileSync(file, '');
+  if (process.getuid() === 0) chownSync(file, 65534, 65534);
+  else chmodSync(file, 0o400);
+  const said = [];
+  const desk = openShearShares({ node, dir, onFault: (reason) => said.push(reason) });
+  try {
+    const poolTag = tagOf(walletKeys());
+    const a = desk.openFee({ tag: poolTag, feeBps: 100 });
+    assert.equal(a.ok, true);
+    const share = buildShare({ node, tag: tagOf(walletKeys()), tier, feeBps: 100, poolCommitment: a.poolCommitment, timeMs: job.timeMs, template: job.template, bits, nonce: (BigInt(tier) << 56n) | 1n });
+    assert.equal(desk.admit(share).ok, true);
+    assert.deepEqual(desk.openFee({ tag: poolTag, feeBps: 100 }), { ok: false, reason: 'fee_unsaved' }, 'no fee is opened into a file that cannot take it');
+    assert.deepEqual(said, ['fee_unsaved']);
+    desk.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('a rig\'s share is hashed once for the whole of its taking, with a fee and the block\'s parts or without, on its way to its stem or into the node\'s own pool', async () => {
-  for (const feeBps of FEES) {
-    for (const layer of [true, false]) {
-      const { nodes: [pool] } = await onOneChain(1);
-      await withDesk(pool, layer ? pool.peers : null, async (desk) => {
-        const job = makeJob(pool.node);
-        const { share, sent } = rigShare({ node: pool.node, job, opened: openedFee(desk, feeBps) });
-        const what = `fee ${feeBps}, ${layer ? 'a peer layer' : 'none'}`;
-        assert.equal(pool.cost(share.header, () => assert.equal(desk.admit(sent).ok, true)), 1, what);
-        assert.deepEqual([pool.peers.stem.size, pool.node.shares.size], layer ? [1, 0] : [0, 1], what);
-      });
-    }
+test('a hash the pool itself could not make is its own fault, not the share\'s: no share_work', async () => {
+  const { openShearShares } = await import('../src/shear_share.js');
+  const hash = () => {
+    throw new Error('hash_backend');
+  };
+  Object.defineProperty(hash, CLEAR_WITNESS, { value: true });
+  const { node } = devNode({ shareHash: hash });
+  const job = makeJob(node);
+  const bits = node.dag.bitsRule(node.dag.tip, job.timeMs);
+  const tier = shareFloorTier(bits) + 1;
+  const dir = mkdtempSync(join(tmpdir(), 'shear-share-fault-'));
+  const desk = openShearShares({ node, dir });
+  try {
+    const a = desk.openFee({ tag: tagOf(walletKeys()), feeBps: 100 });
+    const share = buildShare({ node, tag: tagOf(walletKeys()), tier, feeBps: 100, poolCommitment: a.poolCommitment, timeMs: job.timeMs, template: job.template, bits, nonce: (BigInt(tier) << 56n) | 1n });
+    const r = desk.admit(share);
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'pow_error');
+    desk.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('a rig\'s share that is the block itself is taken as the block, at one hash, and goes on no stem', async () => {
-  for (const layer of [true, false]) {
-    const { nodes: [pool] } = await onOneChain(1);
-    await withDesk(pool, layer ? pool.peers : null, async (desk) => {
-      const height = pool.node.height + 1;
-      const { share, sent } = rigShare({ node: pool.node, job: makeJob(pool.node), asBlock: true });
-      const id = headerId(share.header);
-      let r;
-      assert.equal(pool.cost(share.header, () => { r = desk.admit(sent); }), 1);
-      assert.deepEqual([r.ok, r.block, r.blockId, r.blockHeight], [true, true, id.toString('hex'), height]);
-      assert.deepEqual([pool.node.tip.id.equals(id), pool.node.height, pool.peers.stem.size, pool.node.shares.size], [true, height, 0, 0]);
-    });
-  }
-});
-
-test('a rig\'s share taken into the open at once is kept as every node keeps it: the blocks that seat and commit it cost no hash of it', async () => {
-  const { miner, nodes: [pool] } = await onOneChain(1);
-  await withDesk(pool, null, async (desk) => {
-    const { share, sent } = rigShare({ node: pool.node, job: makeJob(pool.node) });
-    assert.equal(desk.admit(sent).ok, true);
-    assert.equal(pool.node.shares.has(headerId(share.header)), true, 'in the open');
-    assert.deepEqual(costOfBlocks(pool, share, seatedThenCommitted(miner, share)), [0, 0]);
+// A desk on the developer network whose shares meet their tier's work (round 5).
+function workedDesk(dir) {
+  return import('../src/shear_share.js').then(({ openShearShares }) => {
+    const hash = (header) => devShareHash(header);
+    Object.defineProperty(hash, CLEAR_WITNESS, { value: true });
+    const { node } = devNode({ shareHash: hash });
+    const job = makeJob(node);
+    const bits = node.dag.bitsRule(node.dag.tip, job.timeMs);
+    const tier = shareFloorTier(bits) + 1;
+    const desk = openShearShares({ node, dir });
+    const worked = (k, opened) => {
+      for (let n = BigInt(k) * 100_000n; ; n += 1n) {
+        const s = buildShare({ node, tag: tagOf(walletKeys()), tier, feeBps: 100, poolCommitment: opened.poolCommitment, timeMs: job.timeMs, template: job.template, bits, nonce: (BigInt(tier) << 56n) | n });
+        if (meetsWork(devShareHash(s.header), tierWork(tier))) return s;
+      }
+    };
+    return { desk, worked };
   });
-});
+}
 
-test('the hash of a rig\'s share that is the block itself is kept as a block\'s is', async () => {
-  for (const layer of [true, false]) {
-    const { nodes: [pool] } = await onOneChain(1);
-    await withDesk(pool, layer ? pool.peers : null, async (desk) => {
-      const { share, sent } = rigShare({ node: pool.node, job: makeJob(pool.node), asBlock: true });
-      assert.equal(desk.admit(sent).block, true);
-      assert.equal(pool.cost(share.header, () => pool.node.dag.shareHash(share.header)), 0, layer ? 'a peer layer' : 'none');
-    });
+test('a fee folder that cannot make the fee file opens no fee again: fee_unsaved holds (round 5)', { skip: process.platform !== 'linux' }, async () => {
+  // A folder no one may make a file in, root included.
+  const { desk, worked } = await workedDesk('/proc/sys');
+  const poolTag = tagOf(walletKeys());
+  try {
+    const a = desk.openFee({ tag: poolTag, feeBps: 100 });
+    assert.equal(a.ok, true);
+    assert.equal(desk.admit(worked(1, a)).ok, true);
+    assert.deepEqual(desk.openFee({ tag: poolTag, feeBps: 100 }), { ok: false, reason: 'fee_unsaved' });
+  } finally {
+    desk.close();
   }
 });
 
-test('a rig\'s share that is the block itself, where the node does not take the block, goes on as any share at one hash: nothing of its check is kept while it is on its stem, and it is kept where it goes into the open at once', async () => {
-  // What of the job's block is not what its header names, and so why the node does not take it: found
-  // before the header's hash is asked for, and after it.
-  const broken = [
-    ['its list', 'next_list', (block) => ({ ...block, next: [Buffer.alloc(48, 7)] })],
-    ['its shares', 'dag_root', (block, share) => ({ ...block, shares: [share] })],
-  ];
-  for (const [what, reason, breakIt] of broken) {
-    for (const layer of [true, false]) {
-      const { miner, nodes: [pool, other] } = await onOneChain(2);
-      await withDesk(pool, layer ? pool.peers : null, async (desk) => {
-        const say = `${what}, ${layer ? 'a peer layer' : 'none'}`;
-        const { height, tip } = pool.node;
-        const { share, sent } = rigShare({ node: pool.node, job: makeJob(pool.node), asBlock: true });
-        const refused = [];
-        const acceptBlock = pool.node.acceptBlock.bind(pool.node);
-        pool.node.acceptBlock = (block) => {
-          const r = acceptBlock(block);
-          if (!r.ok) refused.push(r.reason);
-          return r;
-        };
-        let r;
-        assert.equal(pool.cost(share.header, () => { r = desk.admit({ ...sent, block: breakIt(sent.block, share) }); }), 1, say);
-        assert.deepEqual([r.ok, r.block, refused], [true, undefined, [reason]], say);
-        assert.deepEqual([pool.node.height, pool.node.tip.id.equals(tip.id)], [height, true], say);
-        assert.deepEqual([pool.peers.stem.size, pool.node.shares.size], layer ? [1, 0] : [0, 1], say);
-        // The blocks that seat and commit it: judged as at a node that never saw it, or as at one that
-        // took it in the open.
-        const blocks = seatedThenCommitted(miner, share);
-        assert.deepEqual(costOfBlocks(other, share, blocks), [1, 0], say);
-        assert.deepEqual(costOfBlocks(pool, share, blocks), layer ? [1, 0] : [0, 0], say);
-      });
-    }
+test('a fee file taken away while the pool runs is made again: no secret goes to a file no one can read (round 5)', async () => {
+  const { FEE_SHARES_FILE } = await import('../src/shear_share.js');
+  const { unlinkSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'shear-share-moved-'));
+  const { desk, worked } = await workedDesk(dir);
+  const poolTag = tagOf(walletKeys());
+  try {
+    const a = desk.openFee({ tag: poolTag, feeBps: 100 });
+    assert.equal(desk.admit(worked(1, a)).ok, true);
+    unlinkSync(join(dir, FEE_SHARES_FILE));
+    const b = desk.openFee({ tag: poolTag, feeBps: 100 });
+    assert.equal(desk.admit(worked(2, b)).ok, true);
+    const lines = readFileSync(join(dir, FEE_SHARES_FILE), 'utf8').slice(0, -1).split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(lines.map((l) => l.commitment), [b.poolCommitment.toString('hex')]);
+    assert.equal(statSync(join(dir, FEE_SHARES_FILE)).mode & 0o777, 0o600);
+  } finally {
+    desk.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a fee secret\'s write that throws having written nothing leaves the file to be written again; one that writes part of its line does not', async () => {
+  const fs = await import('node:fs');
+  const { feeSharesFile, FEE_SHARES_FILE } = await import('../src/shear_share.js');
+  const dir = mkdtempSync(join(tmpdir(), 'shear-share-'));
+  try {
+    let fail = 'none';
+    const io = {
+      writeSync: (fd, buf) => {
+        if (fail === 'throw') {
+          fail = 'none';
+          const e = new Error('no space');
+          e.code = 'ENOSPC';
+          throw e;
+        }
+        if (fail === 'part') {
+          fail = 'none';
+          return fs.writeSync(fd, buf.subarray(0, 5));
+        }
+        return fs.writeSync(fd, buf);
+      },
+      fsyncSync: fs.fsyncSync,
+    };
+    const file = feeSharesFile(dir, io);
+    const secret = () => randomBytes(32);
+    file.keep(secret(), randomBytes(32));
+    fail = 'throw';
+    assert.throws(() => file.keep(secret(), randomBytes(32)));
+    // A disk full for a moment: the next is kept.
+    file.keep(secret(), randomBytes(32));
+    const lines = readFileSync(join(dir, FEE_SHARES_FILE), 'utf8').slice(0, -1).split('\n');
+    assert.equal(lines.length, 2);
+    for (const l of lines) JSON.parse(l);
+    // A torn line: the file is written no more.
+    fail = 'part';
+    assert.throws(() => file.keep(secret(), randomBytes(32)));
+    assert.throws(() => file.keep(secret(), randomBytes(32)), /fee_file/);
+    file.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

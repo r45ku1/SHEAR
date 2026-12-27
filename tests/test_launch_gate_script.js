@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { root, hostAddressLines, homePathLines } from './host_addresses.js';
@@ -79,16 +80,57 @@ for (const errexit of [false, true]) {
   });
 }
 
-test('the pool pack leg is skipped, saying so, with no pack; with one it runs keep, held 2, restart, held 2 in order and stops at a red', () => {
+test('the pool pack leg is skipped, saying so, with no pack; with one it wants a kept pool, then runs held 2, restart, held 2 in order and stops at a red', () => {
   const none = harness({}, 'unset LAUNCH_GATE_POOL_PACK; gate_pool_pack_leg; echo "rc $?"');
   assert.match(none.stdout, /pool pack leg skipped: LAUNCH_GATE_POOL_PACK is not set/);
   assert.match(none.stdout, /rc 0\n$/);
   const body = text.slice(text.indexOf('gate_pool_pack_leg() {'), text.indexOf('\nstage_e2e()'));
   const steps = [...body.matchAll(/scripts\/pool_gate\.sh (keep|held|restart) "\$work"( 2 20)?/g)].map((m) => `${m[1]}${m[2] ?? ''}`);
-  assert.deepEqual(steps, ['keep', 'held 2 20', 'restart', 'held 2 20']);
+  assert.deepEqual(steps, ['held 2 20', 'restart', 'held 2 20']);
   const missing = harness({}, 'LAUNCH_GATE_POOL_PACK=/nonexistent-pack-folder gate_pool_pack_leg; echo "rc $?"');
   assert.match(missing.stdout, /LAUNCH_GATE_POOL_PACK names no folder/);
   assert.match(missing.stdout, /rc 1\n$/);
+  // A folder that is there and holds no kept pool: red, with the way to keep one, and no call made.
+  const empty = mkdtempSync(join(tmpdir(), 'gate-leg-'));
+  try {
+    const none2 = harness({ bash: 'echo "called $*"' }, `LAUNCH_GATE_POOL_PACK=${JSON.stringify(empty)} gate_pool_pack_leg; echo "rc $?"`);
+    assert.match(none2.stdout, /pool pack leg: no pool is kept in the work folder \(scripts\/pool_gate\.sh with --keep starts one\)/);
+    assert.doesNotMatch(none2.stdout, /called/);
+    assert.match(none2.stdout, /rc 1\n$/);
+    // With a kept pool's record the three calls go out in order, and the first red ends the leg.
+    writeFileSync(join(empty, 'pool.pid'), '1 1\n');
+    const all = harness({ bash: 'echo "called $*"' }, `LAUNCH_GATE_POOL_PACK=${JSON.stringify(empty)} gate_pool_pack_leg; echo "rc $?"`);
+    assert.deepEqual(all.stdout.split('\n').filter((l) => l.startsWith('called ')).map((l) => l.replace(empty, 'W')), ['called scripts/pool_gate.sh held W 2 20', 'called scripts/pool_gate.sh restart W', 'called scripts/pool_gate.sh held W 2 20']);
+    assert.match(all.stdout, /rc 0\n$/);
+    const red = harness({ bash: 'echo "called $*"; case "$*" in *restart*) return 1 ;; esac' }, `LAUNCH_GATE_POOL_PACK=${JSON.stringify(empty)} gate_pool_pack_leg; echo "rc $?"`);
+    assert.equal(red.stdout.split('\n').filter((l) => l.startsWith('called ')).length, 2);
+    assert.match(red.stdout, /pool pack leg red: restart/);
+    assert.match(red.stdout, /rc 1\n$/);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+// A skeptic's find (C-1): the leg called `pool_gate.sh keep <work>`, a command that script does not
+// have, so with a pack named the leg was red at its first step and proved nothing.
+test('every call the pool pack leg makes is one scripts/pool_gate.sh takes: none is answered with its usage', { skip: process.platform === 'win32' }, () => {
+  const body = text.slice(text.indexOf('gate_pool_pack_leg() {'), text.indexOf('\nstage_e2e()'));
+  const calls = [...body.matchAll(/bash scripts\/pool_gate\.sh ([^)]+)\)/g)].map((m) => m[1].trim());
+  assert.ok(calls.length >= 3, 'control: the calls were found');
+  const work = mkdtempSync(join(tmpdir(), 'gate-leg-'));
+  try {
+    for (const call of calls) {
+      const args = call.split(' ').map((w) => (w === '"$work"' ? work : w));
+      const r = spawnSync('bash', [join(root, 'scripts/pool_gate.sh'), ...args], { cwd: root, encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH, HOME: work } });
+      const last = JSON.parse(r.stdout.trim().split('\n').pop());
+      assert.notEqual(last.reason, 'usage', `pool_gate.sh ${call}`);
+      assert.notEqual(r.status, 2, `pool_gate.sh ${call}`);
+      // (No pool is kept in this folder: each call says so, by its own step.)
+      assert.deepEqual([last.pool_gate, last.step], ['fail', args[0]], `pool_gate.sh ${call}`);
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test('C-1275: the files of the waiting order are in the gate: the js stage is red when the Sentinel file is not in its list, or the wallet file is gone or left out of the wallet suite', () => {

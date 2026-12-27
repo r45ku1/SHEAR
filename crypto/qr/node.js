@@ -334,6 +334,10 @@ export class QNode {
   // minPrunedWork: the least work a chain's headers must show before this node takes a body
   // of it without its proofs (syncChain). A node of a network must be given one above zero: a
   // figure from the chain it means to follow. Only the developer network may go without.
+  // keepProofs: true for a node that never drops a proof by itself (#pruneSome): a pool's own
+  // node, whose public supply figures are checked from every proof of its chain. (Not in the
+  // node's own release, v11.3.1: the pool's copy of this file has it, pool/NODE-FILES.md. A
+  // node that does not ask prunes as the release does.)
   // checkpoint: a block of the chain this node means to follow, pinned (params.js
   // pinnedCheckpoint): { height, id, work }, or null. The node follows no chain with another
   // block at that height: it syncs no such headers (header_checkpoint), takes no such block on
@@ -358,9 +362,10 @@ export class QNode {
   constructor({
     book, genesis, reserve, verifiers = {}, proofBytes, proofWire = (p) => p, proofFromWire = (p) => p, shareHash, now = () => BigInt(Date.now()), mempoolBytes,
     verifyMemo = VERIFY_MEMO, store = new MemoryStore(), sideBytes = SIDE_MAX_BYTES, minPrunedWork = 0n, checkpoint = null, name = null, genesisPay = null, genesisNote: pinnedNote = null,
-    proofsAhead = null, proofLater = null, aheadThreads = 1, ...other
+    proofsAhead = null, proofLater = null, aheadThreads = 1, keepProofs = false, ...other
   } = {}) {
     if (typeof minPrunedWork !== 'bigint' || minPrunedWork < 0n) throw new Error('qr_node');
+    if (typeof keepProofs !== 'boolean') throw new Error('qr_node');
     if (checkpoint !== null) {
       const keys = checkpoint && typeof checkpoint === 'object' ? Object.keys(checkpoint).sort().join(',') : '';
       if (keys !== 'height,id,work' || !Number.isSafeInteger(checkpoint.height) || checkpoint.height < 1 || !Buffer.isBuffer(checkpoint.id) || checkpoint.id.length !== 48 || typeof checkpoint.work !== 'bigint' || checkpoint.work < 1n) throw new Error('qr_node');
@@ -441,6 +446,7 @@ export class QNode {
     this.halted = null;
     // Why the pruning job last stopped short (a store that could not read or write a body), or null.
     this.pruneFault = null;
+    this.keepProofs = keepProofs;
     // The work of the chain: the sum of every block's work (blockWork of its bits) up to the
     // tip. A node follows the chain with the most.
     this.work = 0n;
@@ -2406,6 +2412,8 @@ export class QNode {
   // time: the store's mark says how far it got, a body is written in its pruned form before
   // the mark passes it, and a body already in that form is left as it is.
   pruneProofs(most = Infinity) {
+    // (A node that keeps its proofs drops none, whoever asks: keepProofs.)
+    if (this.keepProofs) return 0;
     let pruned = 0;
     let seen = 0;
     // The store remembers how far the job got: every body up to there is done.
@@ -2427,7 +2435,7 @@ export class QNode {
   // that cannot read or write a body now does not stop the node. What went wrong is kept in
   // pruneFault and the job tries again from the same block the next time.
   #pruneSome(moved = 0) {
-    if (this.halted) return;
+    if (this.halted || this.keepProofs) return;
     try {
       this.pruneProofs(PRUNE_STEP + moved);
       this.pruneFault = null;

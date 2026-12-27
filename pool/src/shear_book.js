@@ -2,7 +2,6 @@
 import { QR_NETWORKS, QR_REGTEST_NAME } from '../../crypto/qr/params.js';
 
 export const SHEAR_LOCK_BOOKS = Object.freeze([
-  QR_NETWORKS.testnet.name,
   QR_NETWORKS.mainnet.name,
   QR_REGTEST_NAME,
 ]);

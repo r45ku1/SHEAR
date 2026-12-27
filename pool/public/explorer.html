@@ -1,20 +1,27 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="referrer" content="no-referrer"/>
   <meta http-equiv="Cache-Control" content="no-store"/>
   <script src="/brand/theme.js?v=15"></script>
-  <title>Shear explorer · ShearHash-v3</title>
+  <title>Shear explorer · ShearHash</title>
   <link rel="icon" href="/brand/favicon-32.png" sizes="32x32"/>
   <link rel="icon" href="/brand/favicon.ico"/>
-  <link rel="stylesheet" href="/fonts/greatvibes/great-vibes.css"/>
+  <link rel="stylesheet" href="/fonts/greatvibes/great-vibes.css" />
   <link rel="stylesheet" href="/brand/theme.css?v=30"/>
   <style>
-    :root {
-      --bg: #eef3f8; --card: #ffffff; --ink: #0d2137; --muted: #5a738c;
-      --cyan: #0088a8; --blue: #1a6fb5; --green: #1a9a4a; --radius: 0px;
-    }
+    :root, html[data-theme="dark"] {
+    --bg: #07090c; --card: #11161f; --ink: #e8eef4; --muted: #8b9aab;
+    --cyan: #5eead4; --blue: #5eead4; --green: #5dcc7a; --radius: 0px;
+    --banner: rgba(7,9,12,.92); --input: #0c1016; --code: #0c1016;
+  }
+  html[data-theme="light"] {
+    --bg: #f4f7fa; --card: #ffffff; --ink: #0f172a; --muted: #475569;
+    --cyan: #0f766e; --blue: #0f766e; --green: #15803d; --radius: 0px;
+    --banner: rgba(255,255,255,.92); --input: #ffffff; --code: #eef2f6;
+  }
     * { box-sizing: border-box; }
     html, body { margin:0; font:15px/1.4 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
     .wrap { width:100%; max-width:72rem; margin:0 auto; padding:16px 12px 48px; }
@@ -96,7 +103,7 @@
     .wordmark { font-weight:800; letter-spacing:.12em; color:var(--blue); font-size:.85rem; }
 
     a.nav-btn {
-      display:inline-flex; align-items:center; justify-content:center; text-align:center; height:36px; padding:0 10px; color:var(--cyan); text-decoration:none;
+      display:inline-flex; align-items:center; justify-content:center; text-align:center; height:36px; padding:0 4px; color:var(--cyan); text-decoration:none;
       font-family:"Segoe UI",system-ui,sans-serif; font-weight:750; letter-spacing:.05em; font-size:.78rem; text-transform:uppercase;
       border:1px solid transparent;
       background: linear-gradient(165deg, #ffffff 0%, #eef5fb 58%) padding-box,
@@ -120,53 +127,60 @@
       .she-private-lockup { font-size: clamp(1.35rem, 6.4vw, 1.75rem); }
     }
   </style>
+  <link rel="stylesheet" href="/shared/shear-chrome.css?v=20261014nav"/>
+  <link rel="stylesheet" href="https://shear.digital/css/saas-dark.css" />
 </head>
 <body>
-  <header class="top-banner">
-    <div class="banner-brand">
+  <div id="shear-chrome-root" data-active="EXPLORER" data-brand-base="https://shear.digital/brand/" data-testnet-pill="1"><header class="top-banner" id="shear-topbar">
+  <div class="banner-brand">
+    <a href="https://shear.digital/" aria-label="Shear home">
       <img id="shear-wordmark" class="banner-wordmark theme-img-light" alt="Shear"
-        src="/brand/05c-wordmark-nevia-light-transparent.png"
-        data-light="/brand/05c-wordmark-nevia-light-transparent.png"
-        data-dark="/brand/05d-wordmark-nevia-dark-transparent.png"/>
+        src="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-light="https://shear.digital/brand/05c-wordmark-nevia-light-transparent.png"
+        data-dark="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
       <img class="banner-wordmark theme-img-dark" alt=""
-        src="/brand/05d-wordmark-nevia-dark-transparent.png"/>
-    </div>
-    <nav class="nav" id="shear-nav">
+        src="https://shear.digital/brand/05d-wordmark-nevia-dark-transparent.png"/>
+    </a>
+  </div>
+  <nav class="nav" id="shear-nav" aria-label="Product">
       <a class="nav-btn" href="https://shear.digital/">MAIN</a>
       <a class="nav-btn" href="https://pool.shear.digital/">POOL</a>
       <a class="nav-btn is-on" href="https://explorer.shear.digital/">EXPLORER</a>
-      <a class="nav-btn" href="https://mempool.shear.digital/">MEMPOOL</a>
-      <a class="nav-btn" href="https://blunote.shear.digital/">BLU</a>
+      <a class="nav-btn" href="https://blunote.shear.digital/shearmap/">SHEARMAP</a>
       <a class="nav-btn" href="https://shear.digital/miner/">MINER</a>
       <a class="nav-btn" href="https://shear.digital/node/">NODE</a>
       <a class="nav-btn" href="https://shear.digital/wallet/">WALLET</a>
       <a class="nav-btn" href="https://vortices.shear.digital/">VORTICES</a>
       <a class="nav-btn" href="https://shear.digital/docs/">DOCS</a>
-    </nav>
-    <div class="banner-tools">
+  </nav>
+  <div class="banner-tools">
+      <span class="shear-chrome-pill">Mainnet</span>
       <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark" title="Dark" onclick="toggleShearTheme()">
         <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 1 1 9.5 3 7 7 0 0 0 21 14.5z"/></svg>
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>
       </button>
-      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="shear-nav" onclick="toggleShearNav()">Menu</button>
-    </div>
-  </header>
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="shear-nav" aria-label="Open menu" title="Menu" onclick="toggleShearNav()"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+  </div>
+</header></div>
+  <script src="/shared/shear-chrome.js?v=20261014nav"></script>
   <div class="wrap">
     <section class="panel-card">
       <h1>Shear explorer</h1>
-      <p class="she-private"><span class="she-private-lockup">Shear</span></p>
-      <p>Continuity-settled PoW. Continuum 11.3.0. Confirmed blocks only. Height, time, status, type — no dest, no amount. A send uses a live ADMITv3 proof. While this book has fewer than 10,000 notes the membership set is thin. Your own payments are in Continuum Shearview, read from a node (local, or a public or added node).</p>
-      <p class="pulse" id="live-pulse">live</p>
+      <p class="she-private"><span class="she-private-lockup">She is Private</span></p>
+      <p>Proof of work elects the tip. Blocks only: height, time, and status, with no recipient and no amount. Transactions are private under ADMITv3 membership, secured by Shear's Quantum-Immune Ledger Locks. Offer your payment code (<code>she1</code>) when someone pays you. Your own payments are in Continuum Shearview, read from a node.</p>
+      <p class="pulse" id="live-pulse">connecting</p>
     </section>
     <div class="grid" id="net-grid">
-      <article class="panel-card"><div class="label">Height</div><div class="value" id="ex-height">0</div></article>
-      <article class="panel-card"><div class="label">Pool rho</div><div class="value" id="ex-hashrate">0.0 R/s</div></article>
-      <article class="panel-card"><div class="label">Last block</div><div class="value" id="ex-updated">—</div></article>
+      <article class="panel-card"><div class="label">Height</div><div class="value" id="ex-height">—</div></article>
+      <article class="panel-card"><div class="label">Pool hashrate</div><div class="value" id="ex-hashrate">—</div></article>
+      <article class="panel-card"><div class="label">Since last block's header time</div><div class="value" id="ex-updated">—</div></article>
       <article class="panel-card"><div class="label">Circulating Shear</div><div class="value" id="ex-circ-she">—</div></article>
-      <article class="panel-card"><div class="label">Average block reward since genesis</div><div class="value" id="ex-avg-reward">—</div></article>
+      <article class="panel-card"><div class="label">Average pot and hash bonus a block</div><div class="value" id="ex-avg-reward">—</div></article>
       <article class="panel-card"><div class="label">Nodes online</div><div class="value" id="ex-nodes-online">—</div></article>
       <article class="panel-card"><div class="label">VAULT · SHE in locks</div><div class="value" id="ex-reserve-vault">—</div></article>
     </div>
+    <p class="label">Book: <span id="ex-book">—</span>. SHE figures are rounded down to eight places, each with the height the pool checked it to.</p>
+    <p class="label" id="ex-updated-note">A block made from this pool's jobs has as its header time the start of the minute its job was made in, or a millisecond after the block before it where that is later: not the moment the block was found. A block made elsewhere, such as a solo miner's, carries the time its miner set.</p>
     <section class="panel-card" id="tx-cli-card">
       <h2>Resistance  η  —  Tx detail</h2>
       <p class="label">Public fields only. Open a confirmed block from the list.</p>
@@ -196,7 +210,7 @@
     </section>
     <section class="panel-card">
       <h2>BLOCK LIST - FULL</h2>
-      <p class="label">Blocks this pool found, highest height first. Found in is the wall-clock time since the previous block this pool discovered — the same clock as the pool find — not a header-timestamp gap. Ten rows in view; scroll for the rest. Search by height, block id, or a from–to range. Amounts and dests stay off this table. Spendable in the wallet is 9 confirmations of an opened coin, not a figure on this page.</p>
+      <p class="label" id="ex-list-note">Blocks this pool found, highest height first. Found in is counted in whole minutes, from the minute this pool found the block before to the minute it found this one: not the time between the two finds, and not a header-timestamp gap. Ten rows in view; scroll for the rest. Search by height, block id, or a from–to range. Amounts and dests stay off this table. Spendable in the wallet is 9 confirmations of an opened coin, not a figure on this page.</p>
       <div class="table-wrap block-list-scroll" id="ex-tx-wrap">
       <table id="ex-txs">
         <thead>
@@ -217,7 +231,7 @@
       <p class="label">Circulating supply. Dest tags are not listed as people.</p>
       <div class="grid">
         <article class="panel-card"><div class="label">Coins in circulation</div><div class="value" id="ex-circulating">—</div></article>
-        <article class="panel-card"><div class="label">Emitted</div><div class="value" id="ex-emitted">—</div></article>
+        <article class="panel-card"><div class="label">Pot and hash bonus emitted</div><div class="value" id="ex-emitted">—</div></article>
         <article class="panel-card"><div class="label">Sealed notes</div><div class="value" id="ex-note-count">—</div></article>
         <article class="panel-card"><div class="label">Reserve minted (on-chain)</div><div class="value" id="ex-reserve-minted">—</div></article>
       </div>
@@ -225,16 +239,39 @@
   </div>
   <script>
     const API_BASE = '/api';
+    // The newest block's header time, for the "Since last block's header time" card: for a
+    // block from this pool's jobs the start of the minute its job was made in (or the time of
+    // the block before + 1 ms), not when it was found; a block made elsewhere carries the time
+    // its miner set.
     let lastBlockAt = 0;
-    let filled = false;
+    // Each read of the pool is numbered; what an older one brings is not painted over a newer.
+    let loadSeq = 0;
+    // Each search is numbered too: an answer to an older search, or one that comes after Clear,
+    // is not painted.
+    let searchSeq = 0;
+    let tipHeight = null;
+    const SPENDABLE_NEED = 9;
+    // The books a pool may serve, in their words. The page names the book the stats give and
+    // no other, and none before they are read.
+    const BOOK_NAMES = { 'shear-mainnet-q1': 'Shear mainnet', 'shear-regtest-q1': 'Shear regtest' };
+    function bookName(book) {
+      return typeof book === 'string' && Object.prototype.hasOwnProperty.call(BOOK_NAMES, book) ? BOOK_NAMES[book] : '—';
+    }
+    const RECENT_NOTE = 'Blocks this pool found, highest height first. Found in is counted in whole minutes, from the minute this pool found the block before to the minute it found this one: not the time between the two finds, and not a header-timestamp gap. Ten rows in view; scroll for the rest. Search by height, block id, or a from–to range. Amounts and dests stay off this table. Spendable in the wallet is 9 confirmations of an opened coin, not a figure on this page.';
+    const SEARCH_NOTE = 'Blocks of the chain the search names, highest height first. A block of the chain has no found-in time here. Ten rows in view; scroll for the rest. Amounts and dests stay off this table.';
+    // A figure the pool gave: a hashrate in Rho/s with an SI prefix, or '—' where it gave none.
     function fmtRate(n) {
-      const v = Number(n) || 0;
-      if (!Number.isFinite(v) || v <= 0) return '0.0 R/s';
-      const units = ['R/s', 'kR/s', 'mR/s', 'gR/s', 'tR/s', 'pR/s', 'eR/s', 'zR/s'];
+      if (n === null || n === undefined || n === '') return '—';
+      const v = Number(n);
+      if (!Number.isFinite(v) || v < 0) return '—';
+      const units = ['Rho/s', 'kRho/s', 'MRho/s', 'GRho/s', 'TRho/s', 'PRho/s', 'ERho/s', 'ZRho/s'];
       let x = v;
       let i = 0;
       while (x >= 1000 && i < units.length - 1) { x /= 1000; i += 1; }
       return (i === 0 ? x.toFixed(1) : x.toFixed(2)) + ' ' + units[i];
+    }
+    function fmtCount(n) {
+      return Number.isSafeInteger(n) && n >= 0 ? String(n) : '—';
     }
     function fmtSinceBlock(at) {
       if (!at) return '—';
@@ -257,25 +294,35 @@
     function fetchJson(path, ms) {
       const ctrl = new AbortController();
       const t = setTimeout(function () { ctrl.abort(); }, ms || 2500);
-      const sep = String(path || '').indexOf('?') >= 0 ? '&' : '?';
-      return fetch(API_BASE + path + sep + '_=' + Date.now(), {
+      return fetch(API_BASE + path, {
         cache: 'no-store',
         headers: { 'Cache-Control': 'no-store' },
         signal: ctrl.signal,
       }).then(function (r) {
-        if (!r.ok) throw new Error('http ' + r.status);
+        if (!r.ok) {
+          const e = new Error('http ' + r.status);
+          e.status = r.status;
+          return r.json().catch(function () { return null; }).then(function (b) {
+            e.reason = b && typeof b.reason === 'string' ? b.reason : '';
+            throw e;
+          });
+        }
         return r.json();
       }).finally(function () { clearTimeout(t); });
+    }
+    // What a failed read says: busy (a 429, the site's limit on explorer requests), offline (a
+    // failed fetch or a 5xx: the pool cannot be reached, or cannot answer yet), both asked
+    // again; or null for a refusal (a 400 or a 404).
+    function failWord(e) {
+      const code = e && Number.isInteger(e.status) ? e.status : 0;
+      if (code === 429 || (code === 503 && e.reason === 'explorer_busy')) return 'busy · retrying';
+      if (code === 0 || code >= 500) return 'offline · retrying';
+      return null;
     }
     function shortId(id) {
       const s = String(id || '');
       if (s.length <= 18) return s;
       return s.slice(0, 10) + '…' + s.slice(-6);
-    }
-    function shortDest(s) {
-      const t = String(s || '');
-      if (!t || /^shear1/i.test(t) || /^she1/i.test(t)) return '';
-      return t.slice(0, 9);
     }
     function fmtLocalTs(ms) {
       const n = Number(ms);
@@ -286,226 +333,109 @@
       return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear()
         + ' : ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
     }
-    function txIdFromPath() {
-      const m = String(location.pathname || '').match(/\/tx\/([^/]+)/);
-      return m ? decodeURIComponent(m[1]) : '';
+    const ID_HEX = /^[0-9a-f]{96}$/;
+    const HEIGHT_TEXT = /^(0|[1-9][0-9]*)$/;
+    // The block the address names: ?block=<id>&height=<h> (a block id is 96 lower-case hex, a
+    // height plain digits; the height may be left out), or /tx/<id>, by its id alone. null where
+    // it names none; bad where what it names can be no block.
+    function blockFromAddress() {
+      const q = new URLSearchParams(String(location.search || ''));
+      const path = String(location.pathname || '').match(/^\/tx\/([^/]+)/);
+      const id = q.get('block') || (path ? path[1] : null);
+      if (id === null) return null;
+      const height = q.get('height');
+      if (!ID_HEX.test(id) || (height !== null && !HEIGHT_TEXT.test(height))) return { bad: true };
+      return { id: id, height: height };
+    }
+    // A link that opens this page on one block, by its id and its height.
+    function blockHref(id, height) {
+      return '/explorer.html?block=' + encodeURIComponent(id) +
+        (Number.isSafeInteger(height) && height >= 0 ? '&amp;height=' + height : '');
     }
     function paintCli(text) {
       const el = document.getElementById('tx-cli');
       if (el) el.textContent = text || 'select a confirmed block';
     }
-    async function openTx(id) {
-      const want = String(id || '').trim();
+    // One block of the chain, as the pool's node has it: its height, id and time. A failed
+    // fetch or a 5xx answer (the pool cannot be reached, or cannot answer yet) is asked again,
+    // and so is a 429 (the site's limit on explorer requests: busy); any other refusal (a 400
+    // or a 404) is an unknown block, and is not asked again.
+    async function openBlock(want) {
       const back = document.getElementById('back-ex');
-      if (back) {
-        if (want) back.classList.add('is-on');
-        else back.classList.remove('is-on');
-      }
-      if (!want) return;
-      try {
-        const got = await fetchJson('/explorer/tx?id=' + encodeURIComponent(want));
-        paintCli(got && got.ok ? got.cli : 'unknown block');
-      } catch {
+      if (back) back.classList.add('is-on');
+      if (want.bad) {
         paintCli('unknown block');
+        return;
       }
-    }
-    let tipHeight = 0;
-    let spendableNeed = 9;
-    function blockStatus(t, tip, need) {
-      const h = Number(t && t.height) || 0;
-      const tipH = Number(tip != null ? tip : tipHeight) || 0;
-      const n = Math.max(1, Number(need != null ? need : spendableNeed) || 9);
-      const confs = (h >= 1 && tipH >= h) ? (tipH - h + 1) : 0;
-      return confs >= n ? 'confirmed' : 'pending';
-    }
-    function isPendingRow(t) {
-      if (!t) return false;
-      if (t.pending === true) return true;
-      const st = String(t.status || '');
-      if (st === 'pending' || st === '(pending)') return true;
-      const kind = String(t.kind || '');
-      return Number(t.height) === 0 && (kind === 'lock' || kind === 'vote');
-    }
-    function orderRecentTxs(txs, limit) {
-      const list = Array.isArray(txs) ? txs.slice() : [];
-      const pending = [];
-      const sealed = [];
-      for (let i = 0; i < list.length; i += 1) {
-        if (isPendingRow(list[i])) pending.push(list[i]);
-        else sealed.push(list[i]);
-      }
-      sealed.sort(function (a, b) {
-        return Number(b.height) - Number(a.height);
-      });
-      if (limit == null || limit === Infinity) return pending.concat(sealed);
-      const n = Math.max(0, Math.floor(Number(limit) || 0));
-      if (!n) return pending.concat(sealed);
-      return pending.concat(sealed).slice(0, n);
-    }
-    var FIND_LEDGER_KEY = 'shear-pool-find-ledger-v1';
-    var findLedger = {};
-    var liveStats = null;
-    function loadFindLedger() {
+      const q = new URLSearchParams();
+      q.set('id', want.id);
+      if (want.height !== null) q.set('height', want.height);
       try {
-        var raw = localStorage.getItem(FIND_LEDGER_KEY);
-        var obj = raw ? JSON.parse(raw) : {};
-        if (obj && typeof obj === 'object') findLedger = obj;
-      } catch (e) { findLedger = {}; }
-    }
-    function saveFindLedger() {
-      try { localStorage.setItem(FIND_LEDGER_KEY, JSON.stringify(findLedger)); } catch (e) {}
-    }
-    function isPoolFoundBlock(row, stats) {
-      if (!row) return false;
-      if (String(row.kind || 'block') !== 'block') return false;
-      var h = Math.floor(Number(row.height) || 0);
-      if (!(h >= 1)) return false;
-      if (row.poolFound === false) return false;
-      // N5: the pool says which blocks it found; no miner tag is read.
-      return row.poolFound === true;
-    }
-    function stampOwner(book, at) {
-      var want = Math.floor(Number(at) || 0);
-      if (!(want > 0)) return 0;
-      var pinned = 0;
-      for (var key in book) {
-        if (!Object.prototype.hasOwnProperty.call(book, key)) continue;
-        if (Math.floor(Number(book[key]) || 0) === want) pinned = Math.floor(Number(key) || 0);
+        const got = await fetchJson('/explorer/block?' + q.toString());
+        const b = got && got.ok === true ? got.block : null;
+        paintCli(b ? 'height  ' + b.height + '\nid      ' + b.id + '\ntime    ' + fmtLocalTs(b.time) : 'unknown block');
+      } catch (e) {
+        const word = failWord(e);
+        if (word === null) {
+          paintCli('unknown block');
+          return;
+        }
+        paintCli(word);
+        setTimeout(function () { openBlock(want); }, 2000);
       }
-      return pinned;
     }
-    function notePoolFind(stats, ledger) {
-      var book = ledger || {};
-      var src = (stats && stats.recentTxs) || [];
-      for (var i = 0; i < src.length; i++) {
-        var row = src[i];
-        if (!isPoolFoundBlock(row, stats)) continue;
-        var rh = Math.floor(Number(row.height) || 0);
-        var rf = Math.floor(Number(row.foundAt) || Number(row.discoveredAt) || 0);
-        if (rh >= 1 && rf > 0) book[rh] = rf;
-      }
-      var h = Math.floor(Number(stats && stats.height) || 0);
-      var at = Math.floor(Number(stats && stats.lastFoundAt) || 0);
-      if (!(h >= 1) || !(at > 0)) return book;
-      var pinned = stampOwner(book, at);
-      if (pinned && pinned !== h) return book;
-      var tipRow = null;
-      for (var j = 0; j < src.length; j++) {
-        if (Math.floor(Number(src[j] && src[j].height) || 0) === h) tipRow = src[j];
-      }
-      if (tipRow && !isPoolFoundBlock(tipRow, stats)) return book;
-      if (!book[h] || at >= Number(book[h])) book[h] = at;
-      return book;
+    // The genesis block is confirmed; any other once it has SPENDABLE_NEED confirmations.
+    function blockStatus(t, tip) {
+      const h = t && Number.isSafeInteger(t.height) ? t.height : -1;
+      if (h === 0) return 'confirmed';
+      const confs = h >= 1 && Number.isSafeInteger(tip) && tip >= h ? tip - h + 1 : 0;
+      return confs >= SPENDABLE_NEED ? 'confirmed' : 'pending';
     }
-    function wallFoundMs(row, stats, ledger) {
-      var book = ledger || {};
-      var direct = Math.floor(Number(row && row.foundAt) || 0);
-      if (!(direct > 0)) direct = Math.floor(Number(row && row.discoveredAt) || 0);
-      if (direct > 0) return direct;
-      var h = Math.floor(Number(row && row.height) || 0);
-      var remembered = Math.floor(Number(book[h] || book[String(h)]) || 0);
-      if (remembered > 0) return remembered;
-      var tip = Math.floor(Number(stats && stats.height) || 0);
-      var found = Math.floor(Number(stats && stats.lastFoundAt) || 0);
-      if (h >= 1 && h === tip && found > 0 && isPoolFoundBlock(row, stats)) return found;
-      return 0;
-    }
-    function poolBlockRows(stats, ledger) {
-      var book = notePoolFind(stats, ledger || {});
-      var tip = Math.floor(Number(stats && stats.height) || 0);
-      var src = (stats && stats.recentTxs) || [];
-      var rows = [];
-      var seen = {};
-      var tipRejected = false;
-      for (var i = 0; i < src.length; i++) {
-        var row = src[i];
-        var h = Math.floor(Number(row && row.height) || 0);
-        if (h === tip && row && !isPoolFoundBlock(row, stats) && String(row.kind || 'block') === 'block') tipRejected = true;
-        if (!isPoolFoundBlock(row, stats)) continue;
-        if (seen[h]) continue;
-        seen[h] = 1;
-        rows.push(row);
-      }
-      var found = Math.floor(Number(stats && stats.lastFoundAt) || 0);
-      var pinned = stampOwner(book, found);
-      if (tip >= 1 && !seen[tip] && !tipRejected && found > 0 && (!pinned || pinned === tip)) {
-        rows.push({
-          id: '',
-          kind: 'block',
-          height: tip,
-          pending: true,
-          status: 'pending',
-          poolFound: true,
-          foundAt: found,
-        });
-        book[tip] = found;
-      }
-      rows.sort(function (a, b) {
-        return Number(b.height) - Number(a.height);
-      });
-      return rows;
-    }
-    function foundInMs(row, stats, ledger) {
-      var book = ledger || {};
-      var at = wallFoundMs(row, stats, book);
-      if (!(at > 0)) return 0;
-      var h = Math.floor(Number(row && row.height) || 0);
-      var prevH = -1;
-      var prevAt = 0;
-      function consider(oh, oa) {
-        oh = Math.floor(Number(oh) || 0);
-        oa = Math.floor(Number(oa) || 0);
-        if (!(oh >= 1) || oh >= h || !(oa > 0) || oa >= at) return;
-        if (oh > prevH) { prevH = oh; prevAt = oa; }
-      }
-      for (var key in book) {
-        if (!Object.prototype.hasOwnProperty.call(book, key)) continue;
-        consider(key, book[key]);
-      }
-      var src = (stats && stats.recentTxs) || [];
-      for (var i = 0; i < src.length; i++) {
-        var other = src[i];
-        if (!isPoolFoundBlock(other, stats)) continue;
-        consider(other.height, wallFoundMs(other, stats, book));
-      }
-      if (!(prevAt > 0)) return 0;
-      return at - prevAt;
-    }
+    // A found-in time the pool gave, in whole minutes as it counts them: 0 (a find in the same
+    // minute as the one before) is a figure too, and only a time not given is a dash.
     function fmtFoundIn(ms) {
       var n = Number(ms);
-      if (!Number.isFinite(n) || n <= 0) return '—';
+      if (ms === null || ms === undefined || ms === '' || !Number.isFinite(n) || n < 0) return '—';
+      if (n === 0) return 'under 1m';
       var sec = Math.floor(n / 1000);
       var m = Math.floor(sec / 60);
       var s = sec % 60;
-      if (m > 0) return m + 'm ' + s + 's';
+      if (m > 0) return s > 0 ? m + 'm ' + s + 's' : m + 'm';
       return s + 's';
     }
-    function paintTxs(txs, status) {
+    // rows: the pool's recentBlocks ({ id, height, foundAt, foundInMs, status }), or blocks of
+    // the chain ({ height, id, time }) from a search, which have no found-in time. empty: what
+    // the table says when it has no rows (a list of the pool's blocks: none found yet).
+    function paintTxs(rows, status, note, empty) {
       const body = document.querySelector('#ex-txs tbody');
       const st = document.getElementById('tx-status');
       if (st) st.textContent = status || '';
+      setText('ex-list-note', note || RECENT_NOTE);
       if (!body) return;
-      const rows = (Array.isArray(txs) ? txs.slice() : []).sort(function (a, b) {
+      const list = (Array.isArray(rows) ? rows.slice() : []).sort(function (a, b) {
         return Number(b.height) - Number(a.height);
       });
-      body.innerHTML = rows.length
-        ? rows.map(function (t) {
-            const href = '/tx/' + encodeURIComponent(t.id || '');
-            const st = Number(t.height) >= 1
-              ? blockStatus(t, tipHeight, spendableNeed)
-              : (t.status || 'pending');
-            const pendingLabel = st === 'pending' || st === '(pending)' ? '(pending)' : 'confirmed';
-            const heightLabel = Number(t.height) >= 1 ? String(Number(t.height)) : '—';
-            const idCell = t.id
-              ? '<a href="' + href + '">' + esc(shortId(t.id)) + '</a>'
+      body.innerHTML = list.length
+        ? list.map(function (t) {
+            const word = t.status === 'confirmed' || t.status === 'pending' ? t.status : blockStatus(t, tipHeight);
+            const heightLabel = Number.isSafeInteger(t.height) && t.height >= 0 ? String(t.height) : '—';
+            const idCell = typeof t.id === 'string' && ID_HEX.test(t.id)
+              ? '<a href="' + blockHref(t.id, t.height) + '">' + esc(shortId(t.id)) + '</a>'
               : '—';
-            const found = fmtFoundIn(foundInMs(t, liveStats, findLedger));
             return '<tr><td class="mono">' + esc(heightLabel) + '</td><td class="mono">' +
               idCell + '</td><td>' +
-              esc(found) + '</td><td>' +
-              esc(pendingLabel) + '</td><td class="mono">' + esc(t.kind || 'block') + '</td></tr>';
+              esc(fmtFoundIn(t.foundInMs)) + '</td><td>' +
+              esc(word === 'pending' ? '(pending)' : 'confirmed') + '</td><td class="mono">block</td></tr>';
           }).join('')
-        : '<tr><td colspan="5">No pool blocks yet.</td></tr>';
+        : '<tr><td colspan="5">' + esc(empty || 'No pool blocks yet.') + '</td></tr>';
+    }
+    // The pool's last blocks as the stats serve them (recentBlocks): the ten highest, highest
+    // first. A search's answer is listed whole.
+    const RECENT_SHOWN = 10;
+    function lastBlocks(rows) {
+      return (Array.isArray(rows) ? rows.slice() : []).sort(function (a, b) {
+        return Number(b && b.height) - Number(a && a.height);
+      }).slice(0, RECENT_SHOWN);
     }
     function queryFromForm() {
       const q = new URLSearchParams();
@@ -514,145 +444,255 @@
       const from = (document.getElementById('q-from') || {}).value || '';
       const to = (document.getElementById('q-to') || {}).value || '';
       if (String(height).trim()) q.set('height', String(height).trim());
-      if (String(id).trim()) q.set('id', String(id).trim());
+      if (String(id).trim()) q.set('id', String(id).trim().toLowerCase());
       if (String(from).trim()) q.set('from', String(from).trim());
       if (String(to).trim()) q.set('to', String(to).trim());
       return q;
     }
-    function hasSearchQuery() {
-      const q = queryFromForm();
-      return q.has('height') || q.has('id') || q.has('from') || q.has('to');
-    }
-    // A figure in rho as the pool gives it: plain decimal text, since a JSON number cannot hold
-    // every figure. null for anything that is no figure.
-    function rhoOf(text) {
-      if (typeof text !== 'string' || !/^(0|[1-9][0-9]*)$/.test(text)) return null;
-      return BigInt(text);
-    }
-    // A figure in rho shown in SHE with integer arithmetic only: 10^11 rho a SHE, to eight
-    // places, rounded down. null for no figure.
+    // The last search the viewer sent (its query), or '' for none: the timed refresh asks it
+    // again, never what is typed in the form and not sent.
+    let sentSearch = '';
+    // The answer to the sent search as painted ({ q, blocks, status }), or null: painted again
+    // with each new tip, so its rows are scored against the chain as it is now.
+    let searchShown = null;
+    // How many search requests are out: the timed refresh asks the sent search again only once
+    // none is, so a slow answer is painted, not dropped for a newer asking of the same search.
+    let searchesOut = 0;
+    // A figure in rho, as the pool gives it (plain decimal text), shown in SHE: integer
+    // arithmetic, 10^11 rho a SHE, always to eight places, rounded down. null for anything
+    // that is no figure.
     function rhoShe(rho) {
-      if (typeof rho !== 'bigint') return null;
-      const one = 100000000000n;
-      return (rho / one).toString() + '.' + ((rho % one) / 1000n).toString().padStart(8, '0');
+      if (typeof rho !== 'string' || !/^(0|[1-9][0-9]*)$/.test(rho)) return null;
+      const v = BigInt(rho);
+      const whole = (v / 100000000000n).toString();
+      const frac = v % 100000000000n;
+      return whole + '.' + (frac / 1000n).toString().padStart(8, '0');
     }
-    // The status words the pool's supply answer carries (pool/src/shear_supply.js), or null
-    // for any other: a word the pool did not send is never shown as one.
+    // The supply audit's status (shear_supply.js), or null for any other word.
     function supplyWord(status) {
       if (status === 'verified' || status === 'unproven' || status === 'mismatch' || status === 'pending') return status;
       return null;
     }
-    // The supply cards, from the pool's /api/explorer/circulation answer alone: each figure in
-    // SHE with the audit's word beside it, 'pending' while the audit is behind the chain, and
-    // '—' where the answer gave no figure or could not be read. The pool keeps no count of
-    // sealed notes.
+    // The supply cards, from the pool's /api/explorer/circulation answer alone: each figure
+    // with the audit's word and the height it was checked to beside it ('pending at #h' while
+    // the replay or the pool is behind the chain, with why: a figure of a branch the chain has
+    // left is not the chain's at #h), and '—' where it gave none. A broken rule names the block
+    // that broke it, beside the height the figures were checked to. The pool keeps no count of
+    // notes.
     function supplyCards(circ) {
-      const body = circ && typeof circ === 'object' ? circ : {};
-      const word = supplyWord(body.status);
-      const fig = function (rho) {
-        if (word === 'pending') return 'pending';
-        const she = word === null ? null : rhoShe(rho);
-        return she === null ? '—' : she + ' SHE · ' + word;
+      const word = supplyWord(circ && circ.status);
+      const height = circ && Number.isSafeInteger(circ.height) && circ.height >= 0 ? circ.height : null;
+      const at = word === 'mismatch' && Number.isSafeInteger(circ.at) && circ.at >= 0 ? circ.at : null;
+      // Why a figure is pending (the audit's reason, pool/README.md), in plain words.
+      const REASON_WORDS = {
+        pool_behind: 'pool behind',
+        replay_behind: 'replay behind',
+        branch_left: 'branch left',
+        chain_unread: 'chain not read',
+        fetch_failed: 'next block not fetched',
+        no_block: 'no next block',
+        lean_body: 'block came without its body',
+        no_verdict: 'block not judged',
       };
-      const pot = rhoOf(body.potEmitted);
-      const bonus = rhoOf(body.hashBonusEmitted);
-      const emitted = pot === null || bonus === null ? null : pot + bonus;
-      const height = Number.isSafeInteger(body.height) && body.height > 0 ? BigInt(body.height) : null;
+      const reason = circ && circ.reason;
+      const why = word === 'pending' && typeof reason === 'string' && Object.prototype.hasOwnProperty.call(REASON_WORDS, reason) ? REASON_WORDS[reason] : null;
+      const where = at === null ? word + ' at #' + height + (why === null ? '' : ' (' + why + ')') : 'mismatch at #' + at + ' (checked to #' + height + ')';
+      const fig = (rho) => {
+        if (word === null || height === null) return '—';
+        const she = rhoShe(rho);
+        return she === null ? '—' : she + ' SHE · ' + where;
+      };
+      const pot = circ ? rhoShe(circ.potEmitted) : null;
+      const bonus = circ ? rhoShe(circ.hashBonusEmitted) : null;
+      const emitted = pot === null || bonus === null ? null : (BigInt(circ.potEmitted) + BigInt(circ.hashBonusEmitted)).toString();
+      const avg = emitted !== null && height !== null && height > 0 ? (BigInt(emitted) / BigInt(height)).toString() : null;
       return {
-        'ex-circ-she': fig(rhoOf(body.circulating)),
-        'ex-avg-reward': fig(emitted === null || height === null ? null : emitted / height),
-        'ex-reserve-vault': fig(rhoOf(body.lockedShe)),
-        'ex-circulating': fig(rhoOf(body.circulating)),
+        'ex-circ-she': fig(circ && circ.circulating),
+        'ex-avg-reward': fig(avg),
+        'ex-reserve-vault': fig(circ && circ.lockedShe),
+        'ex-circulating': fig(circ && circ.circulating),
         'ex-emitted': fig(emitted),
         'ex-note-count': '—',
-        'ex-reserve-minted': fig(rhoOf(body.lockedReturnMinted)),
+        'ex-reserve-minted': fig(circ && circ.lockedReturnMinted),
       };
     }
     function paintSupply(circ) {
       const cards = supplyCards(circ);
       Object.keys(cards).forEach(function (id) { setText(id, cards[id]); });
     }
-    async function loadRecent() {
-      const stats = await fetchJson('/stats');
+    function paintStats(stats) {
       const pulse = document.getElementById('live-pulse');
+      const book = typeof stats.book === 'string' && stats.book !== '' ? stats.book : '—';
       if (pulse) {
         pulse.classList.remove('stale');
-        pulse.textContent = 'live · ' + (stats.magic || stats.network || 'shear-mainnet-q1') + ' · height ' + (stats.height ?? 0);
+        pulse.textContent = 'live · ' + book + ' · height ' + fmtCount(stats.height);
       }
-      tipHeight = Number(stats.height) || 0;
-      spendableNeed = Number(stats.spendableConfirmations)
-        || Number(stats.policy && stats.policy.consensus_min)
-        || 9;
-      setText('ex-height', stats.height ?? 0);
-      setText('ex-hashrate', fmtRate(stats.hashrate));
-      setText('ex-nodes-online', String(Math.max(0, Number(stats.nodesOnline) || 0)));
-      filled = true;
-      liveStats = stats;
-      loadFindLedger();
-      notePoolFind(stats, findLedger);
-      saveFindLedger();
-      const hist = await fetchJson('/explorer/recent').catch(function () { return { txs: [] }; });
-      var tipAt = Number(stats.tipAt || stats.tipSealAt || 0);
-      var blockAt = tipAt > 0 ? tipAt : 0;
-      if (!(blockAt > 0)) {
-        var rows = hist.txs || [];
-        for (var bi = 0; bi < rows.length; bi++) {
-          if (rows[bi] && rows[bi].kind === 'block' && Number(rows[bi].at) > 0) {
-            blockAt = Number(rows[bi].at);
-            break;
-          }
+      tipHeight = Number.isSafeInteger(stats.height) ? stats.height : tipHeight;
+      setText('ex-book', bookName(stats.book));
+      setText('ex-height', fmtCount(stats.height));
+      // The pool's own rate, not the network's.
+      setText('ex-hashrate', fmtRate(stats.poolHashrate));
+      setText('ex-nodes-online', fmtCount(stats.nodesOnline));
+    }
+    function paintAway() {
+      const pulse = document.getElementById('live-pulse');
+      if (pulse) { pulse.classList.add('stale'); pulse.textContent = 'offline · retrying'; }
+    }
+    // The stats could not be read: the pulse says so, and no figure of them is left standing:
+    // not the book, and not the list of the pool's blocks.
+    function paintStatsNone() {
+      paintAway();
+      setText('ex-book', '—');
+      setText('ex-height', '—');
+      setText('ex-hashrate', '—');
+      setText('ex-nodes-online', '—');
+    }
+    // One read of the pool: its stats, the newest block of its chain, and the supply audit.
+    // The three are asked for at once and each is painted from its own answer as it comes, the
+    // stats first; what an older read brings is not painted over a newer one. A part that
+    // cannot be read shows a dash. The read fails (for the retry at start) when the stats
+    // could not be read.
+    let paintedStats = 0;
+    let paintedRecent = 0;
+    let paintedCirc = 0;
+    // Stats reads in a row that were told to ask later: at two the pulse says offline, and the
+    // figures stay as they are.
+    let toldLater = 0;
+    async function loadRecent() {
+      const seq = ++loadSeq;
+      // An answer that says to ask later (429 past the site's limit, or 503 and explorer_busy)
+      // leaves what is shown as it is: the next read paints it. One the page could not have
+      // shows a dash.
+      const LATER = {};
+      const none = function (e) {
+        return e && (e.status === 429 || (e.status === 503 && e.reason === 'explorer_busy')) ? LATER : null;
+      };
+      const circ = fetchJson('/explorer/circulation').catch(none).then(function (got) {
+        if (got === LATER || seq < paintedCirc) return;
+        paintedCirc = seq;
+        paintSupply(got);
+      });
+      const recent = fetchJson('/explorer/recent').catch(none).then(function (got) {
+        if (got === LATER || seq < paintedRecent) return;
+        paintedRecent = seq;
+        const newest = got && got.ok && Array.isArray(got.blocks) ? got.blocks[0] : null;
+        lastBlockAt = newest && Number(newest.time) > 0 ? Number(newest.time) : 0;
+        setText('ex-updated', lastBlockAt ? fmtSinceBlock(lastBlockAt) : '—');
+      });
+      const stats = await fetchJson('/stats').catch(none);
+      if (stats === LATER) {
+        if (seq >= paintedStats) toldLater += 1;
+        if (toldLater >= 2) paintAway();
+      } else if (seq >= paintedStats) {
+        paintedStats = seq;
+        toldLater = 0;
+        if (stats !== null && stats.ok === true) {
+          paintStats(stats);
+          if (sentSearch === '') paintTxs(lastBlocks(stats.recentBlocks), '');
+          else if (searchShown !== null && searchShown.q === sentSearch) paintTxs(searchShown.blocks, searchShown.status, SEARCH_NOTE, 'No blocks.');
+        } else {
+          paintStatsNone();
+          if (sentSearch === '') paintTxs([], '', RECENT_NOTE, 'offline · retrying');
         }
       }
-      lastBlockAt = blockAt > 0 ? blockAt : 0;
-      setText('ex-updated', lastBlockAt ? fmtSinceBlock(lastBlockAt) : '—');
-      const circ = await fetchJson('/explorer/circulation').catch(function () { return null; });
-      paintTxs(poolBlockRows(stats, findLedger), '');
-      saveFindLedger();
-      paintSupply(circ);
+      await Promise.all([circ, recent]);
+      if (stats === null || stats.ok !== true) throw new Error('stats');
     }
+    // The heights a list of blocks runs over: [lowest, highest], or null for none.
+    function heightSpan(blocks) {
+      const hs = blocks.map(function (b) { return b && b.height; }).filter(Number.isSafeInteger);
+      return hs.length ? [Math.min.apply(null, hs), Math.max.apply(null, hs)] : null;
+    }
+    // The viewer sends the form: that search is the one the page asks, now and at each refresh.
     async function runSearch(ev) {
       if (ev) ev.preventDefault();
-      const q = queryFromForm();
+      sentSearch = queryFromForm().toString();
+      await searchFor(new URLSearchParams(sentSearch));
+    }
+    async function searchFor(q) {
+      const seq = ++searchSeq;
       if (![...q.keys()].length) {
         await loadRecent();
         return;
       }
-      const stats = await fetchJson('/stats').catch(function () { return {}; });
-      liveStats = stats;
-      tipHeight = Number(stats.height) || tipHeight;
-      spendableNeed = Number(stats.spendableConfirmations)
-        || Number(stats.policy && stats.policy.consensus_min)
-        || spendableNeed
-        || 9;
-      const got = await fetchJson('/explorer/search?' + q.toString());
-      const n = (got.txs || []).length;
+      let got = null;
+      let failed = null;
+      searchesOut += 1;
+      try {
+        got = await fetchJson('/explorer/search?' + q.toString());
+      } catch (e) {
+        failed = e;
+      } finally {
+        searchesOut -= 1;
+      }
+      // A newer search, or Clear, came since this one was asked: its answer is not painted.
+      if (seq !== searchSeq) return;
+      // A pool that is busy or cannot be reached is said as such, and asked again at the
+      // next refresh; only a search the pool refused is no such search.
+      const word = failed === null ? null : failWord(failed);
+      if (word !== null) {
+        searchShown = null;
+        paintTxs([], word, SEARCH_NOTE, word);
+        return;
+      }
+      if (!got || got.ok !== true || !Array.isArray(got.blocks)) {
+        searchShown = null;
+        paintTxs([], 'no such search', SEARCH_NOTE, 'No blocks.');
+        return;
+      }
+      const n = got.blocks.length;
+      const span = heightSpan(got.blocks);
       let status = n + ' block(s)';
       if (q.get('height')) status = n + ' block(s) at height ' + q.get('height');
       else if (q.get('id')) status = n + ' block(s) matching id ' + q.get('id');
-      else if (q.get('from') || q.get('to')) status = n + ' block(s) from ' + (q.get('from') || '…') + ' to ' + (q.get('to') || '…');
-      paintTxs(got.txs || [], status);
+      else if (q.get('from') || q.get('to')) {
+        const from = q.get('from') || (span ? String(span[0]) : '…');
+        const to = q.get('to') || (span ? String(span[1]) : '…');
+        status = n + ' block(s) from ' + from + ' to ' + to;
+        // A pool that was busy answers the newest of the range only: the rest is asked apart.
+        if (got.partial === true && span) status = n + ' block(s) from ' + span[0] + ' to ' + to + ' · pool busy: search to ' + (span[0] - 1) + ' for the rest';
+      }
+      searchShown = { q: q.toString(), blocks: got.blocks, status: status };
+      paintTxs(got.blocks, status, SEARCH_NOTE, 'No blocks.');
     }
-    document.getElementById('tx-search').addEventListener('submit', runSearch);
+    document.getElementById('tx-search').addEventListener('submit', function (ev) { runSearch(ev).catch(function () {}); });
     document.getElementById('search-reset').addEventListener('click', function () {
+      searchSeq += 1;
+      sentSearch = '';
+      searchShown = null;
       ['q-height','q-id','q-from','q-to'].forEach(function (id) {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
-      loadRecent();
+      setText('tx-status', '');
+      setText('ex-list-note', RECENT_NOTE);
+      loadRecent().catch(function () {});
     });
     loadRecent().catch(function () {
-      const pulse = document.getElementById('live-pulse');
-      if (pulse) { pulse.classList.add('stale'); pulse.textContent = 'offline · retrying'; }
-      setTimeout(loadRecent, 1200);
+      setTimeout(function () { loadRecent().catch(function () {}); }, 1200);
     });
-    const initialTx = txIdFromPath();
-    if (initialTx) openTx(initialTx);
+    const initialBlock = blockFromAddress();
+    if (initialBlock) openBlock(initialBlock);
+    // Every two seconds the page reads the pool again, whether or not it could at first: its
+    // stats, the newest block and the supply audit always, search or no search, and the sent
+    // search again once its last asking has its answer.
     setInterval(function () {
       if (lastBlockAt) setText('ex-updated', fmtSinceBlock(lastBlockAt));
-      if (!filled) return;
-      if (hasSearchQuery()) runSearch().catch(function () {});
-      else loadRecent().catch(function () {});
+      loadRecent().catch(function () {});
+      if (sentSearch !== '' && searchesOut === 0) searchFor(new URLSearchParams(sentSearch)).catch(function () {});
     }, 2000);
   </script>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div data-shear-foot data-wallet-fallback="11.0" data-network-fallback="shear-mainnet-q1">Shear · … · Continuum … · …</div>
+      <nav>
+        <a href="https://shear.digital/">Home</a>
+        <a href="https://shear.digital/network.html">Network</a>
+        <a href="https://shear.digital/docs/index.html">Docs</a>
+        <a href="https://shear.digital/privacy.html">Privacy</a>
+        <a href="https://shear.digital/legal.html">Legal &amp; licences</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>

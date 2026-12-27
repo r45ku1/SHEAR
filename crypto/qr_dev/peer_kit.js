@@ -231,7 +231,11 @@ export async function part(a, b) {
 
 // A peer that says whatever a test makes it say: one end of a real link, and nothing behind
 // it. It dials `target`, or (listen: true) listens for `target` to dial it.
-let roguePort = 40_000;
+// (The port a peer that dials says it listens on is out of this count. A node names a peer of
+// its own machine by that port, so the count keeps below the ports a system gives a listening
+// socket: 32768 and up on Linux, 49152 and up elsewhere. Within them a peer that dials and one
+// that listens could be given one name, and the node would hang up on the second.)
+let roguePort = 20_000;
 function rogueEnd(target, socket, role, r) {
   const link = linkOver(socket, {
     role,

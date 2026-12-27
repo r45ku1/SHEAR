@@ -1,5 +1,5 @@
 // pool/README.md's run lines under the one verifier rule (sentinel/src/verifier_place.js): a program
-// SHEAR_QR_VERIFIER names is that program or none (the pool exits 1 and prints verifier_missing),
+// SHEAR_QR_VERIFIER names is that program or none (the pool exits 2 and prints verifier_missing),
 // never another in its place. A documented line, run from the repository root as the README says,
 // names no verifier (the pool then takes the one in sentinel/bin, then the source tree's build) or
 // names one of the places the rule looks in. A bare program name is resolved at the root, where no
@@ -32,7 +32,7 @@ const settingsOf = (line) => Object.fromEntries([...line.matchAll(/\b(SHEAR_[A-Z
 
 test('every pool run line in pool/README.md finds its verifier under the shared rule, run from the repository root', () => {
   const lines = runLines(README);
-  assert.ok(lines.length >= 4, `the README's run lines: ${lines.length}`);
+  assert.ok(lines.length >= 2, `the README's run lines: ${lines.length}`);
   // Every place the rule looks in is built, and nothing else is there.
   const places = verifierPlaces(join(ROOT, 'sentinel', 'src'));
   const built = (p) => places.includes(p);

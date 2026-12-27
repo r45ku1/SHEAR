@@ -202,6 +202,9 @@ stage_regtest() { gate_node_files regtest; }
 # The standalone pool's leg (C-1264): a pool pack, kept running, holds the 2 waiting
 # transactions, is started again, and holds them again, by scripts/pool_gate.sh. Run when
 # LAUNCH_GATE_POOL_PACK names the pack's work folder; skipped, saying so, when it is not set.
+# The pool is kept there beforehand, by `scripts/pool_gate.sh <pack> <sentinel> <work> --keep`:
+# a work folder with no kept pool is red, and says so. Stop it after with
+# `scripts/pool_gate.sh stop <work>`.
 gate_pool_pack_leg() {
   local work="${LAUNCH_GATE_POOL_PACK:-}"
   if [ -z "$work" ]; then
@@ -210,7 +213,7 @@ gate_pool_pack_leg() {
   fi
   [ -d "$work" ] || { gate_say "pool pack leg: LAUNCH_GATE_POOL_PACK names no folder"; return 1; }
   [ -f "$GATE_ROOT/scripts/pool_gate.sh" ] || { gate_say "pool pack leg: scripts/pool_gate.sh is missing"; return 1; }
-  (cd "$GATE_ROOT" && bash scripts/pool_gate.sh keep "$work") || { gate_say "pool pack leg red: keep"; return 1; }
+  [ -f "$work/pool.pid" ] || { gate_say "pool pack leg: no pool is kept in the work folder (scripts/pool_gate.sh with --keep starts one)"; return 1; }
   (cd "$GATE_ROOT" && bash scripts/pool_gate.sh held "$work" 2 20) || { gate_say "pool pack leg red: held 2"; return 1; }
   (cd "$GATE_ROOT" && bash scripts/pool_gate.sh restart "$work") || { gate_say "pool pack leg red: restart"; return 1; }
   (cd "$GATE_ROOT" && bash scripts/pool_gate.sh held "$work" 2 20) || { gate_say "pool pack leg red: held 2 after restart"; return 1; }

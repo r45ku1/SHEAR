@@ -244,7 +244,7 @@ with another pool's address.
 ### Running a pool of your own
 
 The pool server is in this repository (`pool/`), under the same licence as the node, and is
-meant to be run by anyone: `pool/README.md` is its guide, `pool/example.sh` starts one, and
+meant to be run by anyone: `pool/README.md` is its guide and gives the command that starts one, and
 `pool/deploy/` holds the web server settings for a public one. A pool needs a Sentinel on its
 own machine, started with `--own-peer 127.0.0.1`, and holds no wallet: what miners earn is
 claimed by their own wallets from the chain. The more pools there are, the less any one matters.

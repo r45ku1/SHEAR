@@ -1,39 +1,76 @@
-# The Shear pool on mainnet (shear-mainnet-q1): pool/src/main.js from this tree in /opt/shear.
-#
-# Its Sentinel node runs on this machine (sentinel/pack/shear-sentinel.service), started with
-# --own-peer 127.0.0.1 so it takes the pool's link; the pool reaches it on its peer port, 30303.
-# The pool listens on this machine only: miners on 127.0.0.1:3333, which the stream edge
-# (deploy/nginx-stratum-edge.conf) puts behind TLS on the public side, and the read-only stats
-# service on 127.0.0.1:8088, behind the pool site's web server. src/main.js lists every
-# setting (a fee, the seeds); pool/README.md tells how each is used.
 [Unit]
-Description=Shear pool (shear-mainnet-q1)
+Description=Shear mainnet pool (shear-mainnet-q1)
+Documentation=file:///opt/shear-pool/README.txt
+# The pool stands in front of the mainnet Sentinel node on this machine and is not consensus:
+# that node checks every block and owns the tip.
 After=network-online.target shear-sentinel.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/shear
-StateDirectory=shear-pool
-StateDirectoryMode=0700
+User=shear-pool
+Group=shear-pool
+WorkingDirectory=/opt/shear-pool
 Environment=SHEAR_NETWORK=shear-mainnet-q1
+# The Sentinel node's peer port (the mainnet peer port, on this machine).
 Environment=SHEAR_SENTINEL=127.0.0.1:30303
-# The proof verifier's work files: a private folder of the pool's own.
-Environment=SHEAR_VERIFY_DIR=/var/lib/shear-pool/verify
+# Stratum listens on loopback only. Miners reach it through the TLS front
+# (pool/deploy/nginx-stratum-tls.conf): 3333 is not open on the host firewall.
 Environment=SHEAR_STRATUM=3333
+# The TLS front (stock nginx, proxy_protocol on) tells the pool each miner's address in a
+# PROXY v1 line, held in memory only. This line and that front go together: behind a front
+# that sends no such line (deploy/nginx-stratum-edge.conf is one) leave it out, or the pool
+# hangs up on every miner, whose first bytes are then no PROXY line.
+Environment=SHEAR_STRATUM_PROXY=v1
+# The read-only stats service, on loopback; the web server in front of it is what the public reads.
 Environment=SHEAR_STATS=127.0.0.1:8088
-# The host the public reaches this pool at. The stats service states it to a wallet that checks
-# the pool.
-Environment=SHEAR_POOL_HOST=pool.shear.digital
-ExecStart=/usr/bin/node pool/src/main.js
+# The proof verifier's private work folder and the pool's kept totals (no worker name is saved).
+Environment=SHEAR_VERIFY_DIR=/var/lib/shear-pool/verify
+Environment=SHEAR_STATS_DIR=/var/lib/shear-pool/stats
+# The host the public reaches this pool at, stated to a wallet that checks the pool:
+#   Environment=SHEAR_POOL_HOST=pool.example.org
+# A pool with a fee also sets SHEAR_FEE_BPS, SHEAR_FEE_TAG and SHEAR_FEE_DIR (README.txt), in a
+# drop-in the owner keeps, never in this file. Its fee folder is kept as a wallet is kept.
+StateDirectory=shear-pool shear-pool/verify shear-pool/stats
+StateDirectoryMode=0700
+ExecStart=/opt/shear-pool/shear-pool
 Restart=always
 RestartSec=2
-# A boot refusal (exit 2: an unserved book, a Sentinel not named) is a config error: stop, do not loop.
+# A boot refusal (exit 2: a book that is not served, a genesis given for mainnet, no Sentinel
+# node) is a setting to fix: stop, do not loop.
 RestartPreventExitStatus=2
+# A stop tells the node above of the shares the pool still holds, for up to 60 seconds
+# (pool/src/shear_boot.js STOP_HELD_MS), and then writes its files: it is given 90.
+TimeoutStopSec=90
+# The pool's own bounds: up to 1 GiB of pickup boxes (shear_box.js BOX_BYTES_MAX), 1 GiB of heap
+# for the supply replay's thread (shear_supply.js SUPPLY_HEAP_MB), and on the pool's own thread
+# what its node may hold: up to 192 MiB of open transactions (crypto/qr/mempool.js
+# MEMPOOL_MAX_BYTES) and 640 MiB in its peer layer (crypto/qr/peer.js PEER: serveBytes 256 MiB,
+# joinBytes 128 MiB, syncBufferBytes 256 MiB), about 832 MiB, and half a GiB for that thread's
+# own heap and its natives; and the miner port's sockets: its room of 4619 connections
+# (shear_fair.js SERVE_BUDGET / SHARE_WIRE) and one in eight more that wait past it, each
+# holding up to 192 KiB of what its miner sent and the pool has not read (64 KiB in Node's
+# stream and 128 KiB in the kernel's receive buffer, which is counted to this unit), about
+# 975 MiB; and the hash's own threads the port's checks hash on several at once (four, each with
+# a RandomX cache and a scratchpad: crypto/shear_hash.js hashBatchNowBytes), 520 MiB:
+# 4887 MiB in all.
 MemoryAccounting=yes
-MemoryHigh=1024M
-MemoryMax=1536M
+MemoryHigh=5120M
+MemoryMax=5632M
 OOMPolicy=kill
+# The pool's memory holds each miner's address beside its worker name, and opened fee secrets:
+# a crash writes no core file of it, and none of it is swapped to disk.
+LimitCORE=0
+MemorySwapMax=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target

@@ -10,11 +10,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimKeySecret, claimKeyTag } from '../../crypto/qr/dins.js';
 import { QR_REGTEST_NAME } from '../../crypto/qr/params.js';
-import { decodeHeader, headerId } from '../../crypto/qr/block.js';
+import { headerId } from '../../crypto/qr/block.js';
 import { devShareHash } from '../../crypto/qr/dev_kit.js';
 import { blockWork, meetsWork, shareFloorTier } from '../../crypto/qr/share_dag.js';
 import { walletKeys } from '../../crypto/qr/tx_build.js';
 import { peerNode, closePeers, settled, newClock } from '../../crypto/qr_dev/peer_kit.js';
+import { shareOnly } from './support/stratum_rig.js';
 
 const pools = [];
 const dirs = [];
@@ -59,20 +60,6 @@ async function poolBehind(up, clock) {
   return live;
 }
 
-// A mined share that is not the block as well, its bytes given to `send`. On this book a share's
-// work meets the block's one time in sixty-four, and such a share is the header of the block:
-// what is asked of a share below is asked of one that is a share only. `mine(send)` mines one.
-function shareOnly(hash, mine, send = () => {}) {
-  for (;;) {
-    let bytes = null;
-    const share = mine((b) => { bytes = b; });
-    if (!meetsWork(hash(share.header), blockWork(decodeHeader(share.header).bits))) {
-      send(bytes);
-      return share;
-    }
-  }
-}
-
 async function rig(live) {
   const { mineShearShare } = await import('../../sheark-miner/shear_mine.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'shear-sentinel-share-'));
@@ -82,39 +69,43 @@ async function rig(live) {
   const login = await w.line();
   assert.equal(login.ok, true, login.reason);
   const tag = claimKeyTag(claimKeySecret(walletKeys().sk, 0));
-  // (mineAny: one that may be the block as well, for the test that looks for such a one.)
-  const mineAny = (send) => mineShearShare({
+  const mine = (send) => mineShearShare({
     job: login.job, tag, tier: shareFloorTier(login.job.bits), feeBps: 0, poolCommitment: Buffer.alloc(48), dir, send,
   });
-  const mine = (send) => shareOnly(devShareHash, mineAny, send);
-  return { w, login, mine, mineAny };
+  // A share that is not a block too (shareOnly): one that is would go to the node as the block.
+  const share = () => shareOnly(() => mine(() => {}), login.job.bits, (bytes) => w.sock.write(bytes));
+  return { w, login, mine, share };
 }
 
 const stemmedShares = (x) => x.events.filter((e) => e.type === 'stem' && e.kind === 'share' && e.own === false);
+
+const headerHex = (share) => share.header.toString('hex');
 
 test('a share the pool admits goes to its Sentinel node on the stem', async () => {
   const clock = newClock();
   const up = await peerNode(clock);
   for (let i = 0; i < 3; i++) up.mine();
   const live = await poolBehind(up, clock);
-  const { w, mine } = await rig(live);
+  const { w, share } = await rig(live);
   assert.equal(stemmedShares(up).length, 0);
 
-  mine((bytes) => w.sock.write(bytes));
+  share();
   const reply = await w.line();
   assert.equal(reply.ok, true, reply.reason);
   await settled(() => stemmedShares(up).length === 1, 'the share on its node\'s stem');
   assert.equal(up.faults().length, 0);
 
   // A second share from the same worker goes the same way: the first does not block it.
-  mine((bytes) => w.sock.write(bytes));
+  share();
   const next = await w.line();
   assert.equal(next.ok, true, next.reason);
   await settled(() => stemmedShares(up).length === 2, 'the second share on its node\'s stem');
   assert.equal(up.faults().length, 0);
+  // Shares, not blocks: the node is where it was.
+  assert.equal(up.node.height, 3);
 });
 
-test('a pool behind a Sentinel node still refuses a nonce it has taken', async () => {
+test('a pool behind a Sentinel node refuses a share it has taken, and takes another that has the same nonce as its own share', async () => {
   const clock = newClock();
   const up = await peerNode(clock);
   for (let i = 0; i < 3; i++) up.mine();
@@ -123,12 +114,15 @@ test('a pool behind a Sentinel node still refuses a nonce it has taken', async (
   const first = mine(() => {});
   const taken = live.desk.admit(first);
   assert.equal(taken.ok, true, taken.reason);
-  // The same bytes again, and the same nonce under another header time: neither is taken.
-  assert.equal(live.desk.admit(first).ok, false);
+  // The same bytes again: not taken.
+  assert.deepEqual(live.desk.admit(first), { ok: false, reason: 'share_seen' });
+  // Two shares with the same nonce are two shares.
   const other = mine(() => {});
   const sameNonce = { ...other, header: Buffer.from(other.header) };
   first.header.copy(sameNonce.header, 112, 112, 120);
-  assert.deepEqual(live.desk.admit(sameNonce), { ok: false, reason: 'nonce_seen' });
+  assert.notEqual(headerHex(sameNonce), headerHex(first));
+  const judged = live.desk.admit(sameNonce);
+  assert.ok(judged.reason !== 'nonce_seen' && judged.reason !== 'share_seen', JSON.stringify(judged));
 });
 
 // A share whose hash meets the block's own work is that block's header. Only the pool can
@@ -139,10 +133,10 @@ test('a share that meets the block\'s work is given to the Sentinel node as a bl
   const up = await peerNode(clock);
   for (let i = 0; i < 3; i++) up.mine();
   const live = await poolBehind(up, clock);
-  const { w, login, mineAny } = await rig(live);
+  const { w, login, mine } = await rig(live);
   const height = up.node.height;
   let found;
-  do found = mineAny(() => {}); while (!meetsWork(devShareHash(found.header), blockWork(login.job.bits)));
+  do found = mine(() => {}); while (!meetsWork(devShareHash(found.header), blockWork(login.job.bits)));
   w.sock.write(Buffer.concat([found.header, (await import('../../crypto/qr/share_dag.js')).encodeCoinbase(found.coinbase)]));
   const reply = await w.line();
   assert.equal(reply.ok, true, reply.reason);
@@ -165,9 +159,9 @@ test('a pool with seed nodes stems the shares it admits to its Sentinel node, ne
     const live = await startShearPool({ book: QR_REGTEST_NAME, sentinel: { host: '127.0.0.1', port: up.port }, seeds: [{ host: '127.0.0.1', port: seed.port }], clock });
     pools.push(live);
     await settled(() => live.ready() && live.peers.list().length === 2 && seed.node.height === 3, 'pool behind its node, with its seed');
-    const { w, mine } = await rig(live);
+    const { w, share } = await rig(live);
     const before = stemmedShares(up).length;
-    mine((bytes) => w.sock.write(bytes));
+    share();
     const reply = await w.line();
     assert.equal(reply.ok, true, reply.reason);
     await settled(() => stemmedShares(up).length === before + 1, `share ${n} on the Sentinel node's stem`);

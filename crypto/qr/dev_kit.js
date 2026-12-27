@@ -128,7 +128,7 @@ export const attackLockSlots = (tx, witness, breakValues, o = {}) => build.attac
 // A developer node on regtest: the reference verifiers, the stand-in proof of work, and a clock
 // the test moves ({ ms }). A test may put its own verifier in place of a reference one
 // (`verifiers`), its own proofWire, and a smaller verifier memo.
-export function devNode({ genesisTimeMs = 1_800_000_000_000n, mempoolBytes, verifiers = {}, proofWire = referenceProofWire, verifyMemo, store, minPrunedWork, checkpoint, shareHash = devShareHash, clock = { ms: genesisTimeMs }, proofsAhead, proofLater, aheadThreads } = {}) {
+export function devNode({ genesisTimeMs = 1_800_000_000_000n, mempoolBytes, verifiers = {}, proofWire = referenceProofWire, verifyMemo, store, minPrunedWork, checkpoint, shareHash = devShareHash, clock = { ms: genesisTimeMs }, proofsAhead, proofLater, aheadThreads, keepProofs } = {}) {
   const node = new QNode({
     book: QR_REGTEST_BOOK,
     genesis: { id: QR_REGTEST.genesisId, bits: QR_REGTEST.genesisBits, timeMs: genesisTimeMs },
@@ -147,6 +147,7 @@ export function devNode({ genesisTimeMs = 1_800_000_000_000n, mempoolBytes, veri
     ...(proofsAhead === undefined ? {} : { proofsAhead }),
     ...(proofLater === undefined ? {} : { proofLater }),
     ...(aheadThreads === undefined ? {} : { aheadThreads }),
+    ...(keepProofs === undefined ? {} : { keepProofs }),
     name: QR_REGTEST.name,
   });
   return { node, clock };
