@@ -326,6 +326,13 @@ export function biniusVerifiers(opts) {
   };
   let turn = Promise.resolve();
   const live = new Set();
+  // The checks beside the caller's thread that have not ended yet (close() waits for them).
+  const going = new Set();
+  const counted = (pending) => {
+    going.add(pending);
+    pending.then(() => going.delete(pending));
+    return pending;
+  };
   made.ahead = (items) => {
     const state = { stopped: closed, stop: null };
     live.add(state);
@@ -366,14 +373,14 @@ export function biniusVerifiers(opts) {
       state.stopped = true;
       state.stop?.();
     };
-    return mine;
+    return counted(mine);
   };
   // One proof checked off the caller's thread, by the same mode of the same program as the
   // verifiers above and with the same verdicts (QNode `proofLater`): item is { kind, pub, proof }
   // as `ahead` takes them, and the promise resolves, always, to { ok, reason }. It waits for no
   // other check: how many run at once is the caller's to bound (each holds some 330 MB for a
   // payment, more for a batch).
-  made.later = async (item) => {
+  const laterOne = async (item) => {
     const failed = { ok: false, reason: 'verifier_error' };
     let file;
     try {
@@ -403,15 +410,19 @@ export function biniusVerifiers(opts) {
       f.drop();
     }
   };
+  made.later = (item) => counted(laterOne(item));
   // Is there memory for one more beside one that runs? (A batch of 8 takes about 1 GB.)
   // (And cores: on a small machine one is left to the rest of it.)
   made.later.room = () => availableParallelism() >= BINIUS_LATER_CORES && (process.availableMemory?.() ?? freemem()) >= BINIUS_LATER_ROOM_BYTES;
+  // close(): every check beside the thread is given up, now and from then on. It gives a promise,
+  // which never rejects, of the time the last of them has ended and its work files are gone.
   made.close = () => {
     closed = true;
     for (const state of live) {
       state.stopped = true;
       state.stop?.();
     }
+    return Promise.all([...going]).then(() => undefined);
   };
   // The mark a ledger asks for on every network but the developer network's (ledger.js).
   for (const f of [...Object.values(made.verifiers), made.proofBytes, made.ahead, made.later]) Object.defineProperty(f, REAL_VERIFIER, { value: true });

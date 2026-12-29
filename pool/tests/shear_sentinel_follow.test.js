@@ -123,11 +123,28 @@ test('a pool whose Sentinel node tells of more work at the same height gives no 
   const live = await poolOn(up, clock);
   await settled(() => live.ready(), 'pool behind its node');
   const list = live.peers.list.bind(live.peers);
-  const told = (work) => { live.peers.list = () => list().map((p) => ({ ...p, height: live.node.height, work })); };
+  const told = (work, higher = 0) => { live.peers.list = () => list().map((p) => ({ ...p, height: live.node.height + higher, work })); };
+  const { HOLD_BLOCKS } = await import('../src/shear_boot.js');
+  assert.equal(HOLD_BLOCKS, 3);
   try {
-    told(live.node.work + 1n);
+    // A node far ahead: the pool is catching up, and a login is told so at once.
+    told(live.node.work + 9n, HOLD_BLOCKS + 1);
     assert.equal(live.ready(), false);
     assert.deepEqual(await login(live.port), { ok: false, reason: 'pool_syncing' });
+    // Just behind its linked node (more work at its own height, or a few blocks): no job, and
+    // the login is held for the job that follows instead of being hung up on (shear_login.js).
+    for (const higher of [0, HOLD_BLOCKS]) {
+      told(live.node.work + 1n, higher);
+      assert.equal(live.ready(), false);
+      let answer = null;
+      const waiting = login(live.port).then((a) => { answer = a; });
+      await settled(() => live.held === 1, 'the login held');
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(answer, null, 'no job while its node tells of more work');
+      told(live.node.work);
+      await waiting;
+      assert.deepEqual([answer.ok, answer.job.prev, live.held], [true, live.node.tip.id.toString('hex'), 0]);
+    }
     // The same work, or less, at that height: the pool is not behind.
     told(live.node.work);
     assert.equal(live.ready(), true);

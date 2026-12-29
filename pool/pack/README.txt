@@ -39,9 +39,17 @@ The usual settings:
                                    (v1: the PROXY v1 line stock nginx sends; v2: a v2 header)
   SHEAR_STATS=127.0.0.1:8088       the read-only stats service (/api/stats)
   SHEAR_SENTINEL=host:port         a Sentinel node other than 127.0.0.1:30303
-  SHEAR_SEEDS=host:port,...        other public nodes (config/public_hosts.json)
+  SHEAR_SEEDS=host:port,...        other public nodes (config/public_hosts.json): counted among
+                                   the nodes online while at the pool's tip, and told the
+                                   pool's blocks; a seed's own blocks are taken only while
+                                   the link to the Sentinel node is down
   SHEAR_STATS_DIR=<folder>         keep the pool's totals between runs (no worker name)
   SHEAR_POOL_HOST=<host>           the host the public reaches this pool at
+
+Restart the Sentinel node only while the pool is level with it. To see whether it is, compare
+"tip" in the stats service's /api/mempool with the height in the line the Sentinel node writes
+to its own log each minute, as that line comes: level, they are the same. (The stats service
+is there only with SHEAR_STATS set.) README.md in the source says why it matters.
 
 With SHEAR_STRATUM_PROXY the stratum port takes each miner's address from the line or header
 the front sends first. The port listens on this machine only, and with the line or header it

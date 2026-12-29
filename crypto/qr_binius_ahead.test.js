@@ -229,6 +229,12 @@ test('one proof checked off the caller\'s thread has the verdict the verifier gi
     assert.deepEqual(await v.later(bad), { ok: false, reason });
   }
   assert.equal(v.laterRuns, 0);
+  // A verifier that does not end is killed at its time limit: no verdict, and no file is left.
+  const slow = stub('exec sleep 30');
+  const w = biniusVerifiers({ bin: slow, workDir: RUN, timeoutMs: 300 });
+  const from = Date.now();
+  assert.deepEqual([await w.later(item()), w.laterRuns, left()], [{ ok: false, reason: 'verifier_error' }, 1, []]);
+  assert.ok(Date.now() - from < 10_000, 'the verifier was stopped at its time limit');
   // Two at once, and the caller goes on; close() ends both, and none starts after it.
   const two = [v.later(item(1)), v.later(item(2))];
   await until('two processes', () => pids(bin).length === 2);
@@ -323,6 +329,21 @@ test('stop() gives up a check: it counts nothing, its process is ended at once a
   assert.equal(x.aheadRuns, 2);
   assert.equal(gone(pids(later)[1]), true);
   assert.deepEqual(left(), []);
+});
+
+test('close() says when the checks it gave up have ended: their processes are gone and no work file is left', async () => {
+  const bin = stub('echo $$ >> "$0.pids"; exec sleep 30');
+  const v = biniusVerifiers({ bin, workDir: RUN });
+  const [one, list] = [v.later(item(1)), v.ahead(items(2))];
+  await until('both processes', () => pids(bin).length === 2);
+  assert.ok(left().length >= 4, 'their work files are there while they run');
+  const ended = v.close();
+  assert.ok(ended instanceof Promise, 'close() gives a promise');
+  assert.equal(await ended, undefined);
+  assert.deepEqual([left(), pids(bin).map(gone)], [[], [true, true]]);
+  assert.deepEqual([await one, await list], [{ ok: false, reason: 'verifier_error' }, 0]);
+  // (Once more, with nothing to wait for.)
+  assert.equal(await v.close(), undefined);
 });
 
 test('close() gives up the running check and those that wait, and no check starts a process after it', async () => {

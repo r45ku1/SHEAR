@@ -123,3 +123,23 @@ test('a file dropped with its reason passes, and text inside a test\'s string is
   assert.equal(made.code, 0, made.said);
   if (process.platform !== 'win32') assert.equal(statSync(join(made.out, 'pool/src/main.js')).mode & 0o777, 0o644);
 });
+
+test('a private test is never in the tree: one in the pool folder or named in paths stops the script, leaving no tree', () => {
+  for (const [what, files] of [
+    ['in the pool folder', { ...GOOD, 'pool/tests/x.private.test.js': '// private\n' }],
+    ['a wallet one in the pool folder', { ...GOOD, 'pool/tests/x_private_test.dart': '// private\n' }],
+    ['one named in capital letters', { ...GOOD, 'pool/tests/X.Private.Test.js': '// private\n' }],
+    ['named in paths', { ...GOOD, 'crypto/y.private.test.js': '// private\n', 'pool/tree/TREE.json': plan(['crypto/a.js', 'crypto/y.private.test.js']) }],
+  ]) {
+    const { repo, commit } = repoOf(files);
+    const made = make(repo, commit);
+    assert.notEqual(made.code, 0, what);
+    assert.match(made.said, /a private test is never in the tree: /, what);
+    assert.equal(existsSync(made.out), false, what);
+  }
+  // One outside the pool folder that no path names is not the tree's: the tree is made without it.
+  const { repo, commit } = repoOf({ ...GOOD, 'crypto/z.private.test.js': '// private\n' });
+  const made = make(repo, commit);
+  assert.equal(made.code, 0, made.said);
+  assert.equal(existsSync(join(made.out, 'crypto/z.private.test.js')), false);
+});

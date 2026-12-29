@@ -61,7 +61,7 @@ test('the README gives a name\'s answer as it is, and the miner port\'s room as 
   // Every hang-up the port makes is in its list.
   const port = readme.slice(readme.indexOf('A connection is hung up only for'));
   const list = port.slice(0, port.indexOf('\n'));
-  for (const why of ['text line after login', 'login line longer', 'more than 16 shares', '`pool_syncing`', '`fee_unopened`', '`fee_unsaved`', 'no job', '`share_work`']) assert.ok(list.includes(why), why);
+  for (const why of ['text line after login', 'anything sent while its login is held', 'login line longer', 'more than 16 shares', '`pool_syncing`', '`fee_unopened`', '`fee_unsaved`', 'no job', '`share_work`']) assert.ok(list.includes(why), why);
   // The front holds an address to 64 connections: a farm behind one address raises it there.
   assert.match(readme, /64 connections from one address/);
   // A new connection of ShearK-Miner, which dials once a job, waits a round.
@@ -72,11 +72,26 @@ test('the README gives a name\'s answer as it is, and the miner port\'s room as 
   assert.match(readme, /An address of the pool's own machine \(a front with no PROXY setting\) is never refused/);
 });
 
+test('the README says what a worker that logs in during a block\'s check is given, with the code\'s own figures', async () => {
+  const { LOGIN_HOLD_MS } = await import('../src/shear_login.js');
+  const { HOLD_BLOCKS } = await import('../src/shear_boot.js');
+  const { RETRY_MS } = await import('../../sheark-miner/quill/pool.js');
+  assert.match(readme, /A worker that logs in in those seconds is held and given the job of the new block when the check has ended/);
+  assert.ok(readme.includes(`it is told \`pool_syncing\` if that takes over ${LOGIN_HOLD_MS / 1000} seconds, if the pool is more than ${HOLD_BLOCKS} blocks behind, or if the link to the Sentinel node goes (a miner logs in again ${RETRY_MS / 1000} seconds after \`pool_syncing\`, and goes on with the job it has meanwhile, if it has one). While it is held it is a connection not logged in`));
+  // The sentences beside them, so that nothing stands between.
+  assert.ok(readme.includes('the link to its Sentinel node, and the port. While the pool takes a block from its Sentinel node it is behind that node: workers keep the job they have and no new job is made. A worker that logs in'));
+  assert.ok(readme.includes('one that sends anything is hung up. A block a worker finds while the pool is checking the block its Sentinel node named is taken as a share, not as a block: the chain has that height\'s block already. In a few rare cases a proof'));
+  // What the owner is asked to do stands by itself, beside how far the Sentinel node is trusted.
+  assert.ok(readme.includes('so that the pool links only to that node, is to come.\n\nRestart the Sentinel node only while the pool is level with it: while the link is down a block a worker finds is not given to the Sentinel node, and the pool\'s node takes blocks from its seeds, if it names any; the pool can then be on a block its Sentinel node does not hold, and shares worked on it may not be paid. To see whether the two are level, compare `tip` in the pool\'s `GET /api/mempool` (see Stats) with the `height` in the line'));
+  assert.match(readme, /While it is held it is a connection not logged in: on a full port it gives way as those do, and one that sends anything is hung up\./);
+  assert.doesNotMatch(readme, /A worker that logs in then is told `pool_syncing`/);
+});
+
 test('the README names every line the pool writes, and every one is in the code', () => {
   const src = ['shear_boot.js', 'main.js', 'shear_supply.js', 'shear_share.js'].map((f) => read(`pool/src/${f}`)).join('\n');
   // (Every one the code says, found in the code itself: a new line with no word in the README fails here.)
   const said = new Set([...src.matchAll(/event: '([a-z_]+)'/g)].map((m) => m[1]));
-  for (const event of ['listening', 'stats_unsaved', 'block_refused', 'fee_unsaved', 'supply_unstarted', 'hash_fault', 'held_at_stop', 'shares_kept', 'shares_unkept', 'kept_shares_taken', 'kept_shares_unread', 'stats_names_unwritten', 'stats_file', 'kept_shares_aside']) assert.ok(said.has(event), `code: ${event}`);
+  for (const event of ['listening', 'stats_unsaved', 'block_refused', 'block_set_aside', 'seeds_ahead', 'fee_unsaved', 'supply_unstarted', 'hash_fault', 'held_at_stop', 'shares_kept', 'shares_unkept', 'kept_shares_taken', 'kept_shares_unread', 'stats_names_unwritten', 'stats_file', 'kept_shares_aside']) assert.ok(said.has(event), `code: ${event}`);
   for (const event of said) assert.ok(readme.includes(`"event":"${event}"`), `README: ${event}`);
 });
 
@@ -122,6 +137,8 @@ test('the pack\'s README names every setting and refusal, and the deps list says
 
 test('the pack\'s README says how far the Sentinel node is trusted, and that the verifier folder may be left out', () => {
   const txt = read('pool/pack/README.txt').replace(/\s+/g, ' ');
+  assert.ok(txt.includes('Restart the Sentinel node only while the pool is level with it.'));
+  assert.ok(txt.includes('a seed\'s own blocks are taken only while the link to the Sentinel node is down'));
   assert.match(txt, /same machine/);
   assert.match(txt, /same release/);
   assert.match(txt, /--own-peer 127\.0\.0\.1/);
@@ -215,7 +232,8 @@ test('the README gives ShearK-Miner\'s share interval as the miner has it, and t
   assert.match(readme, /a share taken in the last two hours/);
   assert.match(readme, /three of its shares fail their work within ten minutes/);
   assert.match(readme, /A proven address is never refused/);
-  assert.match(readme, /sent to the node at once: the network path to the port can see the timing/);
+  assert.ok(readme.includes('A seed is counted among the nodes online (`nodesOnline`) while it is at the pool\'s tip, and is told, as any peer, the pool\'s blocks and what is in the open; a share still on its stem never goes to it. While the Sentinel node is linked, what a seed itself names or gives is not taken: the pool\'s node follows that node\'s chain alone, and may ask a seed for blocks of that chain. A seed\'s own blocks are taken only while that link is down.'));
+  assert.match(readme, /sent to the node at once: the network path to the port can see the timing\. \(One found while the pool is checking the block its Sentinel node named goes out as a share does, not as a block\.\)/);
   assert.match(readme, /share one part between them, and take turns inside it by network block/);
   assert.match(readme, /taken and counted as the miner's, and its fee is lost to the operator/);
 });
@@ -252,4 +270,61 @@ test('book_unready names SHEAR_REGTEST_GENESIS in the README and in the pack REA
   const at = txt.indexOf('  book_unready');
   assert.match(txt.slice(at, txt.indexOf('  sentinel_refused', at)), /SHEAR_REGTEST_GENESIS/);
   assert.match(md, /^- `SHEAR_REGTEST_GENESIS=YYYY-MM-DDTHH:MM:SSZ`: for the developer book only/m);
+});
+
+test('the README says the line on seeds with the code\'s own figures', async () => {
+  const { HOLD_BLOCKS, SEEDS_AGAIN_MS } = await import('../src/shear_boot.js');
+  const { SHARE_VALID_BLOCKS } = await import('../../crypto/qr/share_dag.js');
+  // (The entry: its first line, and the points set under it.)
+  const lines = readme.split('\n');
+  const first = lines.findIndex((l) => l.startsWith('- `{"event":"seeds_ahead"'));
+  assert.ok(first >= 0, 'the line on seeds_ahead');
+  let last = first + 1;
+  while (last < lines.length && lines[last].startsWith('  - ')) last += 1;
+  const line = lines.slice(first, last).join('\n');
+  // What to do stands first, before what `blocks` is and what can be lost.
+  assert.match(lines[first], /What to do: look at once whether your Sentinel node stands still/);
+  assert.ok(last - first >= 5, 'the points under it');
+  assert.ok(line.includes(`a seed names a height more than ${HOLD_BLOCKS} blocks above`));
+  // A share is paid through a seat, and a block seats the shares of the blocks before it, the
+  // last SHARE_VALID_BLOCKS - 1 of them: with the pool's tip at T, block T + 7 is the last
+  // that can seat a share worked on T. The line comes at 4 above, so 3 blocks are left.
+  assert.deepEqual([HOLD_BLOCKS, SHARE_VALID_BLOCKS], [3, 8]);
+  assert.ok(line.includes(`shares worked after the network is about ${SHARE_VALID_BLOCKS - 1} blocks past that tip are not paid`));
+  assert.ok(line.includes(`The line comes when a seed is ${HOLD_BLOCKS + 1} blocks above`));
+  assert.ok(line.includes(`so about ${SHARE_VALID_BLOCKS - 1 - HOLD_BLOCKS - 1} blocks, some 4 minutes at the set pace, are left before shares begin to go unpaid`));
+  // The repeat: an hour, in the code, as the option's own default, and in the words.
+  assert.equal(SEEDS_AGAIN_MS, 3_600_000);
+  assert.match(read('pool/src/shear_boot.js'), /^export async function startShearPool\(\{.*\bseedsAgainMs = SEEDS_AGAIN_MS,/m);
+  assert.ok(line.includes('and again each hour while a linked seed is still that far above, with `blocks` as it is then'));
+  assert.ok(main.includes('again each hour while a linked seed is still that far above'));
+  // How it ends, and what does not end it.
+  assert.ok(line.includes('when the Sentinel node has named a higher block than it did when a seed was last that far above, and no linked seed names more than 3 above it'));
+  assert.ok(line.includes('So with no seed linked, that node\'s next block ends it, though the node may still be behind.'));
+  assert.ok(line.includes('A seed\'s link going, a seed naming less, or a block the pool finds does not end it by itself (the node\'s word can be some blocks old where the pool found them: compare its own `height`).'));
+  // What is lost with a block, and what a line that already stands does to a later standstill.
+  assert.ok(line.includes('A block a worker finds meanwhile may be lost at once, with the shares worked on it.'));
+  assert.ok(line.includes('a standstill that begins later gets no line of its own until that hour is over'));
+  assert.ok(line.includes('`blocks` 0 does not say that the Sentinel node is level'));
+});
+
+test('the README tells a pool\'s owner how to update, in four steps in their order', () => {
+  const from = readme.indexOf('\n## Updating to this version\n');
+  assert.ok(from > 0 && from < readme.indexOf('\n## Books\n'), 'the section stands before Books');
+  const part = readme.slice(from, readme.indexOf('\n## Books\n'));
+  // The build comes before the stop, the new version and the service file's reload after it, the start last.
+  const steps = [
+    '1. Get the new source into a folder of its own and build it there (see Build). A pool run from a pack needs a new pack, built from this source (`pool/pack/`).',
+    '2. Stop the pool and let it exit by itself.',
+    '3. Put the new version in place. If you run it from `deploy/shear-pool.service`, put the new service file in place too, with any line of your own carried over, and run `systemctl daemon-reload`.',
+    '4. Start the pool. The Sentinel node need not be restarted.',
+  ];
+  assert.deepEqual(part.split('\n').filter((l) => l !== '').slice(1), steps);
+  // The held login is told under Books, and the pointers to it say so.
+  const books = readme.slice(readme.indexOf('\n## Books\n'), readme.indexOf('\n## Build\n'));
+  assert.ok(books.includes('A worker that logs in in those seconds is held'));
+  assert.doesNotMatch(readme, /held \(see Run\)/);
+  assert.equal(readme.match(/login is held \(see Books\)/g)?.length, 2);
+  // No version number and no date in it.
+  assert.doesNotMatch(part, /\d+\.\d+\.\d+|\b20\d\d\b/);
 });

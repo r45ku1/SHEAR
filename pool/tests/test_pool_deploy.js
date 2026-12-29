@@ -260,13 +260,28 @@ describe('mainnet pool deploy templates', () => {
     const threads = hashBatchNowBytes();
     assert.ok(Number.isFinite(threads) && threads > 0, 'the addon names its threads\' memory');
     const ahead = threads / (1 << 20);
-    const total = BOX_BYTES_MAX / (1 << 20) + SUPPLY_HEAP_MB + node + 512 + port + ahead;
+    // And the proof verifier's processes, which are the pool's children and counted to its unit
+    // (shear_boot.js POOL_VERIFIERS_AT_ONCE: a block's list check, two single checks, the supply
+    // replay's one), and the payments its node asked its peers for and keeps until their check:
+    // one answer's worth for each node it dials, no more than a fresh block counts
+    // (crypto/qr/peer.js allBeside, #askNamed).
+    const { POOL_VERIFIERS_AT_ONCE, POOL_VERIFIER_MIB, POOL_SEEDS_MAX } = await import('../src/shear_boot.js');
+    const { MAX_FRESH_BLOCK_BYTES } = await import('../../crypto/qr/params.js');
+    const verifiers = POOL_VERIFIERS_AT_ONCE * POOL_VERIFIER_MIB;
+    const named = ((1 + POOL_SEEDS_MAX) * MAX_FRESH_BLOCK_BYTES) / (1 << 20);
+    assert.ok(Number.isFinite(verifiers) && verifiers > 0 && Number.isFinite(named) && named > 0);
+    const total = BOX_BYTES_MAX / (1 << 20) + SUPPLY_HEAP_MB + node + 512 + port + ahead + verifiers + named;
     assert.ok(toMb(high) >= total, `MemoryHigh ${high[0]} < ${Math.ceil(total)} MiB`);
     assert.ok(toMb(max) > toMb(high), `MemoryMax ${max[0]}`);
     // The unit's own comment names the port's sockets and the sum.
     assert.ok(unit.includes(`${room} connections`), 'the comment names the port\'s room');
     assert.ok(unit.includes(`${Math.ceil(ahead)} MiB`) && /hash's own threads/.test(unit), 'the comment names the hash threads');
+    assert.ok(unit.includes(`${verifiers} MiB`) && /verifier/.test(unit), 'the comment names the verifier processes');
+    assert.ok(unit.includes(`${Math.ceil(named)} MiB`), 'the comment names the payments kept until their check');
     assert.ok(unit.includes(`${Math.ceil(total)} MiB in all`), `the comment names the sum, ${Math.ceil(total)} MiB`);
+    // A stop is told to the pool alone: its verifier processes are ended by the pool itself, in
+    // its order, and whatever is left of the unit only at the end of the stop time.
+    assert.match(unit, /^KillMode=mixed$/m);
   });
 
   it('the site templates hand the stats service only the paths it answers', async () => {

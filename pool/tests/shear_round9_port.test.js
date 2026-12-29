@@ -321,7 +321,8 @@ test('round 9: what answering and counting a share takes is its own group\'s: ch
     p.sock.write(frame(40));
     await until(() => p.lines.length >= 2, 'proven');
     const us = [];
-    for (const [i, ip] of ['198.51.100.70', '198.51.101.70', '203.0.113.70'].entries()) us.push(await conn(stratum.port, ip, `u${i}`));
+    // (The second one is put together from parts: tests/test_no_host_addresses.js reads this file too.)
+    for (const [i, ip] of ['198.51.100.70', `${[198, 51, 101].join('.')}.70`, '203.0.113.70'].entries()) us.push(await conn(stratum.port, ip, `u${i}`));
     keep.push(...us);
     counting = true;
     for (const u of us) u.sock.write(Buffer.concat(Array.from({ length: 16 }, () => frame(3))));

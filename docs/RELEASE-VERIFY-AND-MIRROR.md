@@ -88,19 +88,22 @@ A mirror is the same files in one more place. Anyone can run one; it needs no pe
 no key, because every file is checked against the sums by whoever downloads it.
 
 ```sh
-bash scripts/release/mirror-plan.sh --tag <tag> --dir <folder with the release files>
+bash scripts/release/mirror-plan.sh --tag <tag> --dir <folder with the release files> [--names <list>]
 ```
 
-prints the steps and runs none of them. In short:
+prints the steps and runs none of them. Give `--names` if you make the release: the plan then joins
+the check of the names to its steps 0 and 3 (steps 1 and 4 of the table below). In short:
 
 | Step | What | Check |
 | --- | --- | --- |
-| 1 | Check your copy with `verify-release.sh --all`; keep the sums file | every file `ok` |
-| 2 | Push the source with its tag to each git host you use (GitHub, Codeberg, a Forgejo of your own) | `git rev-parse <tag>^{commit}` is the same on each |
+| 1 | If you make the release, first check the names with `full-version-names.sh --dir <folder> --names <list>`: the folder holds the files of the list written for this release, no other file and no folder, and each but PKGBUILD has its full three-part version in its name, as 11.3.2 (the sums file is not on the list; PKGBUILD is); then check the files with `verify-release.sh --all`. A copy of a release already out needs only `verify-release.sh --all`. Keep the sums file | `ok` for the names, if you checked them; then every file `ok` |
+| 2 | Push the source with its tag to each git host you use (GitHub, Codeberg, a Forgejo of your own), each push after `no-private-files.sh <tag>` says ok (it looks for tests that are not published, in the tag and in its history), as the plan prints it | `git rev-parse <tag>^{commit}` is the same on each |
 | 3 | Put the release files and the sums file on each host's release page | the same bytes on each |
 | 4 | Add the folder to IPFS (`ipfs add -r --cid-version 1`) and pin it | the address is the folder's own hash: the same files give the same address anywhere |
 | 5 | From another machine, download from each mirror and run `verify-release.sh --all --also <your kept sums>` | a mirror whose files differ is not a mirror |
-| 6 | `git bundle create` a copy of the source that needs no host at all | `git bundle verify` |
+| 6 | `git bundle create` a copy of the source that needs no host at all, after the same check as step 2 | `git bundle verify` |
+
+The list for step 1 is written by hand for each release, from the versions being released: never made from the folder, and never from a version file in the code.
 
 For the project's owner, to add signatures (not done yet):
 

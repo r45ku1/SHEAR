@@ -1,7 +1,7 @@
 // The miner port's room, by the round-5 lanes. A connection that gives its place to another
-// keeps the shares it had read: they are checked and counted in its turns, even where its
-// answers were not being read when it gave way (it is answered nothing more, so nothing holds
-// it), and once it closes its seat and its fee are let go.
+// keeps the shares it had read and those it reads until it goes: they are checked and counted
+// in its turns, even where its answers were not being read when it gave way (it is answered
+// nothing more, so nothing holds it), and once it closes its seat and its fee are let go.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -17,8 +17,19 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(check, what, ms = 8_000) {
   const end = Date.now() + ms;
   while (!check()) {
-    if (Date.now() > end) throw new Error(`not ${what}`);
+    if (Date.now() > end) throw new Error(`not ${typeof what === 'function' ? what() : what}`);
     await pause(5);
+  }
+}
+// Until what `read` gives has stood still for a second and a half (looked at every 250 ms).
+async function still(read, ms = 60_000) {
+  const end = Date.now() + ms;
+  for (let was = read(), same = 0; same < 6;) {
+    if (Date.now() > end) throw new Error('never still');
+    await pause(250);
+    const now = read();
+    same = now === was ? same + 1 : 0;
+    was = now;
   }
 }
 // A logged-in connection from `ip`; `lines` collects what it reads while it reads.
@@ -44,9 +55,10 @@ async function loggedIn(port, worker, ip) {
 test('a connection held for its unread answers, made to give its place, has its shares checked and counted and its seat let go', async () => {
   const { startStratum } = await import('../src/shear_login.js');
   const { node } = devNode();
-  // Each answer is long, so a miner that does not read soon fills its part of the serving
-  // space and is held.
-  const LONG = 'r'.repeat(512 * 1024);
+  // Each answer is long (8 MB, 128 MB for the 16 of one link), so a miner that does not read soon
+  // fills its part of the serving space and is held while shares it has sent still wait. (A pool
+  // that never holds it is red at the first check below.)
+  const LONG = 'r'.repeat(8 * 1024 * 1024);
   const counts = new Map();
   const closedSeats = [];
   const stats = {
@@ -67,15 +79,95 @@ test('a connection held for its unread answers, made to give its place, has its 
       s.sock.pause();
       s.sock.write(Buffer.alloc(SHARE_WIRE * 16, 0x01));
     }
-    await pause(1_500);
+    // Held: the pool checks no more of rig-a's shares (its count stands still, however slow the
+    // host is), some of them still wait, and answers for it wait in the pool.
+    await still(() => counts.get('rig-a') + counts.get('rig-a2'));
     assert.ok(counts.get('rig-a') < 16, `rig-a is held with shares waiting (${counts.get('rig-a')} checked)`);
+    assert.ok(stratum.room().queued > 0, 'answers wait in the pool');
     // A login on the full port: the oldest seat of the address with the most gives way.
     keep.push(await loggedIn(stratum.port, 'rig-c', '192.0.2.30'));
     // Its shares are checked all the same, and counted under its name.
-    await until(() => counts.get('rig-a') === 16, `rig-a's 16 shares counted (${counts.get('rig-a')})`);
+    await until(() => counts.get('rig-a') === 16, () => `rig-a's 16 shares counted (${counts.get('rig-a')})`);
     // Once it is gone, its seat is let go.
     a.sock.destroy();
     await until(() => closedSeats.includes('rig-a'), "rig-a's seat let go");
+  } finally {
+    for (const s of keep) s.sock.destroy();
+    await stratum.close();
+  }
+});
+
+test('a held connection that gives its place is read on until it goes: a share it had sent and the pool had not read is checked and counted too', async () => {
+  const { startStratum } = await import('../src/shear_login.js');
+  const { node } = devNode();
+  const LONG = 'r'.repeat(8 * 1024 * 1024);
+  const counts = new Map();
+  const stats = { login(worker) { counts.set(worker, 0); return { share: () => counts.set(worker, counts.get(worker) + 1), close: () => {} }; } };
+  const stratum = await startStratum({ node, proxy: 'v2', maxSockets: 3, stats, admit: () => ({ ok: false, reason: LONG }) });
+  const keep = [];
+  try {
+    const a = await loggedIn(stratum.port, 'rig-a', '192.0.2.10');
+    const a2 = await loggedIn(stratum.port, 'rig-a2', '192.0.2.10');
+    const b = await loggedIn(stratum.port, 'rig-b', '192.0.2.20');
+    keep.push(a, a2, b);
+    for (const s of [a, a2]) {
+      s.sock.pause();
+      s.sock.write(Buffer.alloc(SHARE_WIRE * 15, 0x01));
+    }
+    await still(() => counts.get('rig-a') + counts.get('rig-a2'));
+    assert.ok(counts.get('rig-a') < 15, `rig-a is held with shares waiting (${counts.get('rig-a')} checked)`);
+    // One share more, sent while it is held: the pool reads nothing of a held connection, so
+    // this one is sent and not read.
+    a.sock.write(Buffer.alloc(SHARE_WIRE, 0x01));
+    await pause(300);
+    assert.ok(counts.get('rig-a') < 15);
+    // It gives its place. It is answered nothing more, so nothing holds it: the 15 are checked,
+    // and it is read again, so the 16th is too.
+    keep.push(await loggedIn(stratum.port, 'rig-c', '192.0.2.30'));
+    await until(() => counts.get('rig-a') === 16, () => `rig-a's 16 shares counted (${counts.get('rig-a')})`);
+    // It still ends within its second, and takes no place back.
+    await until(() => stratum.room().hanging === 0, 'rig-a let go of', 3_000);
+    assert.equal(stratum.room().live, 3);
+  } finally {
+    for (const s of keep) s.sock.destroy();
+    await stratum.close();
+  }
+});
+
+test('a held connection with no share waiting that gives its place is read at once: a share it sent while held is checked and counted', async () => {
+  const { startStratum } = await import('../src/shear_login.js');
+  const { node } = devNode();
+  const LONG = 'r'.repeat(8 * 1024 * 1024);
+  const counts = new Map();
+  const stats = { login(worker) { counts.set(worker, 0); return { share: () => counts.set(worker, counts.get(worker) + 1), close: () => {} }; } };
+  const stratum = await startStratum({ node, proxy: 'v2', maxSockets: 3, stats, admit: () => ({ ok: false, reason: LONG }) });
+  const keep = [];
+  try {
+    const a = await loggedIn(stratum.port, 'rig-a', '192.0.2.10');
+    const a2 = await loggedIn(stratum.port, 'rig-a2', '192.0.2.10');
+    const b = await loggedIn(stratum.port, 'rig-b', '192.0.2.20');
+    keep.push(a, a2, b);
+    // One share at a time, as a miner sends them, each counted before the next: until one is
+    // not. The pool then holds rig-a for its unread answers with no share of it waiting, and
+    // that last share is sent and not read.
+    a.sock.pause();
+    let n = 0;
+    for (;;) {
+      assert.ok(n < 40, 'rig-a is held before 40 shares');
+      a.sock.write(Buffer.alloc(SHARE_WIRE, 0x01));
+      const end = Date.now() + 1_500;
+      while (counts.get('rig-a') === n && Date.now() < end) await pause(10);
+      if (counts.get('rig-a') === n) break;
+      n += 1;
+    }
+    assert.ok(n >= 1 && stratum.room().queued > 0, `held after ${n} shares, answers wait in the pool`);
+    await pause(300);
+    assert.equal(counts.get('rig-a'), n);
+    // It gives its place: it is read again at once, so the share it sent while held is counted.
+    keep.push(await loggedIn(stratum.port, 'rig-c', '192.0.2.30'));
+    await until(() => counts.get('rig-a') === n + 1, 'the share rig-a sent while held is counted');
+    await until(() => stratum.room().hanging === 0, 'rig-a let go of', 3_000);
+    assert.equal(stratum.room().live, 3);
   } finally {
     for (const s of keep) s.sock.destroy();
     await stratum.close();

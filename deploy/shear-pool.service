@@ -40,8 +40,13 @@ RestartSec=2
 # node) is a setting to fix: stop, do not loop.
 RestartPreventExitStatus=2
 # A stop tells the node above of the shares the pool still holds, for up to 60 seconds
-# (pool/src/shear_boot.js STOP_HELD_MS), and then writes its files: it is given 90.
+# (pool/src/shear_boot.js STOP_HELD_MS), and then writes its files: it is given 90. (A proof
+# check the supply replay's thread is in the middle of is waited for first.)
 TimeoutStopSec=90
+# The stop is told to the pool alone. The pool ends its own verifier processes, in its order;
+# told at the same moment, a verifier that checks a block's proofs would end first and the pool
+# would check them again itself before it stops.
+KillMode=mixed
 # The pool's own bounds: up to 1 GiB of pickup boxes (shear_box.js BOX_BYTES_MAX), 1 GiB of heap
 # for the supply replay's thread (shear_supply.js SUPPLY_HEAP_MB), and on the pool's own thread
 # what its node may hold: up to 192 MiB of open transactions (crypto/qr/mempool.js
@@ -52,11 +57,17 @@ TimeoutStopSec=90
 # holding up to 192 KiB of what its miner sent and the pool has not read (64 KiB in Node's
 # stream and 128 KiB in the kernel's receive buffer, which is counted to this unit), about
 # 975 MiB; and the hash's own threads the port's checks hash on several at once (four, each with
-# a RandomX cache and a scratchpad: crypto/shear_hash.js hashBatchNowBytes), 520 MiB:
-# 4887 MiB in all.
+# a RandomX cache and a scratchpad: crypto/shear_hash.js hashBatchNowBytes), 520 MiB; and the
+# proof verifier's processes, which the pool starts and which are counted to this unit: a
+# block's list check, two single checks and the one the supply replay's thread waits for, at
+# about 1 GiB each where the proof is a batch of 8 (pool/src/shear_boot.js
+# POOL_VERIFIERS_AT_ONCE, POOL_VERIFIER_MIB; estimated from the verifier's own figures, not yet
+# measured on a pool), 4096 MiB; and the payments the pool's node asked the nodes it dials for
+# and keeps until their check, one answer for each of up to 17 nodes, 816 MiB:
+# 9799 MiB in all.
 MemoryAccounting=yes
-MemoryHigh=5120M
-MemoryMax=5632M
+MemoryHigh=10240M
+MemoryMax=10752M
 OOMPolicy=kill
 # The pool's memory holds each miner's address beside its worker name, and opened fee secrets:
 # a crash writes no core file of it, and none of it is swapped to disk.

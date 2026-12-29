@@ -139,7 +139,7 @@ export async function closePeers() {
 // peers in the open goes at once, and a stem waits long for its embargo, unless `limits` say
 // otherwise. `log`: a list every node's events are added to, with the node's name. `time`: a
 // peerTime clock the peer layer reads, in place of the machine's.
-export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random, name = `n${open.length}`, log, host, ownMachineGroups = true, time, ownPeers, addrs, proxy, chosen, Peers = QPeers } = {}) {
+export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random, name = `n${open.length}`, log, host, ownMachineGroups = true, time, ownPeers, addrs, proxy, chosen, allBeside, nodeAbove, Peers = QPeers } = {}) {
   const calls = { n: 0 };
   const count = (verify) => (pub, proof) => {
     calls.n += 1;
@@ -168,6 +168,10 @@ export async function peerNode(clock, { limits = {}, node: nodeOpts = {}, random
     ...(addrs ? { addrs } : {}),
     ...(proxy ? { proxy } : {}),
     ...(chosen !== undefined ? { chosen } : {}),
+    // (A node that waits for no proof on its thread, as a pool's does: crypto/qr_named_fetch_peer.test.js.)
+    ...(allBeside !== undefined ? { allBeside } : {}),
+    // (A pool's node names its own node above it: crypto/qr_peer_node_above.test.js.)
+    ...(nodeAbove !== undefined ? { nodeAbove } : {}),
     ...(time ? { now: time.now, timers: time.timers } : {}),
     onEvent: (e) => {
       events.push(e);

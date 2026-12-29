@@ -881,7 +881,8 @@ export class QNode {
   }
 
   // How many such checks may run at once now (2 at the most): each is a process with memory of its
-  // own (binius.js `later.room`).
+  // own (binius.js `later.room`). (A pool's memory sum counts on that 2: pool/src/shear_boot.js
+  // POOL_VERIFIERS_AT_ONCE. A change here is a change there.)
   checksAtOnce() {
     return this.#laterBy?.room?.() === false ? 1 : 2;
   }

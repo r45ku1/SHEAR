@@ -125,6 +125,28 @@ test('a pool behind a Sentinel node refuses a share it has taken, and takes anot
   assert.ok(judged.reason !== 'nonce_seen' && judged.reason !== 'share_seen', JSON.stringify(judged));
 });
 
+test('a share the pool has taken on one connection of a worker is refused on the other one, which goes on', async () => {
+  const clock = newClock();
+  const up = await peerNode(clock);
+  for (let i = 0; i < 3; i++) up.mine();
+  const live = await poolBehind(up, clock);
+  // Two connections, logged in under one name.
+  const one = await rig(live);
+  const two = await rig(live);
+  let bytes = null;
+  shareOnly(() => one.mine(() => {}), one.login.job.bits, (b) => { bytes = b; });
+  one.w.sock.write(bytes);
+  const reply = await one.w.line();
+  assert.equal(reply.ok, true, reply.reason);
+  two.w.sock.write(bytes);
+  assert.deepEqual(await two.w.line(), { ok: false, reason: 'share_seen' });
+  // A share of its own is taken there.
+  two.share();
+  const next = await two.w.line();
+  assert.equal(next.ok, true, next.reason);
+  await settled(() => stemmedShares(up).length === 2, 'the two shares on its node\'s stem');
+});
+
 // A share whose hash meets the block's own work is that block's header. Only the pool can
 // put the block together (it made the job), so it does, and gives it to its Sentinel node.
 // Passed on as a share alone, the block would be lost and a pool's rigs would find none.

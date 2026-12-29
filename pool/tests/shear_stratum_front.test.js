@@ -178,7 +178,7 @@ test('an IPv6 address goes by its /48, an IPv4 one by itself', async () => {
   // An embedded IPv4 tail in a plain IPv6 address is two of its words.
   assert.equal(addressKey('2001:db8:1::192.0.2.7'), 'v6:2001:db8:1');
   // Not addresses at all.
-  for (const bad of ['192.0.2.256', '::ffff:192.0.2.256', '1::2::3', '2001:db8:1:2:3:4:5:6:7', 'fe80::1%', '%eth0', 'v4:1.2.3.4']) assert.equal(addressKey(bad), null, bad);
+  for (const bad of ['192.0.2.256', '::ffff:192.0.2.256', '1::2::3', '2001:db8:1:2:3:4:5:6:7', 'fe80::1%', '%eth0', 'v4:192.0.2.4']) assert.equal(addressKey(bad), null, bad);
 });
 
 test('of addresses with as many seats, the one whose last accepted share is oldest gives way: logging in again buys nothing', async () => {

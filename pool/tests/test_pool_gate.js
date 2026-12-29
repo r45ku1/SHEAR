@@ -87,7 +87,7 @@ function fakePack(root, cfg = {}) {
   writeFileSync(join(top, 'runtime/node'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
   chmodSync(join(top, 'runtime/node'), 0o755);
   writeFileSync(join(top, 'bin/shear-qr-binius-spend'), 'verifier\n');
-  const c = { book: 'shear-mainnet-q1', needProxy: false, syncing: false, slowStop: 0, crash: false, pending: 0, ...cfg };
+  const c = { book: 'shear-mainnet-q1', needProxy: false, syncing: false, slowStop: 0, crash: false, pending: 0, holdMs: 0, ...cfg };
   writeFileSync(join(top, 'pool/src/main.js'), `'use strict';
 const cfg = ${JSON.stringify(c)};
 const fs = require('node:fs');
@@ -105,6 +105,7 @@ if (!vd || !fs.existsSync(vd) || fs.readdirSync(vd).length !== 0) {
   process.exit(2);
 }
 const PROXY = /^PROXY TCP4 (\\d{1,3}\\.){3}\\d{1,3} (\\d{1,3}\\.){3}\\d{1,3} \\d{1,5} \\d{1,5}\\r$/;
+let logins = 0;
 const stratum = net.createServer((s) => {
   let b = '';
   let proxied = false;
@@ -121,6 +122,10 @@ const stratum = net.createServer((s) => {
       }
       if (cfg.needProxy && (env.SHEAR_STRATUM_PROXY !== 'v1' || !proxied)) { s.end('{"ok":false,"reason":"proxy_refused"}\\n'); return; }
       if (env.SHEAR_STRATUM_PROXY === 'v1' && !proxied) { s.end('{"ok":false,"reason":"proxy_refused"}\\n'); return; }
+      // (holdMs: the first login is held that long, as a pool behind its node holds one, and
+      // then told that the pool is syncing; the next is given a job.)
+      logins += 1;
+      if (cfg.holdMs > 0 && logins === 1) { setTimeout(() => s.end('{"ok":false,"reason":"pool_syncing"}\\n'), cfg.holdMs); return; }
       s.end(cfg.syncing ? '{"ok":false,"reason":"pool_syncing"}\\n' : '{"ok":true,"job":{"id":"j"}}\\n');
       return;
     }
@@ -419,6 +424,64 @@ test('the gate\'s login goes through the pack\'s PROXY v1 reader, as behind the 
     const r = k.run([k.tar, '127.0.0.1:30303', join(k.root, 'w')]);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(last(r.stdout).pool_gate, 'pass');
+  } finally {
+    k.done();
+  }
+});
+
+test('the gate\'s login waits as long as a miner does: a login the pool holds to the end of its hold is asked again, and the leg passes', { skip: !linux }, async () => {
+  const { LOGIN_HOLD_MS } = await import('../src/shear_login.js');
+  const { DIAL_MS } = await import('../../sheark-miner/quill/pool.js');
+  // A pool that holds the first login a little longer than its hold, then says it is syncing.
+  const k = legKit({ holdMs: LOGIN_HOLD_MS + 200 });
+  try {
+    const r = k.run([k.tar, '127.0.0.1:30303', join(k.root, 'w')]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(last(r.stdout).pool_gate, 'pass');
+  } finally {
+    k.done();
+  }
+  // And the wait in the script, against the pool's hold and the miner's own wait.
+  const waits = [...readFileSync(gate, 'utf8').matchAll(/no_answer[^\n]*\), (\d+)\);/g)].map((m) => Number(m[1]));
+  assert.deepEqual(waits, [DIAL_MS], 'the login of the gate waits as a miner does');
+  assert.ok(waits[0] >= LOGIN_HOLD_MS + 5_000);
+});
+
+test('the login leg of the gate ends by the clock: ten minutes, however long each login is held', () => {
+  const text = readFileSync(gate, 'utf8');
+  assert.doesNotMatch(text, /for _ in \$\(seq 1 300\); do\n    ans=/);
+  assert.match(text, /LOGIN_END=\$\(\( \$\(date \+%s\) \+ 600 \)\)\n  while \[ "\$\(date \+%s\)" -lt "\$LOGIN_END" \]; do\n    ans=/);
+});
+
+test('a pool that is syncing past the ten minutes fails the leg: its login is asked again until the bound, and no more', { skip: !linux }, () => {
+  const k = legKit({ syncing: true });
+  try {
+    // A stand-in for `date`, first on the leg's PATH: each time it is asked it is 250 s later, so
+    // the ten minutes are over at the third look after the start.
+    const bin = join(k.root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'date'), '#!/bin/sh\nn=$(cat "$0.asked" 2>/dev/null || echo 0)\nn=$((n + 1))\necho "$n" > "$0.asked"\necho $((1800000000 + n * 250))\n');
+    chmodSync(join(bin, 'date'), 0o755);
+    const work = join(k.root, 'w');
+    const r = k.run([k.tar, '127.0.0.1:30303', work], { PATH: `${bin}:${process.env.PATH}` });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.deepEqual(last(r.stdout), { pool_gate: 'fail', step: 'boot', reason: 'a login was not given a job: pool_syncing' });
+    assert.equal(readFileSync(join(bin, 'date.asked'), 'utf8'), '4\n', 'the start, two looks within the ten minutes, one past them');
+    assert.equal(alive(k.poolPid(work)), false, 'the pool is gone when the leg returns');
+  } finally {
+    k.done();
+  }
+});
+
+test('a pool that never answers a login fails the leg: no_answer, once the login has waited its time', { skip: !linux }, () => {
+  // (A minute: longer than the login of the gate waits.)
+  const k = legKit({ holdMs: 60_000 });
+  try {
+    const work = join(k.root, 'w');
+    const r = k.run([k.tar, '127.0.0.1:30303', work]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.deepEqual(last(r.stdout), { pool_gate: 'fail', step: 'boot', reason: 'a login was not given a job: no_answer' });
+    assert.equal(alive(k.poolPid(work)), false, 'the pool is gone when the leg returns');
   } finally {
     k.done();
   }

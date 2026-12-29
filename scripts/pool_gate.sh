@@ -138,6 +138,8 @@ usage() {
 }
 
 # A login is given a job once the pool is caught up with its Sentinel node: up to 10 minutes.
+# It waits 20 s for its answer, as a miner does (sheark-miner/quill/pool.js DIAL_MS): a pool
+# that is just behind its node holds a login for the next job before it answers.
 # Its connection starts with the PROXY v1 line nginx sends, read by the pack's own reader. The
 # miner's address it names is one of the documentation range, put together when it runs: no
 # address but loopback is written in this script.
@@ -150,7 +152,7 @@ s.on("connect", () => s.write("PROXY TCP4 " + from + " 127.0.0.1 40000 " + proce
 s.on("data", (d) => { b += d; const i = b.indexOf("\n"); if (i >= 0) done(b.slice(0, i)); });
 s.on("error", () => done("{\"ok\":false,\"reason\":\"no_connection\"}"));
 s.on("close", () => done("{\"ok\":false,\"reason\":\"hung_up\"}"));
-setTimeout(() => done("{\"ok\":false,\"reason\":\"no_answer\"}"), 15000);'
+setTimeout(() => done("{\"ok\":false,\"reason\":\"no_answer\"}"), 20000);'
 
 # The pack's pool started with nothing of the caller's environment, on ports $ST and $SS, in
 # front of $SENTINEL, with the verifier folder of the work folder; pool.pid names it.
@@ -205,7 +207,8 @@ pool_up() {
   fi
   BOOK=$(curl -fsS --max-time 5 "http://127.0.0.1:$SS/api/stats" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("book"))' 2>/dev/null)
   [ "$BOOK" = shear-mainnet-q1 ] || fail "$STEP" "the stats answer the book '$BOOK', not shear-mainnet-q1"
-  for _ in $(seq 1 300); do
+  LOGIN_END=$(( $(date +%s) + 600 ))
+  while [ "$(date +%s)" -lt "$LOGIN_END" ]; do
     ans=$("$P/runtime/node" -e "$LOGIN" "$ST")
     got=$(printf '%s' "$ans" | python3 -c 'import json,sys
 a = json.load(sys.stdin)

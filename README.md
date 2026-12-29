@@ -8,7 +8,7 @@ Site: https://shear.digital. Docs: https://shear.digital/docs/. Pool: https://po
 
 ## Download
 
-Continuum 11.3.0, Shear Sentinel 11.3.1 and ShearK-Miner 11.2.0 are on the latest release page of this repository, in both of its homes:
+Continuum 11.3.2, Shear Sentinel 11.3.1 and ShearK-Miner 11.2.0 are on the latest release page of this repository, in both of its homes:
 
 - https://git.shear.digital/russell/SHEAR/releases/latest
 - https://github.com/r45ku1/SHEAR/releases/latest
@@ -25,6 +25,8 @@ Continuum 11.3.0, Shear Sentinel 11.3.1 and ShearK-Miner 11.2.0 are on the lates
 | Shear Sentinel (node, with ShearK-Miner) | Windows x64 | `shear-sentinel-11.3.1-win-x64.zip` |
 | ShearK-Miner (miner only) | Linux x64 | `ShearK-Miner-11.2.0-linux-x64.tar.gz` |
 | ShearK-Miner (miner only) | Windows x64 | `ShearK-Miner-11.2.0-win-x64.zip` |
+
+The 11.3.2 wallet files carry 11.3 in their names.
 
 On Linux, Shear Sentinel needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, or newer, or Arch Linux. Debian 12 and Ubuntu 22.04 are not supported in this release. On an older system its packages do not install, and its launcher says so and starts nothing.
 

@@ -27,7 +27,8 @@
 // the pool refused makes no one less quiet. Of the address's connections the oldest goes,
 // whether or not a share of it waits (its shares already read are checked all the same). There
 // is no timer on a quiet miner: it gives way only to a new login on a full port. A connection
-// that has not logged in within loginMs is hung up.
+// that has not logged in within loginMs is hung up; one whose login came in that time and is
+// held (startStratum, behind) waits for its job past it.
 //
 // The shares a connection sends wait in the pool for its turns at the port's checking time
 // (CheckTurns, by address; the addresses that are not proven share one group, the Owner's card
@@ -35,11 +36,13 @@
 // that failed their work within WORK_STRIKE_MS, is refused new connections for WORK_REFUSE_MS,
 // the Owner's card K6-3); while one waits, or while its answers fill its part of the serving
 // space (fairServeBytes), the pool does not read the connection, so what a miner sends is held
-// by the miner's own socket and never thrown away. A connection is hung up only for what no
-// honest miner does: a text line after login, a login past its serving share, more shares at
-// once than the cap allows in a second, or a share that fails its work (`share_work`, after
-// its answer). A hung-up connection is closed within HANG_MS even if it does not read; nothing
-// of it is kept, and it may connect again at once.
+// by the miner's own socket and never thrown away (one that gave its place is answered nothing
+// more, so its answers hold its reading no longer; what it has sent and the pool has not read
+// when its second (HANG_MS) ends goes with it). A connection is hung up only for what no
+// honest miner does: a text line after login, anything sent while its login is held, a login
+// past its serving share, more shares at once than the cap allows in a second, or a share that
+// fails its work (`share_work`, after its answer). A hung-up connection is closed within
+// HANG_MS even if it does not read; nothing of it is kept, and it may connect again at once.
 import net from 'node:net';
 import { availableParallelism } from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -52,6 +55,14 @@ import { JOB_TICK_MS, jobCache, selfHash } from './shear_job.js';
 
 // How long a connection has to send its login line.
 export const LOGIN_MS = 10_000;
+// How long a login that comes while the pool is behind its linked node is held for the job of
+// the block the pool is checking (startStratum, behind). A miner waits 20 s in all for the
+// answer to its login, from the moment it dials, and dials again 5 s after a refusal
+// (sheark-miner/quill/pool.js DIAL_MS and RETRY_MS, the same in every published miner): the
+// hold leaves that wait five seconds for the dial and the way.
+export const LOGIN_HOLD_MS = 15_000;
+// How long at a time the thread answers held logins before it lets other work in (ms).
+export const HOLD_SLICE_MS = 8;
 // How long a connection that is hung up has to take what the pool still sends it.
 export const HANG_MS = 1_000;
 // The Owner's card K6-2: an address is proven for PROVEN_MS after a share the pool took from
@@ -235,8 +246,18 @@ function writeLine(socket, obj, done) {
 }
 
 // ready(): whether the pool may give work now (shear_boot.js: it has its Sentinel node and is
-// not behind it). A worker that logs in while it may not is told `pool_syncing` and hung up on;
-// it can dial again at once.
+// not behind it). A worker that logs in while it may not is told `pool_syncing` and hung up on,
+// unless its login is held (behind, below); it can dial again at once.
+// behind(): whether the pool may give no work only because it is behind its node, with that
+// node linked, and near it (shear_boot.js): it is checking a block the node has named, and
+// will be level in the seconds that takes. A login that comes then is not hung up on: it is
+// held, as a connection not logged in (it has their places on a full port and gives way as
+// they do; no logged-in miner goes for it while it is held), and is given the job of the new
+// tip when the pool may give work again. It is told `pool_syncing` after all when holdMs is
+// over, or at once when behind() is no longer so and the pool still may give none (the node's
+// link went).
+// One that sends anything while it is held is hung up on. Held logins are answered oldest
+// first, HOLD_SLICE_MS at a time. Without behind (the default) no login is held.
 // stats: the pool's counts by worker name (shear_stats.js), or none. A worker is counted from
 // the job it is given, under the name it logged in with and nothing else of its connection.
 // box: the pool's pickup boxes (shear_box.js), or none. With them, the answer to a share the
@@ -260,11 +281,13 @@ const NO_POOL = Buffer.alloc(48);
 // told `hash_fault` and given no job, and the pool tries its own hash (hashCheck, by default
 // shear_job.js selfHash) every hashRecheckMs. goneRoom: the closed connections with shares
 // waiting the port holds (maxSockets).
-export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, admit = null, ready = () => true, stats = null, box = null, fee = null, serveBudget = SERVE_BUDGET, maxSockets = Math.floor(serveBudget / SHARE_WIRE), loginMs = LOGIN_MS, peerMs = () => 0, busyMs = null, jobs = null, proxy = false, addressKeepMs = ADDRESS_KEEP_MS, pendingKeepMs = PENDING_KEEP_MS, pendingRoom = Math.floor(maxSockets / 8), provenMs = PROVEN_MS, refuseMs = WORK_REFUSE_MS, minuteMs = 60_000, strikeMs = WORK_STRIKE_MS, workStrikes = WORK_STRIKES, gonePerAddress = GONE_PER_ADDRESS, goneRoom = maxSockets, onHashFault = () => {}, hashCheck = () => selfHash(node), hashRecheckMs = HASH_RECHECK_MS, hashAhead = nodeAhead(node), aheadWidth = portAheadWidth(availableParallelism()), aheadNow = () => true } = {}) {
+export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, admit = null, ready = () => true, behind = () => false, holdMs = LOGIN_HOLD_MS, stats = null, box = null, fee = null, serveBudget = SERVE_BUDGET, maxSockets = Math.floor(serveBudget / SHARE_WIRE), loginMs = LOGIN_MS, peerMs = () => 0, busyMs = null, jobs = null, proxy = false, addressKeepMs = ADDRESS_KEEP_MS, pendingKeepMs = PENDING_KEEP_MS, pendingRoom = Math.floor(maxSockets / 8), provenMs = PROVEN_MS, refuseMs = WORK_REFUSE_MS, minuteMs = 60_000, strikeMs = WORK_STRIKE_MS, workStrikes = WORK_STRIKES, gonePerAddress = GONE_PER_ADDRESS, goneRoom = maxSockets, onHashFault = () => {}, hashCheck = () => selfHash(node), hashRecheckMs = HASH_RECHECK_MS, hashAhead = nodeAhead(node), aheadWidth = portAheadWidth(availableParallelism()), aheadNow = () => true } = {}) {
   if (!node) throw new Error('pool_node');
   if (!Number.isInteger(serveBudget) || serveBudget < SHARE_WIRE) throw new Error('pool_room');
   if (!Number.isInteger(maxSockets) || maxSockets < 1 || !Number.isInteger(loginMs) || loginMs < 1) throw new Error('pool_room');
   if (!Number.isInteger(pendingRoom) || pendingRoom < 0 || !(provenMs > 0) || !Number.isInteger(workStrikes) || workStrikes < 1) throw new Error('pool_room');
+  if (!Number.isInteger(holdMs) || holdMs < 0) throw new Error('pool_room');
+  if (typeof behind !== 'function') throw new Error('pool_hold');
   if (proxy !== false && proxy !== 'v1' && proxy !== 'v2') throw new Error('pool_proxy');
   const readProxy = proxy === 'v1' ? readProxyV1 : readProxyV2;
   const cache = jobs ?? jobCache(node);
@@ -277,6 +300,9 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
   const sockets = new Set();
   const pending = new Set();
   const hanging = new Set();
+  // Logins held while the pool is behind its node (behind), in the order they came: each
+  // connection -> { at, seat() }. They are among `pending` still.
+  const heldLogins = new Map();
   // Connections that have gone with shares read and not yet checked, at most maxSockets: a
   // share a miner sent is checked though it gave up waiting for the answer.
   let goneWaiting = 0;
@@ -403,6 +429,43 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
       addresses.delete(key);
     }
   };
+  // The held logins, oldest first: each is given its job once the pool may give work, told
+  // `pool_syncing` once the pool is no longer just behind its node or its own time is over,
+  // and held on otherwise. HOLD_SLICE_MS at a time: the rest in the thread's next turn, after
+  // what else waits for it.
+  let heldNext = null;
+  const serveHeld = () => {
+    if (heldLogins.size === 0 || heldNext !== null) return;
+    const may = ready();
+    const wait = !may && behind() === true;
+    const now = performance.now();
+    for (const [socket, h] of heldLogins) {
+      // (Those after it came later.)
+      if (wait && now - h.at < holdMs) return;
+      if (performance.now() - now >= HOLD_SLICE_MS) {
+        heldNext = setImmediate(() => {
+          heldNext = null;
+          // (The job of the tip as it is now, if it has moved again.)
+          if (ready()) {
+            try {
+              cache.tick?.();
+            } catch {
+              // (As in the clock's turn.)
+            }
+          }
+          serveHeld();
+        });
+        return;
+      }
+      heldLogins.delete(socket);
+      if (may) h.seat();
+      else {
+        pending.delete(socket);
+        writeLine(socket, { ok: false, reason: 'pool_syncing' });
+        hangUp(socket);
+      }
+    }
+  };
   // The pool's clock makes the job at a new tip or the minute's start (shear_job.js): no login
   // makes one.
   let hashTried = 0;
@@ -415,6 +478,8 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
         // (A job that throws is a refusal the cache holds.)
       }
     }
+    // (After the job is made: a held login is given the new tip's.)
+    serveHeld();
     if (hashSaid) {
       const now = performance.now();
       if (now - hashTried >= hashRecheckMs) {
@@ -628,6 +693,7 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
     socket.refused = !room;
     sockets.delete(socket);
     pending.delete(socket);
+    heldLogins.delete(socket);
     // One that gives its place is its address's still while its shares wait (finish).
     if (!room) seatOut(socket);
     if (socket.turn && !room) turns.leave(socket.turn);
@@ -637,6 +703,7 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
       turns.hold(socket.turn, false);
       pump();
     }
+    if (room && !socket.destroyed) socket.readOn?.();
     if (socket.destroyed) return;
     hanging.add(socket);
     const timer = setTimeout(() => socket.destroy(), HANG_MS);
@@ -808,9 +875,10 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
       if (seat === null) return;
       seat.share(result, shareWork(result, coinbase));
     };
-    // Read again once nothing of it waits.
+    // Read again once nothing of it waits. (One that gave its place is answered nothing more, so
+    // its unread answers hold its reading no longer either: it is read on until it goes.)
     const reread = () => {
-      if ((!socket.hung || gaveWay()) && frames.length === 0 && !blocked) socket.resume();
+      if ((!socket.hung || gaveWay()) && frames.length === 0 && (!blocked || gaveWay())) socket.resume();
     };
     const answered = () => {
       if (!blocked || socket.hung || socket.writableLength > cap()) return;
@@ -996,6 +1064,9 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
     // (A logged-in one that gave its place to another still has its shares read until it goes:
     // one sent before it saw the pool end is checked as those read before.)
     const gaveWay = () => socket.hung && !socket.refused && phase === 'open';
+    // For hangUp, as it gives its place: with none of its shares waiting it is read again at
+    // once (with some waiting, after the last of them is checked: answerOne).
+    socket.readOn = () => reread();
     // Hung up on for what it sent: one that gave its place is as well, and its shares not
     // checked go with it (on its close it is let go of).
     const sentWrong = () => {
@@ -1009,6 +1080,11 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
     };
     socket.on('data', (chunk) => {
       if (socket.hung && !gaveWay()) return;
+      // A held login is waiting for its job: a miner sends nothing until it has one.
+      if (phase === 'held') {
+        hangUp(socket);
+        return;
+      }
       if (phase === 'proxy') {
         buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
         const got = readProxy(buf);
@@ -1051,56 +1127,69 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
           hangUp(socket);
           return;
         }
-        phase = 'open';
         clearTimeout(loginTimer);
-        pending.delete(socket);
+        // The login's job, or the refusal it is hung up on with.
+        const seatLogin = () => {
+          phase = 'open';
+          pending.delete(socket);
+          // One of an address refused since it came is given no job.
+          if (isRefused(socket.seatKey)) {
+            hangUp(socket);
+            return;
+          }
+          // While the pool cannot hash, a share sent it is work lost: no job is given.
+          if (hashSaid) {
+            writeLine(socket, { ok: false, reason: 'hash_fault' });
+            hangUp(socket);
+            return;
+          }
+          let made = null;
+          try {
+            made = cache.current();
+          } catch {
+            // (The chain could not be read: no job, and the pool goes on.)
+            made = { ok: false, reason: 'chain_unread' };
+          }
+          if (!made.ok) {
+            writeLine(socket, { ok: false, reason: made.reason });
+            hangUp(socket);
+            return;
+          }
+          let openedFee = null;
+          try {
+            openedFee = fee === null ? { ok: true, feeBps: 0, poolCommitment: NO_POOL } : fee.open();
+          } catch {
+            openedFee = null;
+          }
+          if (!openedFee || !openedFee.ok) {
+            writeLine(socket, { ok: false, reason: (openedFee && openedFee.reason) || 'fee_unopened' });
+            hangUp(socket);
+            return;
+          }
+          due = { feeBps: openedFee.feeBps, poolCommitment: openedFee.poolCommitment };
+          template = made.template;
+          block = made.block;
+          if (stats !== null) seat = stats.login(login.worker);
+          worker = login.worker;
+          socket.loginName = login.worker;
+          answer({ ok: true, book, job: { ...made.job, feeBps: due.feeBps, poolCommitment: due.poolCommitment.toString('hex') }, figures: made.figures });
+          makeRoom();
+        };
         if (!ready()) {
+          // Behind its linked node the pool is level again in the seconds a block's check takes:
+          // the login is held for that block's job (behind, above).
+          if (holdMs > 0 && buf.length === 0 && behind() === true) {
+            phase = 'held';
+            heldLogins.set(socket, { at: performance.now(), seat: seatLogin });
+            return;
+          }
+          phase = 'open';
+          pending.delete(socket);
           writeLine(socket, { ok: false, reason: 'pool_syncing' });
           hangUp(socket);
           return;
         }
-        // One of an address refused since it came is given no job.
-        if (isRefused(socket.seatKey)) {
-          hangUp(socket);
-          return;
-        }
-        // While the pool cannot hash, a share sent it is work lost: no job is given.
-        if (hashSaid) {
-          writeLine(socket, { ok: false, reason: 'hash_fault' });
-          hangUp(socket);
-          return;
-        }
-        let made = null;
-        try {
-          made = cache.current();
-        } catch {
-          // (The chain could not be read: no job, and the pool goes on.)
-          made = { ok: false, reason: 'chain_unread' };
-        }
-        if (!made.ok) {
-          writeLine(socket, { ok: false, reason: made.reason });
-          hangUp(socket);
-          return;
-        }
-        let openedFee = null;
-        try {
-          openedFee = fee === null ? { ok: true, feeBps: 0, poolCommitment: NO_POOL } : fee.open();
-        } catch {
-          openedFee = null;
-        }
-        if (!openedFee || !openedFee.ok) {
-          writeLine(socket, { ok: false, reason: (openedFee && openedFee.reason) || 'fee_unopened' });
-          hangUp(socket);
-          return;
-        }
-        due = { feeBps: openedFee.feeBps, poolCommitment: openedFee.poolCommitment };
-        template = made.template;
-        block = made.block;
-        if (stats !== null) seat = stats.login(login.worker);
-        worker = login.worker;
-        socket.loginName = login.worker;
-        answer({ ok: true, book, job: { ...made.job, feeBps: due.feeBps, poolCommitment: due.poolCommitment.toString('hex') }, figures: made.figures });
-        makeRoom();
+        seatLogin();
       }
       else buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
       if (phase !== 'open' || (socket.hung && !gaveWay())) return;
@@ -1144,6 +1233,7 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
       clearTimeout(loginTimer);
       sockets.delete(socket);
       pending.delete(socket);
+      heldLogins.delete(socket);
       hanging.delete(socket);
       // Shares it sent that were read are checked in its turns (ShearK-Miner closes a seat it
       // gave up waiting on), unless it was hung up on for what it sent.
@@ -1200,6 +1290,10 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
         },
         // How many connections not logged in a full port takes past its room.
         pendingRoom,
+        // How many logins it holds for the job of the block the pool is checking (a count).
+        get held() {
+          return heldLogins.size;
+        },
         // How many addresses it holds a record of (a count: never which).
         get addressCount() {
           return addresses.size;
@@ -1213,6 +1307,9 @@ export function startStratum({ node, book = null, host = '127.0.0.1', port = 0, 
           clearInterval(sweeper);
           clearInterval(ticker);
           if (waitTimer !== null) clearTimeout(waitTimer);
+          if (heldNext !== null) clearImmediate(heldNext);
+          heldNext = null;
+          heldLogins.clear();
           for (const s of [...sockets, ...hanging]) s.destroy();
           return new Promise((done) => server.close(() => done()));
         },

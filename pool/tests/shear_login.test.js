@@ -177,9 +177,9 @@ test('the Sentinel node is named as host:port, and an IPv6 address in brackets i
   // The brackets are how the address is written beside a port; the address itself has none.
   assert.deepEqual(sentinelAddress('[::1]:30303'), { host: '::1', port: 30303 });
   assert.deepEqual(sentinelAddress('[fe80::1]:65535'), { host: 'fe80::1', port: 65535 });
-  // No host, no port, a port out of range, or an IPv6 address without its brackets (where
-  // the port begins cannot be told).
-  for (const bad of ['[]:30303', '[::1]', '::1', '::1:30303', ':30303', 'host', 'host:', 'host:0', 'host:65536', 'host:x', '[::1:30303', '::1]:30303']) {
+  // No host, no port, a port out of range, an IPv6 address without its brackets (where
+  // the port begins cannot be told), or a host with a space in it.
+  for (const bad of ['[]:30303', '[::1]', '::1', '::1:30303', ':30303', 'host', 'host:', 'host:0', 'host:65536', 'host:x', '[::1:30303', '::1]:30303', ' host:30303', 'ho st:30303', 'host\t:30303', 'host :30303', '[::1 ]:30303']) {
     assert.throws(() => sentinelAddress(bad), (e) => e.code === 'sentinel_refused', bad);
   }
 });

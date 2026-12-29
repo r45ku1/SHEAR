@@ -76,6 +76,11 @@ def main():
     for path in held:
         if path.startswith(ROOT_DIR):
             tree[path[len(ROOT_DIR):]] = path
+    # A private test (a name that ends in .private.test.js or _private_test.dart) is never
+    # published, so it is never in the tree, by the pool folder or by a named path.
+    for path in sorted(tree):
+        if path.lower().endswith(('.private.test.js', '_private_test.dart')):
+            stop(f'a private test is never in the tree: {tree[path]}')
     for path, why in dropped.items():
         if not isinstance(why, str) or len(why) < 12:
             stop(f'dropped with no reason: {path}')

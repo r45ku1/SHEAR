@@ -789,9 +789,14 @@ export class QPeers {
   // port }], from): addresses a peer at address `from` told of }.
   // proxy: { host, port } of a SOCKS5 proxy every dial goes through (the peer's name is given
   // to the proxy as written, and is not looked up here), or null.
+  // allBeside: off unless asked, and only a pool asks (pool/NODE-FILES.md). A node with the ways
+  // to check proofs beside its thread (QNode.proofLater, proofsAhead) then waits for no proof on
+  // its thread in two more places: a payment a block names and the node asked for (#onNamed) is
+  // checked beside the thread as one told in the open is, and a block in short form of which
+  // the node lacks a payment is left to a sync, whose proofs are checked as a list (#assemble).
   constructor({
     node, host = '127.0.0.1', port = 0, now = () => Date.now(), random = () => randomInt(2 ** 32) / 2 ** 32,
-    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ownPeers = [], addrs = null, proxy = null, chosen = false, unheld = [], ...other
+    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) }, limits = {}, onEvent = () => {}, ownMachineGroups = false, ownPeers = [], addrs = null, proxy = null, chosen = false, unheld = [], allBeside = false, nodeAbove = null, ...other
   } = {}) {
     if (!node || typeof node.acceptBlock !== 'function' || Object.keys(other).length > 0) throw new Error('qr_peers');
     if (addrs !== null && (typeof addrs?.port !== 'function' || typeof addrs.give !== 'function' || typeof addrs.heard !== 'function')) throw new Error('qr_peers');
@@ -906,6 +911,16 @@ export class QPeers {
     };
     if (!Array.isArray(unheld) || !unheld.every(here)) throw new Error('qr_peers');
     this.unheld = new Set(unheld);
+    if (typeof allBeside !== 'boolean') throw new Error('qr_peers');
+    this.allBeside = allBeside;
+    // nodeAbove: the key ('host:port') of a pool's own node above it, or null; only a pool
+    // names one (pool/NODE-FILES.md). While that node is linked, what another peer itself
+    // names or gives is not taken: a sync is followed of that node alone (#othersLead, #race;
+    // a block of its run may still be asked of another peer, #pump), and a block another
+    // peer gives fresh is not read (#onCompact, #assemble). The pool gives work on the chain its own
+    // node holds.
+    if (nodeAbove !== null && (typeof nodeAbove !== 'string' || nodeAbove === '')) throw new Error('qr_peers');
+    this.nodeAbove = nodeAbove;
     this.epoch = null;
     // Timers of the stem and of what is told later, to be stopped with the node.
     this.waits = new Set();
@@ -1056,6 +1071,16 @@ export class QPeers {
   givenTip() {
     const id = this.node.tip.id;
     return [...this.peers].filter((p) => p.hello && p.given !== null && p.given.equals(id)).map((p) => p.key);
+  }
+
+  // Whether blocks that go on this node's tip have come from a peer and wait to be taken: their
+  // proofs are being checked beside the thread (#proofsAhead), or they are taken a few at a
+  // time (#rest). Read only: nothing of a sync or of what is asked of a peer reads it. (For a
+  // pool, pool/NODE-FILES.md: a block a worker of the pool finds in those seconds is at a height the
+  // chain has a block for already.)
+  checkingAhead() {
+    const s = this.sync;
+    return Boolean(s && s.mode === 'extend' && (s.checking || s.resting) && this.node.height === s.fork + s.next);
   }
 
   // Whether the connection of this key has made up what it owed from its start
@@ -1865,6 +1890,10 @@ export class QPeers {
       s.out.delete(peer);
       if (s.lead === peer) s.lead = null;
       this.#syncOn();
+    } else if (this.nodeAbove !== null && peer.key === this.nodeAbove) {
+      // (A pool's node above went, with no sync on: the other peers may lead now, and one
+      // that named more before is asked at once, not at its next word.)
+      this.#consider();
     }
   }
 
@@ -2238,10 +2267,37 @@ export class QPeers {
     }
   }
 
+  // A pool's own node above it (nodeAbove) is linked.
+  #aboveLinked() {
+    if (this.nodeAbove === null) return false;
+    for (const p of this.peers) if (p.key === this.nodeAbove && p.hello && !p.gone) return true;
+    return false;
+  }
+
+  // This sync is not one of the node above alone, while that node is linked: a peer beside it
+  // was asked for its headers, or leads. (Never so on a node that names no node above. By the
+  // leader's key: the node above may have gone and be linked anew while its blocks are checked.)
+  #othersLead(s) {
+    if (!this.#aboveLinked()) return false;
+    if (s.phase === 'headers') return [...s.heads.keys()].some((p) => p.key !== this.nodeAbove);
+    // (A run of the node above whose leader went: kept while its blocks are checked or taken,
+    // which needs no peer. Past that it is asked of the node above anew, as that node is now:
+    // its tip may be another, and the run would else be left to the seeds that are on it.)
+    return s.leadKey !== this.nodeAbove || (s.lead === null && !s.checking && !s.resting);
+  }
+
   #considerSync() {
+    // (A pool's node, its node above linked: a sync begun with another peer ends here, with
+    // what was being checked for it, and no one is at fault or passed over for it. The next
+    // one asks the node above alone, #race.)
+    if (this.sync && this.#othersLead(this.sync)) {
+      const s = this.sync;
+      this.sync = null;
+      this.#aheadEnd(s);
+    }
     // (A sync whose blocks wait for work ahead, while the node has moved another way: the work
     // is given up now, also where no further block of the sync is to come, #take.)
-    if (this.sync && this.sync.phase !== 'headers' && this.#movedOn(this.sync)) return this.#syncEnd();
+    if (this.sync && this.sync.phase !== 'headers' && this.#movedOn(this.sync)) return this.#syncEnd(null, true);
     if (this.sync) return this.sync.phase === 'headers' ? this.#race() : this.#pump();
     this.sync = {
       phase: 'headers', heads: new Map(), open: true, whole: false,
@@ -2290,7 +2346,9 @@ export class QPeers {
     let wait = null;
     if (s.open) {
       // (A peer whose run this sync has already is not asked for it again.)
-      const named = [...this.peers].filter((p) => p.hello && !p.asked && !p.gone && !s.heads.has(p) && p.tip.work > this.node.work && p.stuck !== hex(p.tip.id));
+      // (A pool's node asks its node above alone while that node is linked, nodeAbove.)
+      const above = this.#aboveLinked();
+      const named = [...this.peers].filter((p) => p.hello && !p.asked && !p.gone && !s.heads.has(p) && p.tip.work > this.node.work && p.stuck !== hex(p.tip.id) && (!above || p.key === this.nodeAbove));
       named.sort((a, b) => this.#dialledFirst(a, b) || (b.tip.work > a.tip.work ? 1 : b.tip.work < a.tip.work ? -1 : 0));
       let came = [...s.heads.keys()].filter((p) => !p.outbound).length;
       for (const p of named) {
@@ -2749,13 +2807,18 @@ export class QPeers {
   // The sync is over. Where it ended with the node still short of the work named, the peer
   // whose headers it followed (when not at fault) and the peers that had not what they were
   // asked for are left alone until their tips move.
-  #syncEnd(fault = null) {
+  // moved: the sync ends because this node moved another way (#movedOn). A pool's node above
+  // is then not passed over for its tip: it is the one peer asked while it is linked
+  // (nodeAbove), and its chain is asked for again at once.
+  #syncEnd(fault = null, moved = false) {
     const s = this.sync;
     this.sync = null;
     this.#aheadEnd(s);
     if (this.node.work < s.claimed) {
-      if (s.lead && !fault) s.lead.stuck = s.tip;
-      for (const p of s.out) if (!p.gone) p.stuck = hex(p.tip.id);
+      if (s.lead && !fault && !(moved && s.leadKey === this.nodeAbove)) s.lead.stuck = s.tip;
+      // (A pool's node above is marked by the line before alone, at the run's tip: at a tip it
+      // has named since, it is asked at once.)
+      for (const p of s.out) if (!p.gone && p.key !== this.nodeAbove) p.stuck = hex(p.tip.id);
     }
     if (fault && s.lead) this.#fault(s.lead, fault);
     return this.#consider();
@@ -2774,6 +2837,8 @@ export class QPeers {
 
   // Ask for blocks: every peer that is on the chain and is asked nothing now, for a stretch.
   #pump() {
+    // (A pool's node: a run that is the node above's no more is not asked on, #othersLead.)
+    if (this.#othersLead(this.sync)) return this.#considerSync();
     const s = this.sync;
     const total = s.run.length;
     const { maxBlocksAsk, askBytes, syncAheadBytes } = this.limits;
@@ -3214,7 +3279,7 @@ export class QPeers {
     // (The proofs of the blocks next in order are being checked ahead, or the node has just
     // taken some: they are taken when that ends, #proofsAhead, #rest.)
     // (Unless the node moved meanwhile, a block came another way: the work is given up now.)
-    if (this.#movedOn(s)) return this.#syncEnd();
+    if (this.#movedOn(s)) return this.#syncEnd(null, true);
     if (s.checking || s.resting) return this.#pump();
     if (s.mode === 'replace') {
       while (s.have.has(s.front)) s.front += 1;
@@ -3249,7 +3314,7 @@ export class QPeers {
       let r = { ok: true };
       if (s.mode === 'extend') {
         // The node moved while it was asking (a block came another way): start again.
-        if (this.node.height !== s.fork + s.next) return this.#syncEnd();
+        if (this.node.height !== s.fork + s.next) return this.#syncEnd(null, true);
         if (ahead) {
           // Their proofs are checked and the hashes of their seats made ahead first
           // (#proofsAhead), once.
@@ -3467,6 +3532,9 @@ export class QPeers {
     peer.known.add(hex(id));
     peer.tip = { id, height: msg.height, work: msg.work };
     peer.given = null;
+    // (A pool's node, its node above linked, takes no block another peer gives of itself: it
+    // is not read, and nothing is charged for it. The tip it names is kept, above. nodeAbove.)
+    if (peer.key !== this.nodeAbove && this.#aboveLinked()) return undefined;
     // One thing at a time with each peer: what is passed over now is caught up by a sync.
     if (peer.pending || peer.asked) return undefined;
     // The header's work is checked from this peer's time. With none left the block is not
@@ -3513,11 +3581,25 @@ export class QPeers {
   }
 
   #assemble(peer) {
+    // (A pool's node: a block another peer gave while the link to the node above was gone,
+    // still being put together when that node is linked again, is not taken. No fault, and
+    // the peer is free for the next thing. nodeAbove, #onCompact.)
+    if (peer.key !== this.nodeAbove && this.#aboveLinked()) {
+      peer.pending = null;
+      return this.#consider();
+    }
     const p = peer.pending;
     const want = { shares: [], seats: [], txs: [] };
     p.shares.forEach((s, i) => { if (s === null) want.shares.push(i); });
     p.seats.forEach((s, i) => { if (s === null) want.seats.push(i); });
     p.txs.forEach((tx, i) => { if (tx === null) want.txs.push(i); });
+    // A node that waits for no proof on its thread (`allBeside`) and lacks a payment of the block
+    // does not ask for it to take the block here: the block is left to a sync, which checks its
+    // proofs as a list beside the thread (#take, #proofsAhead).
+    if (want.txs.length > 0 && this.allBeside && this.node.checksAhead) {
+      peer.pending = null;
+      return this.#consider();
+    }
     if (want.shares.length || want.seats.length || want.txs.length) {
       // How long the answer may be: the header says how many bytes the block's transactions
       // are (its template, checked against it in #onCompact), and the node knows those it
@@ -3638,6 +3720,10 @@ export class QPeers {
   // `block`: its header and its list ({ header, next }).
   #askNamed(peer, block) {
     if (peer.gone || !peer.hello || peer.asked || peer.pending || block.next.length === 0) return undefined;
+    // (A node that keeps what it asked for until its check, `allBeside`: not while some of an
+    // earlier answer of this peer still waits. So one answer's worth at most waits for a peer:
+    // no more than a fresh block counts, peerNamedMost.)
+    if (peer.later.some((y) => y.sure === true)) return undefined;
     const id = headerId(block.header);
     if (this.node.height === 0 || !this.node.tip.id.equals(id)) return undefined;
     const held = new Set(this.node.mempool.shown(this.#seesOf(peer)).map((e) => e.id));
@@ -3736,7 +3822,8 @@ export class QPeers {
     }
     for (const x of got) {
       if (peer.gone) break;
-      this.#openRead(peer, x, true, true);
+      // (A node that waits for no proof on its thread, `allBeside`: 'named', not true, #openRead.)
+      this.#openRead(peer, x, true, this.allBeside ? 'named' : true);
     }
     return this.#consider();
   }
@@ -5526,7 +5613,8 @@ export class QPeers {
   // as the headers of a sync are: kept, it could be past what is kept and dropped, and it
   // is never asked for again (CA P3-4). The asking bounds it: one at a time, no more than a
   // fresh block counts, each at a place the block's list names.
-  // told: as in #stemRead. (What a block waits for is checked here at once; `asked` 'held', the
+  // told: as in #stemRead. (What a block waits for is checked here at once, unless the node waits for
+  // no proof on its thread, `allBeside`; `asked` 'held', the
   // answer to getHeld, is not.)
   #openRead(peer, x, first, asked = false, told = null) {
     const { kind, wire, value, id } = x;
@@ -5557,9 +5645,13 @@ export class QPeers {
         return shareFault(early.reason) ? this.#fault(peer, `share:${early.reason}`) : undefined;
       }
     }
+    // (`asked` 'named': a `named` answer at a node that waits for no proof on its thread,
+    // `allBeside`. It is checked beside the thread in its turn, and kept until then whatever room
+    // is left for what is kept: it is never asked for again. One answer's worth at most waits for
+    // each peer, #askNamed.)
     const beside = this.#beside(kind) && asked !== true;
     if (beside && told === null) {
-      if (peer.checking) return first ? this.#keep(peer, x) : null;
+      if (peer.checking) return first ? this.#keep(peer, x, asked === 'named') : null;
       const early = this.#early(sees, value, id);
       this.#hasIt(peer, id);
       if (early === null) return this.#checkBeside(peer, x, first, (r) => this.#openRead(peer, x, true, asked, r));
@@ -5593,12 +5685,15 @@ export class QPeers {
   // know it: whoever has it may send it to the node again).
   // (A stem is kept the same way, and only while the connection owes what it started
   // with: #stemRead. The peer is not taken to know a stem, kept or read.)
-  #keep(peer, x) {
+  // sure: kept whatever room is left (what this node asked for, #openRead 'named'), and it
+  // takes none of that room: the room is for what a peer sends unasked, and what the node asked
+  // for has its own bound (#askNamed).
+  #keep(peer, x, sure = false) {
     if (peer.later.some((y) => y.id === x.id && y.stem === x.stem)) return undefined;
-    const size = wireSize(x.wire);
-    if (peer.later.length >= this.limits.unreadKeep || peer.laterBytes + size > this.limits.unreadKeepBytes) return x.stem ? this.#stemUnread(peer, x.kind) : this.#unread(peer, x.kind);
+    const size = sure ? 0 : wireSize(x.wire);
+    if (!sure && (peer.later.filter((y) => y.sure !== true).length >= this.limits.unreadKeep || peer.laterBytes + size > this.limits.unreadKeepBytes)) return x.stem ? this.#stemUnread(peer, x.kind) : this.#unread(peer, x.kind);
     if (!x.stem) peer.known.add(x.id);
-    peer.later.push({ ...x, size });
+    peer.later.push({ ...x, size, ...(sure ? { sure: true } : {}) });
     peer.laterBytes += size;
     this.stats.kept += 1;
     this.onEvent({ type: 'kept', key: peer.key, what: x.kind });

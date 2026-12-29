@@ -437,7 +437,9 @@ describe('x86_64 ISA baseline', () => {
     }
     const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', timeout: 600_000 });
     assert.equal(tracked.status, 0, tracked.stderr);
-    const allowed = new Set(['.github/workflows/wallet-windows.yml', '.github/workflows/wallet-release.yml', '.cargo/config.toml', 'tests/test_isa_baseline.js', 'sentinel/pack/build_windows.sh']);
+    const allowed = new Set(['.github/workflows/wallet-windows.yml', '.github/workflows/wallet-release.yml', '.cargo/config.toml', 'tests/test_isa_baseline.js', 'sentinel/pack/build_windows.sh',
+      // The pool's Windows pack is such a build step too, with the config of the tree it is built in.
+      'pool/pack/build_windows.sh', 'pool/tree/root/.cargo/config.toml']);
     const stray = [];
     for (const rel of tracked.stdout.split('\0').filter(Boolean)) {
       if (allowed.has(rel)) continue;

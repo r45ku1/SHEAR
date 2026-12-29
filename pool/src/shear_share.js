@@ -5,7 +5,8 @@
 // leave.) A pool with no peer layer puts it into its node's own share pool.
 // A share whose hash meets the block's own work is that block's header: the desk puts the
 // block together from the job it came from and gives it to the node (through the peer
-// layer, which tells the Sentinel node). A block the node does not take, as when the tip
+// layer, which tells the Sentinel node; but not while its node checks a block the Sentinel
+// node named: `checking`, below). A block the node does not take, as when the tip
 // has moved, is still offered as a share; why it was not taken is told to the pool's log
 // (`onRefused`): the node's own reason, and nothing of the share's maker. Not the block's id:
 // it is the id of the share that goes on into the open, and a log line's time would tie that
@@ -177,7 +178,12 @@ export function feeSharesFile(dir, io = { writeSync, fsyncSync }) {
 // is given under a fee nobody could claim. A share already worked under a fee whose secret
 // cannot be kept is the miner's all the same (the Owner's card K5-4): it is taken and counted,
 // and that share's fee is lost to the operator.
-export function openShearShares({ node, dir, peers = null, onRefused = null, onFault = null }) {
+// checking(): whether the pool's node is checking a block its Sentinel node named, which goes on
+// the pool's tip (peer.js checkingAhead). A share that is a block is then taken as a share
+// only: the chain has a block at that height already. onAside(n): told of each block set
+// aside so once its share is taken, with their count since the start (for the pool's own log;
+// in no public figure).
+export function openShearShares({ node, dir, peers = null, onRefused = null, onFault = null, checking = null, onAside = null }) {
   // The fees that are open: commitment hex -> { feeBps, secret, kept }. `kept`: the secret
   // is on disk. One for each job that is out, and none after its share or its miner's leaving.
   const opened = new Map();
@@ -185,6 +191,8 @@ export function openShearShares({ node, dir, peers = null, onRefused = null, onF
   // A secret could not be kept, and none has been since; and whether the pool said so.
   let unsaved = false;
   let faultSaid = false;
+  // Blocks taken as shares only while the node checked a named block (checking).
+  let setAside = 0;
   // The shares taken, by their whole header: a share that pays no fee and is sent again is
   // refused (share_seen); one that names a fee is refused by its commitment, closed by then.
   const seen = new Set();
@@ -318,7 +326,17 @@ export function openShearShares({ node, dir, peers = null, onRefused = null, onF
         if (!unsaved) fee.kept = true;
       }
       let result = null;
-      if (block !== null && isBlock(header)) {
+      let aside = false;
+      // (Asked once: the same answer decides both ways below.)
+      const found = block !== null && isBlock(header);
+      if (found && checking !== null) {
+        try {
+          aside = checking() === true;
+        } catch {
+          aside = false;
+        }
+      }
+      if (found && !aside) {
         const whole = { header, coinbase, template, shares: block.shares, seats: block.seats, txs: block.txs, next: block.next };
         // (A block is no stem: it is judged and kept as the node judges any block, if taken.)
         result = keeping(() => (peers ? peers.acceptBlock(whole) : node.acceptBlock(whole)));
@@ -339,6 +357,17 @@ export function openShearShares({ node, dir, peers = null, onRefused = null, onF
         result = peers ? peers.submitShare(bare) : keeping(() => node.submitShare(bare));
       }
       if (result && result.ok) {
+        // (A block set aside is counted, and told to the log, once its share is taken.)
+        if (aside) {
+          setAside += 1;
+          if (onAside !== null) {
+            try {
+              onAside(setAside);
+            } catch {
+              // (A log that cannot be written changes nothing of the share.)
+            }
+          }
+        }
         // The node drops the oldest share at its own cap. A share is on record only while it
         // is still held, so the record stays bounded.
         seen.clear();

@@ -10,9 +10,9 @@ import assert from 'node:assert/strict';
 import { PEER_MSG as T, peerFrame, peerSay, shortBlock, peerNamedMost } from './qr/peer.js';
 import { blockBody, blockTxs, headerId, itemDigest } from './qr/block.js';
 import { MAX_FRESH_BLOCK_BYTES } from './qr/params.js';
-import { wireDecode } from './qr/wire.js';
+import { wireDecode, wireSize } from './qr/wire.js';
 import { shareTopTier } from './qr/share_dag.js';
-import { honestNodeBlock, attackNodeBlock } from './qr/dev_kit.js';
+import { honestNodeBlock, attackNodeBlock, referenceVerifySpend } from './qr/dev_kit.js';
 import { settled, same, newClock, closePeers, peerNode, join, part, rogue, thrownOut, fromBare, peerTime, timeUntil } from './qr_dev/peer_kit.js';
 
 test.after(closePeers);
@@ -45,6 +45,14 @@ async function caughtUp(r) {
   const before = r.asked(T.pong).length;
   r.send({ t: T.ping });
   await settled(() => r.asked(T.pong).length === before + 1, 'the ping answered');
+}
+// What `a` and `b` had to say to each other by now has been said: a spend given to `a` alone
+// and mined by it has gone the whole way round (its block to `b`, and `b` level with it), twice.
+async function caughtUpWith(a, b) {
+  for (let n = 0; n < 2; n++) {
+    a.mine();
+    await settled(() => same(a, b), 'level again');
+  }
 }
 // A sync's helpers, as a rogue that has `x`'s chain gives it.
 const tipOf = (x) => ({ t: T.tip, tip: x.node.tip.id, height: x.node.height, work: x.node.work });
@@ -441,4 +449,171 @@ test('a named answer from a link with no time left for checks is read all the sa
   r.send(peerSay.named(id, [item(h, one)]));
   await settled(() => holdsDigest(n, d) || unreadTx().length > 1, 'the named spend read, or left unread');
   assert.deepEqual([holdsDigest(n, d), unreadTx().length, r.closed, n.faults()], [true, 1, null, []]);
+});
+
+test('a node that waits for no proof on its thread (allBeside) checks the named spends it asked for beside the thread, one at a time, and keeps every one of the answer until its check whatever room is left for what it keeps', async () => {
+  const clock = newClock();
+  const a = await peerNode(clock);
+  // b checks a spend's proof beside its thread (`gate`: one function for each check begun, which
+  // lets it end), and keeps next to nothing of what it has no time to read.
+  const gate = [];
+  const did = { runs: 0 };
+  const proofLater = ({ pub, proof }) => new Promise((done) => { gate.push(() => done(referenceVerifySpend(pub, proof))); });
+  const verifySpend = (pub, proof) => {
+    did.runs += 1;
+    return referenceVerifySpend(pub, proof);
+  };
+  const b = await peerNode(clock, { allBeside: true, limits: { unreadKeep: 1, unreadKeepBytes: 1 }, node: { verifiers: { verifySpend }, proofLater } });
+  await join(a, b);
+  const coins = a.fund(3);
+  await settled(() => same(a, b), 'one chain');
+  const spends = coins.map((coin) => a.spend(coin));
+  for (const spend of spends) assert.deepEqual(a.node.submitTx(spend), { ok: true });
+  const digests = spends.map((spend) => digestOf(a, spend));
+  did.runs = 0;
+  const naming = a.mine();
+  assert.deepEqual(naming.next.map(hex).sort(), [...digests].sort());
+  await settled(() => same(a, b), 'the naming block at b');
+  // One check begun, the two others kept, nothing checked on the thread and nothing held yet.
+  await settled(() => gate.length === 1, 'the first check begun');
+  assert.deepEqual([did.runs, digests.filter((d) => holdsDigest(b, d)).length], [0, 0]);
+  for (let n = 1; n <= 3; n++) {
+    gate[n - 1]();
+    await settled(() => digests.filter((d) => holdsDigest(b, d)).length === n, `spend ${n} held`);
+    if (n < 3) await settled(() => gate.length === n + 1, `check ${n + 1} begun`);
+  }
+  assert.deepEqual([did.runs, gate.length, a.faults(), b.faults()], [0, 3, [], []]);
+  // And its child holds all three.
+  const child = b.mine();
+  assert.deepEqual(child.txs.map((tx) => digestOf(b, tx)).sort(), [...digests].sort());
+});
+
+test('while named spends it asked a peer for still wait for their check, such a node asks that peer for no more: one answer\'s worth waits for a peer at most, no more than a fresh block counts', async () => {
+  const clock = newClock();
+  const a = await peerNode(clock);
+  const gate = [];
+  const proofLater = ({ pub, proof }) => new Promise((done) => { gate.push(() => done(referenceVerifySpend(pub, proof))); });
+  const b = await peerNode(clock, { allBeside: true, limits: { unreadKeep: 1, unreadKeepBytes: 1 }, node: { proofLater } });
+  await join(a, b);
+  const coins = a.fund(5);
+  await settled(() => same(a, b), 'one chain');
+  const spends = coins.map((coin) => a.spend(coin));
+  const digests = spends.map((spend) => digestOf(a, spend));
+  for (const spend of spends.slice(0, 3)) assert.deepEqual(a.node.submitTx(spend), { ok: true });
+  const kept = () => b.events.filter((e) => e.type === 'kept').length;
+  const before = kept();
+  assert.equal(a.mine().next.length, 3);
+  await settled(() => same(a, b) && gate.length === 1 && kept() === before + 2, 'the naming block at b, one spend being checked and two kept');
+  // The next block of that peer has room for none of them and names none. The one after it
+  // holds none either (a block holds what the one before it named) and names them again, and a
+  // fourth. Two of the first answer wait still: b does not ask. (What an answer may be at most
+  // is what any `named` answer may be, peerNamedMost: no more than a fresh block counts.)
+  const none = a.mine({ limit: 1 });
+  assert.deepEqual([none.txs.length, none.next.length], [0, 0]);
+  assert.deepEqual(a.node.submitTx(spends[3]), { ok: true });
+  const next = a.mine();
+  assert.deepEqual([next.txs.length, next.next.map(hex).sort()], [0, digests.slice(0, 4).sort()]);
+  await settled(() => same(a, b), 'the next block at b');
+  // (An answer to an asking would have come by now: the two are on one machine.)
+  await new Promise((done) => { setTimeout(done, 400); });
+  assert.deepEqual([kept(), gate.length, holdsDigest(b, digests[3])], [before + 2, 1, false]);
+  // The check ends and what waited is read (its block has come by now). Then the asking begins
+  // again: a payment that a later block of that peer names is asked for, checked and held.
+  let let_ = 0;
+  const letAll = () => {
+    while (let_ < gate.length) gate[let_++]();
+  };
+  letAll();
+  await caughtUpWith(a, b);
+  letAll();
+  assert.deepEqual(a.node.submitTx(spends[4]), { ok: true });
+  assert.deepEqual(a.mine().next.map(hex), [digests[4]]);
+  await settled(() => {
+    letAll();
+    return holdsDigest(b, digests[4]);
+  }, 'the payment named after the wait is asked for and held');
+  assert.deepEqual([a.faults(), b.faults()], [[], []]);
+});
+
+test('named spends that wait for their check take none of the room for what a peer sends unasked: a spend that peer gives meanwhile is kept, not left unread', async () => {
+  const clock = newClock();
+  const a = await peerNode(clock);
+  const gate = [];
+  const proofLater = ({ pub, proof }) => new Promise((done) => { gate.push(() => done(referenceVerifySpend(pub, proof))); });
+  // (Room for one thing a peer sends unasked.)
+  const b = await peerNode(clock, { allBeside: true, limits: { unreadKeep: 1 }, node: { proofLater } });
+  await join(a, b);
+  const coins = a.fund(4);
+  await settled(() => same(a, b), 'one chain');
+  const spends = coins.map((coin) => a.spend(coin));
+  for (const spend of spends.slice(0, 3)) assert.deepEqual(a.node.submitTx(spend), { ok: true });
+  // (Room for one such thing in number, and for one in bytes too, not for three.)
+  b.peers.limits.unreadKeepBytes = Math.ceil(1.5 * wireSize(item(a, spends[3])));
+  const of = (type) => b.events.filter((e) => e.type === type).length;
+  const before = [of('kept'), of('unread'), of('stem_unread')];
+  assert.equal(a.mine().next.length, 3);
+  await settled(() => same(a, b) && gate.length === 1 && of('kept') === before[0] + 2, 'one named spend being checked and two kept');
+  // A fourth, given by that peer as a wallet's spend is: it waits its turn in the one place.
+  assert.equal(a.peers.submitTx(spends[3]).ok, true);
+  await settled(() => of('kept') + of('unread') + of('stem_unread') > before[0] + before[1] + before[2] + 2, 'the fourth read or left');
+  assert.deepEqual([of('kept'), of('unread'), of('stem_unread')], [before[0] + 3, before[1], before[2]]);
+  for (const end of gate.splice(0)) end();
+});
+
+test('such a node takes a block in short form of which it lacks a spend by a sync, its proofs checked as a list: it asks for no parts and checks nothing on its thread', async () => {
+  const clock = newClock();
+  const a = await peerNode(clock);
+  const gate = [];
+  const did = { runs: 0, lists: [] };
+  const proofLater = ({ pub, proof }) => new Promise((done) => { gate.push(() => done(referenceVerifySpend(pub, proof))); });
+  const proofsAhead = async (items) => {
+    did.lists.push(items.length);
+    return items.length;
+  };
+  const verifySpend = (pub, proof) => {
+    did.runs += 1;
+    return referenceVerifySpend(pub, proof);
+  };
+  const b = await peerNode(clock, { allBeside: true, node: { verifiers: { verifySpend }, proofLater, proofsAhead } });
+  await join(a, b);
+  const coins = a.fund(1);
+  await settled(() => same(a, b), 'one chain');
+  const spend = a.spend(coins[0]);
+  assert.deepEqual(a.node.submitTx(spend), { ok: true });
+  [did.runs, did.lists.length] = [0, 0];
+  const parts = () => b.events.filter((e) => e.type === 'block' && e.asked > 0).length;
+  const asked = parts();
+  // The block that names it: b asks for the spend, and its check does not end.
+  a.mine();
+  await settled(() => same(a, b) && gate.length === 1, 'the naming block at b, the spend being checked');
+  // The block that holds it, in short form: b has no verdict on the spend.
+  assert.equal(a.mine().txs.length, 1);
+  await settled(() => same(a, b), 'the block that holds it at b');
+  assert.deepEqual([did.runs, did.lists, parts() - asked], [0, [1], 0]);
+  for (const end of gate.splice(0)) end();
+  await caughtUpWith(a, b);
+  assert.deepEqual([a.faults(), b.faults()], [[], []]);
+});
+
+test('a node that does not ask for it (allBeside off, as every Sentinel) checks a named spend', async () => {
+  const clock = newClock();
+  const a = await peerNode(clock);
+  const gate = [];
+  const did = { runs: 0 };
+  const proofLater = ({ pub, proof }) => new Promise((done) => { gate.push(() => done(referenceVerifySpend(pub, proof))); });
+  const verifySpend = (pub, proof) => {
+    did.runs += 1;
+    return referenceVerifySpend(pub, proof);
+  };
+  const b = await peerNode(clock, { node: { verifiers: { verifySpend }, proofLater } });
+  await join(a, b);
+  const coins = a.fund(1);
+  await settled(() => same(a, b), 'one chain');
+  const spend = a.spend(coins[0]);
+  assert.deepEqual(a.node.submitTx(spend), { ok: true });
+  did.runs = 0;
+  a.mine();
+  await settled(() => same(a, b), 'the naming block at b');
+  await settled(() => holdsDigest(b, digestOf(a, spend)), 'the named spend held');
+  assert.deepEqual([did.runs, gate.length, b.faults()], [1, 0, []]);
 });

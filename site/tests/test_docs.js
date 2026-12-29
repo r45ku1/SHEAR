@@ -157,7 +157,9 @@ describe('shear.digital/docs', () => {
     assert.doesNotMatch(content, /Wallet pin<\/th><td>0\.33/);
     const readme = fs.readFileSync(path.join(here, '../../README.md'), 'utf8');
     // The README gives the mainnet release (tests/test_readme_mainnet.js holds the rest).
-    assert.match(readme, /Continuum 11\.3\.0, Shear Sentinel 11\.3\.1 and ShearK-Miner 11\.2\.0 are on the latest release page/);
+    // The wallet's version is the wallet's own (kWalletRelease), as tests/test_readme_mainnet.js holds it.
+    const walletRelease = /^const kWalletRelease = '(\d+\.\d+\.\d+)';$/m.exec(fs.readFileSync(path.join(here, '../../wallet/lib/main.dart'), 'utf8'))[1];
+    assert.ok(readme.includes(`Continuum ${walletRelease}, Shear Sentinel 11.3.1 and ShearK-Miner 11.2.0 are on the latest release page`));
     assert.match(readme, /https:\/\/git\.shear\.digital\/russell\/SHEAR\/releases\/latest/);
     assert.doesNotMatch(readme, /Wallet pin|Shear Sentinel v19|product 19\.0|Git tag `v16`|The v19 prebuilt/);
     assert.doesNotMatch(readme, /releases\/tag\/0\.71/);

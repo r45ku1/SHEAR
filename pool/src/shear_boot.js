@@ -27,7 +27,7 @@ import { PROOF_PRUNE_DEPTH } from '../../crypto/qr/block.js';
 import { blockWork, SHARE_VALID_BLOCKS } from '../../crypto/qr/share_dag.js';
 import { BLOCK_INTERVAL_MS } from '../../crypto/qr/difficulty.js';
 import { RESERVE_MAINNET, RESERVE_REGTEST } from '../../crypto/qr/reserve.js';
-import { biniusVerifiers } from '../../crypto/qr/binius.js';
+import { biniusVerifiers, aheadThreads } from '../../crypto/qr/binius.js';
 import { shearHashPow } from '../../crypto/qr/pow.js';
 import { HASH_ANEW } from '../../crypto/qr/ledger.js';
 import { noVerdict } from '../../crypto/qr/verdict.js';
@@ -195,6 +195,12 @@ function ownFolder(dir) {
 }
 const chainFolder = (workDir) => ownFolder(join(workDir, 'chain'));
 
+// The threads the proofs of the blocks the pool's node takes are checked on, beside its own
+// thread (binius.js `ahead`): four at most, and never more than a Sentinel node takes by itself on
+// the same machine. The pool's port, its supply replay and the Sentinel node beside it keep the rest.
+export const POOL_PROOF_THREADS = 4;
+export const poolProofThreads = (cores) => Math.min(POOL_PROOF_THREADS, aheadThreads(cores));
+
 // A public book refuses a clear-witness verifier (ledger.js). The work folder is private: one
 // that anyone else can open is refused (verify_dir_refused), as is a pool with no verifier
 // (verifier_missing).
@@ -206,7 +212,7 @@ function openVerifier(workDir) {
     throw err;
   }
   try {
-    return biniusVerifiers({ bin, workDir });
+    return biniusVerifiers({ bin, workDir, threads: poolProofThreads() });
   } catch (cause) {
     if (cause?.message !== 'qr_binius_workdir') throw cause;
     const err = new Error('verify_dir_refused');
@@ -272,6 +278,48 @@ function checkedVerifier(workDir, natives) {
   return openVerifier(workDir);
 }
 
+// What a pool's node of a real chain is given so that its proofs are checked beside the pool's
+// one thread, as a Sentinel node is given it (sentinel/src/sentinel.js): the proof of a payment
+// its node is given is checked by the verifier program beside the thread (`later`: one at a time,
+// two where the machine has the room), and so are the proofs of the blocks it takes on its tip
+// (`ahead`, on poolProofThreads). The port, the stats service and the link to its Sentinel node
+// are served meanwhile. With the checks ahead the node also makes the hashes of a sync beside
+// the thread, on those same threads (`aheadThreads`): a block's seats four at a time, as the
+// pool made them before. The pool's peer layer is asked for the rest (`allBeside`, below).
+// Still checked on the thread, by the verifier that is waited for, each of them rare; the main
+// ones:
+// - the proofs of a branch that takes the place of blocks the node holds;
+// - a proof of a block that the list check could not count (one it refuses, or every proof of a
+//   list whose check failed), and one past the most a list holds (crypto/qr/node.js
+//   PROOFS_AHEAD_MOST);
+// - the proofs of a run of blocks with less work than the most this node has seen, for which
+//   nothing is checked ahead (crypto/qr/node.js workAhead);
+// - a Reserve action whose period or epoch begins inside the run of blocks being taken, which is
+//   not on the list (crypto/qr/ledger.js proofCheck gives none for it then).
+// And while the node takes a block whose proofs are checked, the pool is behind its Sentinel
+// node: it makes no new job, and a worker that logs in then is held for the job of that block
+// (ready() and behind() below, shear_login.js). Workers that are linked keep the job they have.
+const offThread = (verifier) => ({ proofsAhead: verifier.ahead, aheadThreads: verifier.threads, proofLater: verifier.later });
+// The verifier processes of one pool that can run at once, and the memory one may hold, for the
+// service's memory sum (deploy/shear-pool.service): the list check of a block, two single
+// checks, and the one the supply replay's thread waits for; about 1 GiB each where the proof is
+// a batch of 8 (crypto/qr/binius.js), about a third of that for a plain payment. Estimated from
+// the verifier's own figures, not measured on a pool.
+export const POOL_VERIFIERS_AT_ONCE = 4;
+export const POOL_VERIFIER_MIB = 1024;
+// How many blocks behind its linked node the pool holds a login for the next job, at most.
+export const HOLD_BLOCKS = 3;
+// How long after it said that its seeds are ahead of its linked Sentinel node the pool says so
+// again, while that lasts (`seeds_ahead`): an hour.
+export const SEEDS_AGAIN_MS = 3_600_000;
+// What the pool keeps of that verifier: the end of its checks beside the thread, for a stop, and
+// the count of the verifier processes it started (on the thread and waited for, beside it for
+// one proof, beside it for a list of them).
+const checksOf = (verifier) => ({
+  endChecks: () => verifier.close(),
+  proofRuns: () => ({ thread: verifier.runs, beside: verifier.laterRuns, ahead: verifier.aheadRuns }),
+});
+
 // onDisk: the node keeps its chain in the work folder (`chain`), not in memory: the pool's own
 // node does; the supply replay's thread, which takes only the network, does not.
 function openMainnetIn(workDir, onDisk, seeds, natives) {
@@ -291,6 +339,7 @@ function openMainnetIn(workDir, onDisk, seeds, natives) {
     verifiers: verifier.verifiers,
     proofBytes: verifier.proofBytes,
     proofWire: verifier.proofWire,
+    ...offThread(verifier),
     shareHash: poolShareHash(seeds),
     now: () => BigInt(Date.now()),
     store: onDisk ? new DiskStore({ dir: chainFolder(workDir) }) : new MemoryStore(),
@@ -300,7 +349,7 @@ function openMainnetIn(workDir, onDisk, seeds, natives) {
     // public supply figures are checked from them, from the first block on.
     keepProofs: true,
   });
-  return { node, clock: null };
+  return { node, clock: null, ...checksOf(verifier) };
 }
 
 // A developer chain that a Sentinel node runs (not the developer node): the chain that node
@@ -330,13 +379,14 @@ export function openRegtest(date, verifyDir, { hashKind = hashBackendKind, hqc =
       verifiers: verifier.verifiers,
       proofBytes: verifier.proofBytes,
       proofWire: verifier.proofWire,
+      ...offThread(verifier),
       shareHash: shearHashPow,
       now: () => BigInt(Date.now()),
       store: new MemoryStore(),
       minPrunedWork: 0n,
       keepProofs: true,
     });
-    return { node, clock: null, madeDir: folder.made ? folder.workDir : null, workDir: folder.workDir };
+    return { node, clock: null, madeDir: folder.made ? folder.workDir : null, workDir: folder.workDir, ...checksOf(verifier) };
   } catch (err) {
     if (folder.made) rmSync(folder.workDir, { recursive: true, force: true });
     throw err;
@@ -348,17 +398,21 @@ export function openRegtest(date, verifyDir, { hashKind = hashBackendKind, hqc =
 // (YYYY-MM-DDTHH:MM:SSZ, as that node's --regtest-genesis), or null. Given, the developer book's
 // pool opens a node of that chain (openRegtest) and not the developer node: it needs its
 // Sentinel node, reads the wall clock (no `clock`), and is for the developer book only.
+// seedsAgainMs: how long after the line `seeds_ahead` it is written again while it lasts
+// (SEEDS_AGAIN_MS).
 // redialMs: how often a Sentinel node or seed that is not connected is dialled again. The
 // Sentinel node is also dialled again as soon as its link goes, and after that at growing
 // waits from SENTINEL_CHASE_MS up to redialMs, so a node that restarts is followed at once.
 // stats: { host, port }, where the read-only stats service listens (shear_http.js: this
 // machine only), or null for none. The counts it reads are kept either way.
 // seeds: [{ host, port }], peer ports of other public nodes (Owner GO C-1187). The pool's node
-// dials them too, to hear blocks from them and to count them: the count of node peers at its
-// tip (shear_http.js, nodesOnline) is then of the nodes it can reach. They are for that
-// alone (C-1188). A seed is never a stem edge, so the shares the pool admits go on the stem
-// to its Sentinel node only; and whether the pool gives work is judged against the Sentinel
-// node alone, so a seed that is down, behind, or says it is ahead changes nothing of it.
+// dials them too, to count them and to tell them the pool's blocks: the count of node peers
+// at its tip (shear_http.js, nodesOnline) is then of the nodes it can reach. They are for
+// that alone (C-1188). Blocks are heard from them only while the link to the Sentinel node
+// is down (Owner's ruling of 28 Dec 2026; crypto/qr/peer.js nodeAbove). A seed is never a
+// stem edge, so the shares the pool admits go on the stem to its Sentinel node only; and
+// whether the pool gives work is judged against the Sentinel node alone, so a seed that is
+// down, behind, or says it is ahead changes nothing of it.
 // publicHost: the host the public reaches this pool at, which that service then states to a
 // wallet that checks the pool (shear_http.js), or null.
 // statsDir: the folder the pool's totals (and no worker name) are kept in from one run to the next
@@ -368,7 +422,7 @@ export function openRegtest(date, verifyDir, { hashKind = hashBackendKind, hqc =
 // minute, when the pool's counts are made again.
 // log(line): told of what the pool's owner should read, each a plain object with an `event`
 // (a block the node did not take; counts that could not be written), or null for no log.
-export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy = false, dir = null, fee = null, genesis = null, genesisPay = null, verifyDir = null, sentinel = null, regtestGenesis = null, clock: devClock = null, redialMs = SENTINEL_REDIAL_MS, stats: statsListen = null, publicHost = null, seeds = [], statsDir = null, statsSaveMs = STATS_SAVE_MS, statsNow = () => Date.now(), log = null, keptDir = null, stopHeldMs = STOP_HELD_MS, keptDropMs = KEPT_DROP_MS, keptFaultMs = KEPT_FAULT_MS } = {}) {
+export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy = false, dir = null, fee = null, genesis = null, genesisPay = null, verifyDir = null, sentinel = null, regtestGenesis = null, clock: devClock = null, redialMs = SENTINEL_REDIAL_MS, seedsAgainMs = SEEDS_AGAIN_MS, stats: statsListen = null, publicHost = null, seeds = [], statsDir = null, statsSaveMs = STATS_SAVE_MS, statsNow = () => Date.now(), log = null, keptDir = null, stopHeldMs = STOP_HELD_MS, keptDropMs = KEPT_DROP_MS, keptFaultMs = KEPT_FAULT_MS } = {}) {
   const verdict = poolBookVerdict(book);
   if (!verdict.ok) {
     const err = new Error('book_refused');
@@ -393,6 +447,9 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
   if (opened === null) refuseUnready();
   const { node, clock } = opened;
   const madeDir = opened.madeDir ?? null;
+  // Ends the checks of proofs that run beside the thread (a developer node has none).
+  const endChecks = opened.endChecks ?? (() => {});
+  const proofRuns = opened.proofRuns ?? (() => null);
   // Where the shares held at a stop are kept for the next start (shear_kept.js): the folder
   // named, or mainnet's work folder, beside its chain, when that is one that stays.
   const keptIn = typeof keptDir === 'string' && keptDir !== '' ? keptDir : (mainnet && madeDir === null && typeof opened.workDir === 'string' ? opened.workDir : null);
@@ -441,6 +498,14 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
       // The pool's own node above it, on this machine, is not held off (crypto/qr/peer.js
       // unheld). A node above on another machine, and every seed, is held as any peer is.
       unheld: peerOnThisMachine(upstream.host) ? [upKey] : [],
+      // While that node is linked the pool's node takes blocks from it alone: what a seed
+      // names or gives changes nothing of the chain the pool gives work on (crypto/qr/peer.js
+      // nodeAbove).
+      nodeAbove: upKey,
+      // No proof is waited for on the pool's thread where the node has the way beside it: a
+      // payment a block names, and a block in short form that holds a payment the node lacks
+      // (crypto/qr/peer.js allBeside).
+      allBeside: true,
       onEvent: (e) => {
         if (!e || e.key !== upKey || closed) return;
         if (e.type === 'peer') {
@@ -478,11 +543,26 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
   // With a Sentinel node named, the pool gives work only while it has that node and its own
   // chain is not behind what the node has told it: not lower, and not of less work. A branch
   // of the same height can hold more work, and a job on the tip the node has left is lost work.
+  // (The linked Sentinel node's row among the node's peers, or undefined with the link gone;
+  // and whether a row names more than the pool's node holds. One reading for the three below.)
+  const upRow = () => peers.list().find((p) => p.key === `${upstream.host}:${upstream.port}`);
+  const more = (own) => !(own.height <= node.height && own.work <= node.work);
   const ready = () => {
     if (peers === null) return true;
-    const key = `${upstream.host}:${upstream.port}`;
-    const own = peers.list().find((p) => p.key === key);
-    return own !== undefined && own.height <= node.height && own.work <= node.work;
+    const own = upRow();
+    return own !== undefined && !more(own);
+  };
+  // Whether it may give none only because it is behind that node, linked, by HOLD_BLOCKS blocks
+  // at most (or on a branch of less work at the node's height): it is most likely checking what
+  // the node has named, and a login is held for the job that follows (shear_login.js, behind). A
+  // pool further behind is catching up, which takes longer than a login is held.
+  const behind = () => namedMore() && upRow().height - node.height <= HOLD_BLOCKS;
+  // Whether the linked Sentinel node has named more than the pool's node holds: a block above
+  // the pool's tip, or more work. Not so with the link gone, whatever was named before.
+  const namedMore = () => {
+    if (peers === null) return false;
+    const own = upRow();
+    return own !== undefined && more(own);
   };
   // The node peers at the node's own tip: links of its peer layer (a pool has the one to its
   // Sentinel node), never miner connections. A peer is at the tip when it named it, and also
@@ -515,6 +595,44 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
       // (A log that cannot be written stops nothing.)
     }
   };
+  // The pool stays with its linked Sentinel node whatever its seeds name. It says when a seed
+  // names a height more than HOLD_BLOCKS above where that node is: once when it begins
+  // (`blocks`: how many), and while a linked seed is still that far above, again each
+  // seedsAgainMs with the count as it is then (a seed's height is its own word: a line written
+  // once must not be the last word on a standstill that comes later). It says once that it is
+  // over (`blocks` 0): when no linked seed is that far above AND the Sentinel node has named a
+  // higher block than it did when a seed was last seen so. A seed's link going, a seed naming
+  // less, a block the pool finds: none of these is an end, for the node may stand where it
+  // stood. No address and no id is in the line.
+  let seedsAhead = false;
+  let seedsSaidAt = 0;
+  // (The height the Sentinel node named when a seed was last seen that far above it.)
+  let seedsNodeAt = 0;
+  const seedsWatch = () => {
+    if (closed || peers === null) return;
+    const own = upRow();
+    // (With the link gone nothing is judged: the line is about a node that is linked.)
+    if (own === undefined) return;
+    const seeds = peers.list().filter((p) => p.key !== own.key);
+    // Where the Sentinel node is. Before the line is said: its own word, or the pool's height
+    // where that is higher (a block the pool gave it is not answered, so its word is then of
+    // an older block). Once it is said, its own word alone counts: not a block the pool finds.
+    const at = seedsAhead ? own.height : Math.max(own.height, node.height);
+    const most = Math.max(0, ...seeds.map((p) => p.height - at));
+    if (most > HOLD_BLOCKS) {
+      seedsNodeAt = own.height;
+      if (seedsAhead && performance.now() - seedsSaidAt < seedsAgainMs) return;
+      seedsAhead = true;
+      seedsSaidAt = performance.now();
+      say({ event: 'seeds_ahead', blocks: most });
+      return;
+    }
+    if (!seedsAhead || own.height <= seedsNodeAt) return;
+    seedsAhead = false;
+    say({ event: 'seeds_ahead', blocks: 0 });
+  };
+  const seedsTimer = others.length > 0 ? setInterval(seedsWatch, redialMs) : null;
+  seedsTimer?.unref?.();
   let stats = null;
   let saving = null;
   let unsavedSaid = false;
@@ -658,6 +776,7 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
     if (keptTimer !== null) clearTimeout(keptTimer);
     saveStats();
     if (redial !== null) clearInterval(redial);
+    if (seedsTimer !== null) clearInterval(seedsTimer);
     if (chase !== null) clearTimeout(chase);
     // What the pool holds of its miners' shares and no block holds yet is kept for the next
     // start: what is in the open at its node, what it holds alone (on its stem), and what was
@@ -744,6 +863,10 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
         unkept = true;
       }
     } else if (after.length > 0) say({ event: 'shares_unkept', count: after.length });
+    // (The checks of proofs that still run beside the thread are given up: after the links are
+    // closed, before the chain is, as a Sentinel node stops. The pool waits until their
+    // verifier processes have gone and their work files with them.)
+    await endChecks();
     node.close();
     if (madeDir !== null) rmSync(madeDir, { recursive: true, force: true });
     if (stopFault !== null) throw stopFault;
@@ -756,7 +879,14 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
   // of the stop does not take its place. (Shares that could not be written are in the log by
   // then; a part that failed to close is said nowhere, and the process ends at once.)
   const shutRefused = () => shut().catch(() => null);
-  desk = openShearShares({ node, dir, peers, onRefused: (b) => say({ event: 'block_refused', ...b }), onFault: () => say({ event: 'fee_unsaved' }) });
+  desk = openShearShares({
+    node, dir, peers, onRefused: (b) => say({ event: 'block_refused', ...b }), onFault: () => say({ event: 'fee_unsaved' }),
+    // (With a Sentinel node above only: a pool alone has no block named to it. And only while
+    // that node has named more than the pool holds: level with it, the Sentinel node takes the
+    // worker's block.)
+    checking: peers === null ? null : () => namedMore() && peers.checkingAhead(),
+    onAside: (count) => say({ event: 'block_set_aside', count }),
+  });
   // A pool with a fee opens it anew for every job (shear_login.js). It is opened once here
   // and closed again, so that a rate or a tag no fee can be opened with, or a pool with no
   // folder to keep its fee secrets in, stops as it starts and not at its first miner.
@@ -841,6 +971,7 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
       port,
       admit: (share) => desk.admit(share),
       ready,
+      behind,
       stats,
       box,
       fee: feeDesk,
@@ -850,7 +981,9 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
       // port's checking time is less by all of it, its miners keeping their half.
       busyMs: threadBusyMs,
       // The look ahead hashes on the threads the supply replay's steps hash on: not while one
-      // is on its way (a share's own hash takes no such turn).
+      // is on its way (a share's own hash takes no such turn). The hashes the pool's node makes
+      // there for the blocks it takes are not waited for so: a check can wait for one batch of
+      // them.
       aheadNow: () => supply === null || !supply.stepping,
     });
   } catch (err) {
@@ -876,6 +1009,11 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
     desk,
     peers,
     ready,
+    // The verifier processes started so far, { thread, beside, ahead } (checksOf), or null for
+    // a developer node, which has no verifier program.
+    get proofRuns() {
+      return proofRuns();
+    },
     // The fee every job of this pool names, or none.
     fee: fee === null ? null : { feeBps: fee.feeBps },
     stats,
@@ -890,6 +1028,9 @@ export async function startShearPool({ book, host = '127.0.0.1', port = 0, proxy
     },
     get workSums() {
       return stratum.workSums;
+    },
+    get held() {
+      return stratum.held;
     },
     async close() {
       try {

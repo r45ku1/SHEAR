@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { linkSealedBytes } from './qr/link.js';
 import { PEER_MSG as T, peerFrame, peerSay, peerId, shortBlock, peerChunks, peerPartsMost } from './qr/peer.js';
 import { wireDecode } from './qr/wire.js';
 import { blockBytes } from './qr/ledger.js';
@@ -296,6 +297,31 @@ test('a node asked for parts gives each place once and in order: any other askin
   assert.equal(asker.closed, null);
 });
 
+// What a test's peer sends is held back, and given to its socket in the amounts the test says
+// (as in crypto/qr_peer_bulk.test.js). done(): what it sends from then on goes as it comes.
+function heldBack(r) {
+  const direct = r.socket.write.bind(r.socket);
+  const own = r.socket.write;
+  let waiting = Buffer.alloc(0);
+  r.socket.write = (bytes, done) => {
+    waiting = Buffer.concat([waiting, bytes]);
+    if (typeof done === 'function') done();
+    return true;
+  };
+  return {
+    left: () => waiting.length,
+    give: (n = waiting.length) => {
+      direct(waiting.subarray(0, n));
+      waiting = waiting.subarray(n);
+    },
+    done: () => {
+      if (waiting.length > 0) direct(waiting);
+      waiting = Buffer.alloc(0);
+      r.socket.write = own;
+    },
+  };
+}
+
 test('the parts of a short-form block may be as long as its header says its transactions are, and no longer; what a node holds of answers in pieces is what has come, never more than it may, and the block of a sync comes first', async () => {
   const clock = newClock();
   const PIECE = 256;
@@ -358,9 +384,21 @@ test('the parts of a short-form block may be as long as its header says its tran
   const room = n.peers.joinRoom;
   let past = -Infinity;
   const take = room.take.bind(room);
+  // (Of answers in pieces, that is: what a link holds of a frame that has not all come yet is
+  // held in its connection's own part beside them, #partHeld, and is not what is counted here.)
+  const halves = () => [...n.peers.peers].reduce((sum, p) => sum + (p.part?.own ?? 0), 0);
   room.take = (...x) => {
     take(...x);
-    past = Math.max(past, room.used - n.peers.limits.joinBytes);
+    past = Math.max(past, room.used - halves() - n.peers.limits.joinBytes);
+  };
+  // A peer's pieces, each sent when the one before it is counted: so none is sent in a run that
+  // the system might cut where a connection's part here is smaller than a frame.
+  const inTurn = async (r, list) => {
+    for (const p of list) {
+      const had = n.peers.joining;
+      r.send(p);
+      await settled(() => n.peers.joining === had + p.bytes.length, 'the piece counted');
+    }
   };
   const dropped = () => n.events.filter((e) => e.type === 'join_dropped').map((e) => e.kind);
   // One byte more is no honest answer: its sender goes at the first piece. A node that has
@@ -398,11 +436,11 @@ test('the parts of a short-form block may be as long as its header says its tran
   n.peers.limits.joinBytes = 2 * (answer.length - last);
   const first = await told();
   await settled(() => first.asked(T.getParts).length === 1, 'asked for the transaction');
-  for (const p of pieces.slice(0, -1)) first.send(p);
+  await inTurn(first, pieces.slice(0, -1));
   await settled(() => n.peers.joining === answer.length - last, 'held as it came');
   const second = await told();
   await settled(() => second.asked(T.getParts).length === 1, 'asked for the transaction too');
-  for (const p of pieces.slice(0, -1)) second.send(p);
+  await inTurn(second, pieces.slice(0, -1));
   await settled(() => n.peers.joining === 2 * (answer.length - last), 'both held');
   assert.deepEqual([dropped(), n.faults()], [[], ['chunk']]);
   second.send(pieces.at(-1));
@@ -431,14 +469,23 @@ test('the parts of a short-form block may be as long as its header says its tran
   const each = nextParts[0].total - nextParts.at(-1).bytes.length;
   const fillers = Math.floor(wire.length / each) + 1;
   assert.ok(nextParts.length > 2 && sent.length > 2 && fillers >= 2 && fillers <= 20, `${fillers} peers`);
-  n.peers.limits.joinBytes = 2 * wire.length;
+  // (And what a link holds of a frame that has not all come yet is held in that room too, in
+  // its connection's own part (#partHeld). Every frame is sealed to a kilobyte at least, and the
+  // system may hand one over in two reads: so there is room for such a half of each link at
+  // work here, four at most, and a connection's part holds a sealed piece of the block,
+  // wherever it is cut.)
+  const SEALED = linkSealedBytes(PIECE + 64);
+  assert.ok(fillers + 2 <= 4, `${fillers} peers fill the room`);
+  n.peers.limits.joinBytes = 2 * wire.length + 4 * SEALED;
+  n.peers.limits.maxPeers = Math.floor(n.peers.limits.joinBytes / 2 / SEALED);
+  assert.ok(n.peers.limits.maxPeers >= 16 && n.peers.limits.joinBytes < fillers * each + wire.length, 'the room is still too small for the block beside what the peers hold');
   const filling = [];
   for (let i = 0; i < fillers; i++) {
     const r = await rogue(n);
     filling.push(r);
     r.send(tell);
     await settled(() => r.asked(T.getParts).length === 1, 'asked for the parts');
-    for (const p of nextParts.slice(0, -1)) r.send(p);
+    await inTurn(r, nextParts.slice(0, -1));
     await settled(() => n.peers.joining === (i + 1) * each, 'held');
   }
   assert.ok(n.peers.joining > wire.length && dropped().length === 1);
@@ -447,7 +494,25 @@ test('the parts of a short-form block may be as long as its header says its tran
   await settled(() => full.asked(T.getHeaders).length === 1, 'asked for headers');
   full.send({ t: T.headers, from: h.node.height, headers: [next.header] });
   await settled(() => full.asked(T.getBlocks).length === 1, 'asked for the block');
+  // The block's pieces reach the node cut as a system may cut what it hands over, and at the
+  // worst place first: whole frames while the next piece still has room, then a thousand bytes
+  // of the frame whose piece has none (held in the connection's part until the rest of it has
+  // come), and from there on a thousand bytes at a time, each frame cut at another place.
+  const cut = heldBack(full);
   for (const f of sent) full.raw(f);
+  assert.equal(cut.left(), sent.length * SEALED);
+  // (Without what a link holds of a frame that has not all come: only a whole piece counts.)
+  const inPieces = () => room.used - halves();
+  while (room.used + PIECE <= n.peers.limits.joinBytes) {
+    const had = inPieces();
+    cut.give(SEALED);
+    await settled(() => inPieces() > had, 'the piece counted');
+  }
+  while (cut.left() > 0) {
+    cut.give(Math.min(1000, cut.left()));
+    await pause(2);
+  }
+  cut.done();
   await settled(() => same(n, h), 'taken by the sync');
   const let2 = dropped().slice(1);
   // (Not all of them: an answer that is within its connection's own part is in no one's

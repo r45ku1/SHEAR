@@ -43,7 +43,11 @@
 // {"event":"kept_shares_unread","reason"} for those kept at the last stop; and
 // {"event":"stats_names_unwritten"} when a counts file with names could not be written anew, or
 // {"event":"stats_file","state"} when the counts file found was not used;
-// {"event":"kept_shares_aside","state"} for a kept file set aside at a start before.
+// {"event":"kept_shares_aside","state"} for a kept file set aside at a start before;
+// {"event":"block_set_aside","count"} for a worker's block taken as a share during a check;
+// {"event":"seeds_ahead","blocks"} when a seed is more than 3 blocks above the linked
+// Sentinel node, again each hour while a linked seed is still that far above, and once more,
+// with 0, when that node has named a higher block and no linked seed is more than 3 above it.
 // (pool/README.md says each in full.)
 // SIGTERM or SIGINT closes the pool and exits 0, or 1 where a part of it failed to close or its
 // shares could not be written to their folder; telling its node of the shares it holds may
@@ -164,7 +168,8 @@ function hostPort(raw, refused) {
   if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
   else if (/[:[\]]/.test(host)) host = '';
   const port = at > 0 && /^[0-9]{1,5}$/.test(raw.slice(at + 1)) ? Number(raw.slice(at + 1)) : 0;
-  if (host === '' || port < 1 || port > 65535) {
+  // (A host with a space in it is no host: it could only be dialled in vain.)
+  if (host === '' || /\s/.test(host) || port < 1 || port > 65535) {
     const err = new Error(refused);
     err.code = refused;
     throw err;

@@ -151,6 +151,63 @@ test('while the proofs of a sync are checked the node greets and answers its pee
   assert.equal(n.peers.sync, null);
 });
 
+test('the node says whether blocks for its tip wait to be taken: not before a sync, while their proofs are checked, and no more once a block came another way', async () => {
+  const clock = newClock();
+  const h = await source(clock);
+  const gate = gated();
+  const n = await peerNode(clock, { node: { proofsAhead: gate.proofsAhead } });
+  assert.equal(n.peers.checkingAhead(), false);
+  await join(n, h);
+  await settled(() => gate.lists.length === 1, 'the proofs handed over');
+  assert.deepEqual([n.peers.sync !== null, n.peers.checkingAhead()], [true, true]);
+  // A block of the node's own on its tip: the blocks that wait no longer go there.
+  n.mine();
+  assert.equal(n.peers.checkingAhead(), false);
+  gate.free();
+});
+
+test('a pool\'s node whose node above goes and is linked again while that node\'s blocks are checked keeps the check: nothing is handed over a second time, and the blocks are taken when it ends', async () => {
+  const clock = newClock();
+  const h = await source(clock);
+  const gate = gated();
+  // (With this bound a stretch is asked for only when none waits, so each is a whole one.)
+  const n = await peerNode(clock, { limits: { syncAheadBytes: 1 }, node: { proofsAhead: gate.proofsAhead }, nodeAbove: h.key });
+  await join(n, h);
+  await settled(() => gate.lists.length === 1, 'the proofs handed over');
+  // The three claims are in one block of the stretch that is checked, past the first blocks taken
+  // of it: were the rest of the stretch let go between two takes, they would be checked again.
+  const at = n.node.height;
+  const claims = 1 + Array.from({ length: h.node.height }, (_, i) => h.node.serve(i + 1).body.items.length).indexOf(3);
+  assert.ok(claims > at + PEER.takeBlocks && claims <= at + PEER.maxBlocksAsk, `the claims in block ${claims}, the node at ${at}`);
+  await part(n, h);
+  await join(n, h);
+  await pause(150);
+  assert.deepEqual([gate.lists.length, gate.stops, n.peers.checkingAhead()], [1, 0, true]);
+  // (More than one stretch may come: each has its own check, and none is of the first's blocks again.)
+  await settled(() => {
+    gate.free();
+    return same(n, h);
+  }, 'the blocks taken');
+  assert.deepEqual([gate.stops, n.faults()], [0, []]);
+  assert.deepEqual(kinds(gate).flat(), ['claim', 'claim', 'claim', 'spend', 'spend', 'spend'], 'every proof handed over once');
+});
+
+test('a pool\'s node that took a block of its own while its node above\'s blocks were checked asks that node again: it is on that node\'s chain with no new block and no new link', async () => {
+  const clock = newClock();
+  const h = await source(clock, 1);
+  const gate = gated();
+  const n = await peerNode(clock, { node: { proofsAhead: gate.proofsAhead }, nodeAbove: h.key });
+  await join(n, h);
+  await settled(() => gate.lists.length === 1, 'the proofs handed over');
+  assert.ok(h.node.height >= 2);
+  n.mine();
+  await settled(() => {
+    gate.free();
+    return same(n, h);
+  }, 'the node above\'s chain taken');
+  assert.deepEqual(n.faults(), []);
+});
+
 test('blocks that came are taken when their check ends, though the peer that gave them has gone', async () => {
   const clock = newClock();
   const h = await source(clock);
@@ -1378,6 +1435,32 @@ test('what happens between two takes takes no blocks before their turn and does 
     await settled(() => (goes === 'other' ? other : giver).closed !== null, 'gone');
     assert.deepEqual([asks(giver), blockAsks(giver).length, n.faults()], [1, 1, []], goes);
   }
+});
+
+// (`s.resting` in checkingAhead.)
+test('between two takes the node says that blocks for its tip wait to be taken, with no check of proofs under way', async () => {
+  const clock = newClock();
+  const h = await peerNode(clock);
+  for (let i = 0; i < 12; i++) h.mine();
+  const n = await peerNode(clock, { node: { proofsAhead: async (items) => items.length } });
+  const giver = await rogue(n, { from: '127.0.51.1' });
+  const between = [];
+  let takes = 0;
+  const syncChain = n.node.syncChain.bind(n.node);
+  n.node.syncChain = (run, fetch, opts) => {
+    takes += 1;
+    // As soon as the first blocks are taken, and before the next turn of the loop.
+    if (takes === 1) queueMicrotask(() => between.push([n.node.height, n.peers.sync?.checking, Boolean(n.peers.sync?.resting), n.peers.checkingAhead()]));
+    return syncChain(run, fetch, opts);
+  };
+  giver.send(tipOf(h));
+  await settled(() => asks(giver) === 1, 'asked for headers');
+  giver.send(headersOf(h, 1));
+  await settled(() => blockAsks(giver).length === 1, 'asked for blocks');
+  give(giver, h);
+  await settled(() => same(n, h) && n.peers.sync === null, 'the chain');
+  assert.deepEqual(between, [[4, null, true, true]]);
+  assert.deepEqual([takes, n.peers.checkingAhead(), n.faults()], [3, false, []]);
 });
 
 // (The loop over `gone` in #take.)

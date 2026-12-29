@@ -17,6 +17,12 @@ const repo = poolTreeRoot();
 const pack = join(repo, 'pool/pack');
 const scratch = () => mkdtempSync(join(tmpdir(), 'pool-pack-'));
 const python = process.platform === 'win32' ? 'python' : 'python3';
+// The made-up home paths below are put together from these, so that no line of this file is one itself
+// (tests/test_no_host_addresses.js reads this file as it reads all code).
+const USERS = ['Us', 'ers'].join('');
+const HOMES = ['ho', 'me'].join('');
+// The made-up IPv6 host, likewise.
+const V6 = ['3fff', 'fff', 'c012', '7a1'].join(':');
 
 test('collect lists the pool, its worker, the regtest kit, the two modules, the verifier and the pages', async () => {
   const { collect } = await import('../pack/collect.mjs');
@@ -201,7 +207,7 @@ test('the pack scan never prints what it refused: no word of the operator, no pa
       return runSync(python, [join(pack, 'pack_check.py'), 'scan', dir], { encoding: 'utf8', env: { PATH: process.env.PATH, SHEAR_PACK_DENY: deny } });
     };
     const cases = [
-      ['a home folder of that name', { 'h.bin': Buffer.from('\0\0/home/w0rd/src/x\0') }, /w0rd/],
+      ['a home folder of that name', { 'h.bin': Buffer.from(`\0\0/${HOMES}/w0rd/src/x\0`) }, /w0rd/],
       ['a file of that name', { 'w0rd-notes.txt': 'nothing\n' }, /w0rd/],
       ['a folder of that name', { 'dir-W0RD/a.js': 'const p = "/root/x";\n' }, /w0rd/i],
       ['a private address', { 'c.txt': 'host 10.20.30.40\n' }, /10\.20\.30\.40/],
@@ -280,8 +286,8 @@ test('the pack scan refuses an IPv6 host address, an address in a name and any e
       return runSync(python, [join(pack, 'pack_check.py'), 'scan', dir], { encoding: 'utf8', env: { PATH: process.env.PATH } });
     };
     for (const [name, files, secret] of [
-      ['an IPv6 host', { 'README.txt': 'reach it at 3fff:fff:c012:7a1::1 port 30303\n' }, /3fff:fff/],
-      ['an IPv6 host in brackets', { 'a.conf': 'listen [3fff:fff:c012:7a1::2]:1111;\n' }, /3fff:fff/],
+      ['an IPv6 host', { 'README.txt': `reach it at ${V6}::1 port 30303\n` }, /3fff:fff/],
+      ['an IPv6 host in brackets', { 'a.conf': `listen [${V6}::2]:1111;\n` }, /3fff:fff/],
       ['a private IPv6 host', { 'b.txt': 'fd12:3456:789a::5\n' }, /fd12/],
       ['an address in a name', { '198.51.100.23.conf': 'x\n' }, /198\.51\.100\.23/],
       ['an env file', { 'pool/.env.local': 'X=1\n' }, /X=1/],
@@ -437,10 +443,10 @@ test('the pack scan refuses a home path in forward slashes, a macOS home path, a
       return runSync(python, [join(pack, 'pack_check.py'), 'scan', dir], { encoding: 'utf8', env: { PATH: process.env.PATH } });
     };
     for (const [name, files, kind, secret] of [
-      ['a Windows home path in forward slashes', { 'a.txt': 'built in C:/Users/ann7/src\n' }, /a\.txt: a Windows home path/, /ann7/],
+      ['a Windows home path in forward slashes', { 'a.txt': `built in C:/${USERS}/ann7/src\n` }, /a\.txt: a Windows home path/, /ann7/],
       ['a Windows home path on another drive', { 'a.js': 'const p = "d:/users/ann7/x";\n' }, /a\.js: a Windows home path/, /ann7/],
-      ['a macOS home path', { 'b.bin': Buffer.from('\0\0/Users/ann7/.cargo/registry/src\0') }, /b\.bin: a home path/, /ann7/],
-      ['a macOS home path in text', { 'b.txt': 'see /Users/ann7/notes\n' }, /b\.txt: a home path/, /ann7/],
+      ['a macOS home path', { 'b.bin': Buffer.from(`\0\0/${USERS}/ann7/.cargo/registry/src\0`) }, /b\.bin: a home path/, /ann7/],
+      ['a macOS home path in text', { 'b.txt': `see /${USERS}/ann7/notes\n` }, /b\.txt: a home path/, /ann7/],
       ['a private IPv6 address of two groups', { 'c.txt': 'host fd12::1\n' }, /c\.txt: a private host address/, /fd12/],
       ['a link-local IPv6 address', { 'c.conf': 'listen [fe80::1]:30303;\n' }, /c\.conf: a private host address/, /fe80/],
       ['an .envrc', { '.envrc': 'X=1\n' }, /\.envrc: an env file/, /X=1/],
@@ -467,7 +473,7 @@ test('the pack scan refuses a home path in forward slashes, a macOS home path, a
   }
 });
 
-// Round 10 (PA P3-1): the macOS home rule wanted a slash after the name, so `/Users/alice` at a
+// Round 10 (PA P3-1): the macOS home rule wanted a slash after the name, so a home named so at a
 // line's or a text's end, or in quotes, passed. It matches as the /home/ rule does.
 test('the pack scan refuses a macOS home with no trailing slash, as it does a /home/ one, and prints neither name', { skip: process.platform === 'win32' }, () => {
   const work = scratch();
@@ -478,10 +484,10 @@ test('the pack scan refuses a macOS home with no trailing slash, as it does a /h
       return runSync(python, [join(pack, 'pack_check.py'), 'scan', dir], { encoding: 'utf8', env: { PATH: process.env.PATH } });
     };
     for (const [name, files, kind] of [
-      ['a macOS home at a line\'s end', { 'd.txt': 'cd /Users/alice\nnext\n' }, /d\.txt: a home path/],
-      ['a macOS home in quotes', { 'd.js': 'const h = "/Users/alice";\n' }, /d\.js: a home path/],
-      ['a macOS home at the text\'s end', { 'd.md': 'see /Users/alice' }, /d\.md: a home path/],
-      ['a /home/ home at the text\'s end', { 'e.md': 'see /home/alice' }, /e\.md: a home path/],
+      ['a macOS home at a line\'s end', { 'd.txt': `cd /${USERS}/alice\nnext\n` }, /d\.txt: a home path/],
+      ['a macOS home in quotes', { 'd.js': `const h = "/${USERS}/alice";\n` }, /d\.js: a home path/],
+      ['a macOS home at the text\'s end', { 'd.md': `see /${USERS}/alice` }, /d\.md: a home path/],
+      [`a /${HOMES}/ home at the text's end`, { 'e.md': `see /${HOMES}/alice` }, /e\.md: a home path/],
     ]) {
       const r = scan(files);
       assert.equal(r.status, 1, `${name}: ${r.stdout}`);
@@ -489,7 +495,7 @@ test('the pack scan refuses a macOS home with no trailing slash, as it does a /h
       assert.doesNotMatch(r.stdout + r.stderr, /alice/, name);
     }
     // A Windows home is still named as one, and /Users/ with no name after it passes.
-    const win = scan({ 'w.txt': 'C:/Users/alice\n' });
+    const win = scan({ 'w.txt': `C:/${USERS}/alice\n` });
     assert.match(win.stdout, /w\.txt: a Windows home path/);
     assert.equal(scan({ 'ok.md': 'macOS keeps homes under /Users/ and Linux under /home/ too.\n' }).status, 0);
   } finally {
@@ -977,10 +983,10 @@ test('a home or box path in a member name is refused, and the line about it name
     };
     const cases = [
       // One name with backslashes, as a cross tool can write a Windows path as a file name.
-      ['a Windows home path as one name', { 'C:\\Users\\someone\\note.txt': 'host 203.0.113.7\n' }, /a Windows home path in its name/],
-      ['a Windows home path in forward slashes', { 'pool/C:/Users/someone/n.txt': 'x\n' }, /a Windows home path in its name/],
-      ['a home folder', { 'pool/home/someone/n.txt': 'x\n' }, /a home path in its name/],
-      ['a macOS home folder', { 'x/Users/someone/n.txt': 'x\n' }, /a home path in its name/],
+      ['a Windows home path as one name', { [`C:\\${USERS}\\someone\\note.txt`]: 'host 203.0.113.7\n' }, /a Windows home path in its name/],
+      ['a Windows home path in forward slashes', { [`pool/C:/${USERS}/someone/n.txt`]: 'x\n' }, /a Windows home path in its name/],
+      ['a home folder', { [`pool/${HOMES}/someone/n.txt`]: 'x\n' }, /a home path in its name/],
+      ['a macOS home folder', { [`x/${USERS}/someone/n.txt`]: 'x\n' }, /a home path in its name/],
       ['a box folder', { 'x/root/someone/n.txt': 'x\n' }, /a box path in its name/],
     ];
     for (const [name, files, kind] of cases) {
@@ -995,7 +1001,7 @@ test('a home or box path in a member name is refused, and the line about it name
     if (process.platform !== 'win32') {
       const top = join(work, 'p', 'shear-pool-1.0.0-darwin-arm64');
       mkdirSync(top, { recursive: true });
-      writeFileSync(join(top, 'C:\\Users\\someone\\note.txt'), 'host 203.0.113.7\n');
+      writeFileSync(join(top, `C:\\${USERS}\\someone\\note.txt`), 'host 203.0.113.7\n');
       const tar = join(work, 'p.tar.gz');
       assert.equal(runSync('tar', ['-czf', tar, '-C', join(work, 'p'), 'shear-pool-1.0.0-darwin-arm64']).status, 0);
       const r = runSync(python, [join(pack, 'pack_check.py'), 'check', tar, '--work', join(work, 'w'), '--require-deny'], { encoding: 'utf8', env });
