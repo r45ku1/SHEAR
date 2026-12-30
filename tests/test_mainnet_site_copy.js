@@ -377,10 +377,10 @@ const ASSETS = [
 ];
 
 describe('the public pages name the published versions', () => {
-  it('the tree is Sentinel 11.3.1, wallet 11.3.3 and miner 11.2.0', () => {
+  it('the tree is Sentinel 11.3.1, wallet 11.3.3 and miner 11.3.4', () => {
     assert.equal(JSON.parse(read('sentinel/package.json')).version, VERSIONS['Shear Sentinel']);
-    assert.equal(JSON.parse(read('sheark-miner/quill/package.json')).version, VERSIONS['ShearK-Miner']);
-    // (The pages still name the wallet of 11.3.0: they follow when this one is published.)
+    assert.equal(JSON.parse(read('sheark-miner/quill/package.json')).version, '11.3.4');
+    // (The pages still name the wallet of 11.3.0 and the miner of 11.2.0: they follow when these are published.)
     assert.match(read('wallet/pubspec.yaml'), /^version: 11\.3\.3\+\d+$/m);
   });
 

@@ -16,6 +16,7 @@ export function dialNode({ host, port, book, timeoutMs = DIAL_MS }) {
     let opened = false;
     let closed = null;
     let tip = null;
+    let onTip = null;
     const tipWaiting = [];
     const answers = [];
     const waiting = [];
@@ -46,6 +47,7 @@ export function dialNode({ host, port, book, timeoutMs = DIAL_MS }) {
           }
           if (msg !== null && typeof msg === 'object' && msg.t === M.tip) {
             tip = msg;
+            if (typeof onTip === 'function') onTip(msg);
             for (const w of tipWaiting.splice(0)) w(msg);
             return;
           }
@@ -78,6 +80,8 @@ export function dialNode({ host, port, book, timeoutMs = DIAL_MS }) {
       },
       // The first tip, or null once the link is closed.
       firstTip: () => (tip !== null ? Promise.resolve(tip) : closed !== null ? Promise.resolve(null) : new Promise((r) => tipWaiting.push(r))),
+      // Called when a tip arrives, including one that arrives while a search is hashing.
+      watchTip: (fn) => { onTip = fn; },
       get closed() {
         return closed;
       },

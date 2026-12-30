@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { parseMinerLogin } from '../../crypto/qr/miner_login.js';
+import { THREADS_MAX } from './machine.js';
 import { QR_REGTEST_BOOK, pinnedGenesis } from '../../crypto/qr/params.js';
 import { NETWORKS, DEFAULT_NETWORK, parseHostPort, parseClaimKey, defaultDatadir, SentinelConfigError } from '../../sentinel/src/config.js';
 
@@ -11,7 +12,8 @@ const bad = (text) => { throw new MinerConfigError(text); };
 export const DEFAULT_WORKER = 'sheark';
 export const SHARES_FILE = 'sheark-shares.jsonl';
 
-const FLAGS = Object.freeze({ '--network': 'value', '--node': 'value', '--pool': 'value', '--tls': 'flag', '--pickup-key': 'value', '--pickup-key-file': 'value', '--pool-api': 'value', '--max-fee': 'value', '--claim-key': 'value', '--worker': 'value', '--shares': 'value', '--datadir': 'value', '--help': 'flag', '--version': 'flag' });
+const FLAGS = Object.freeze({ '--network': 'value', '--node': 'value', '--pool': 'value', '--tls': 'flag', '--pickup-key': 'value', '--pickup-key-file': 'value', '--pool-api': 'value', '--max-fee': 'value', '--claim-key': 'value', '--worker': 'value', '--shares': 'value', '--datadir': 'value', '--threads': 'value', '--plain': 'flag', '--help': 'flag', '--version': 'flag' });
+const ALIASES = Object.freeze({ '-t': '--threads' });
 
 export const USAGE = `ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks on your own node, or on a pool.
 
@@ -39,6 +41,15 @@ export const USAGE = `ShearK-Miner: mining Shear's Quantum-Immune Ledger Locks o
   --shares <file>                       where each share's secret is kept (default: in your data
                                         folder). Your wallet reads it to claim; keep it safe
   --datadir <folder>                    your data folder, if not the usual one
+  -t, --threads <n>                     hash threads, a whole number from 1 to
+                                        ${THREADS_MAX}. Not given: one miner uses your
+                                        whole rig. The fast way holds one 260 MiB
+                                        dataset and one 128 MiB cache, plus 2 MiB
+                                        a thread. The light way holds about 130 MiB
+                                        a thread.
+                                        SHEAR_THREADS=<n> sets the same count;
+                                        the option wins
+  --plain                               plain lines once a minute, instead of the live window
   --version, --help
 `;
 
@@ -52,6 +63,13 @@ export function minerBook(network) {
 const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost']);
 // --max-fee, as it is typed, and the rate it allows in basis points: the chain's own rates.
 const MAX_FEES = new Map([['0', 0], ['0.5', 50], ['1', 100], ['1.5', 150], ['2', 200]]);
+// A hash-thread count: a whole number from 1 to THREADS_MAX, written with no leading zero.
+function threadCount(text, where) {
+  if (typeof text !== 'string' || !/^[1-9][0-9]*$/.test(text) || Number(text) > THREADS_MAX) {
+    bad(`${where}: give a whole number from 1 to ${THREADS_MAX}`);
+  }
+  return Number(text);
+}
 // A pool on this machine, as --pool names it.
 const POOL_HERE = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
 // Where receipts are left: an https origin, or plain http on this machine alone. Returns
@@ -72,7 +90,8 @@ export function pickupApi(text) {
 export function minerConfig(argv, { platform = process.platform, env = process.env, home = homedir(), readFile = (p) => readFileSync(p, 'utf8') } = {}) {
   const args = {};
   for (let i = 0; i < argv.length; i++) {
-    const [name, inline] = argv[i].split(/=(.*)/s, 2);
+    const [given, inline] = argv[i].split(/=(.*)/s, 2);
+    const name = Object.hasOwn(ALIASES, given) ? ALIASES[given] : given;
     if (!Object.hasOwn(FLAGS, name)) bad(`unknown option "${argv[i]}"`);
     if (Object.hasOwn(args, name)) bad(`${name} is given twice`);
     if (FLAGS[name] === 'flag') {
@@ -86,6 +105,10 @@ export function minerConfig(argv, { platform = process.platform, env = process.e
     args[name] = v;
   }
   if (args['--help'] || args['--version']) return { help: args['--help'] === true, version: args['--version'] === true };
+  // The option wins over SHEAR_THREADS. Neither one leaves the count unset: the miner then uses the whole machine.
+  let threads = null;
+  if (args['--threads'] !== undefined) threads = threadCount(args['--threads'], 'threads');
+  else if (typeof env.SHEAR_THREADS === 'string' && env.SHEAR_THREADS !== '') threads = threadCount(env.SHEAR_THREADS, 'SHEAR_THREADS');
   const network = args['--network'] ?? DEFAULT_NETWORK;
   if (!Object.hasOwn(NETWORKS, network)) bad(`network: "${network}" is not one of ${Object.keys(NETWORKS).join(', ')}`);
   const net = NETWORKS[network];
@@ -152,5 +175,5 @@ export function minerConfig(argv, { platform = process.platform, env = process.e
   if (!login.ok) bad(`worker: "${worker}" is not a worker name (${login.reason}): letters, digits, - and _, at most 32, never an address or a key`);
   const datadir = resolve(args['--datadir'] ?? defaultDatadir(platform, env, home));
   const shares = resolve(args['--shares'] ?? join(datadir, net.book, SHARES_FILE));
-  return Object.freeze({ network, book: net.book, node: Object.freeze(node), pool: pool === null ? null : Object.freeze(pool), pickupKey, pickupApi: api, maxFeeBps, claimKey, worker, shares, help: false, version: false });
+  return Object.freeze({ network, book: net.book, node: Object.freeze(node), pool: pool === null ? null : Object.freeze(pool), pickupKey, pickupApi: api, maxFeeBps, claimKey, worker, shares, threads, plain: args['--plain'] === true, help: false, version: false });
 }

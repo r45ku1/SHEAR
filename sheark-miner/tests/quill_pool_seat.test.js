@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { TEMPLATE_KEYS, QHEADER_LEN, decodeHeader } from '../../crypto/qr/block.js';
+import { TEMPLATE_KEYS, QHEADER_LEN, decodeHeader, headerId } from '../../crypto/qr/block.js';
 import { claimKeySecret, claimKeyTag } from '../../crypto/qr/dins.js';
 import { decodeCoinbase, SHARE_VALID_BLOCKS } from '../../crypto/qr/share_dag.js';
 import { BLOCK_INTERVAL_MS } from '../../crypto/qr/difficulty.js';
@@ -88,13 +88,24 @@ function rig() {
     const found = r.next.shift() ?? null;
     return headers.map((_, i) => (i === 0 && found === 'share' ? SHARE : i === 0 && found === 'block' ? BLOCK : MISS));
   };
+  // The same rounds, through the range search the miner ships. A mark already set is not hashed.
+  r.hashSearch = async (header, workHex, count, mark) => {
+    r.rounds += 1;
+    await new Promise((x) => setImmediate(x));
+    if (mark && mark[0] === 1) return { nonce: null, digest: null, hashes: 0 };
+    const found = r.next.shift() ?? null;
+    if (found === 'share' || found === 'block') {
+      return { nonce: header.readBigUInt64LE(112), digest: found === 'share' ? SHARE : BLOCK, hashes: 1 };
+    }
+    return { nonce: null, digest: null, hashes: 4 };
+  };
   return r;
 }
 
 function minerOf({ d, r, retryMs = 40, events = [] }) {
   const t = { mono: 0, wall: T0 };
   const miner = poolMiner({
-    dial: d.dial, claimKey: tag, keep: () => true, hashBatch: r.hashBatch, batch: 4, retryMs, everyMs: 1,
+    dial: d.dial, claimKey: tag, keep: () => true, hashBatch: r.hashBatch, hashSearch: r.hashSearch, batch: 4, retryMs, everyMs: 1,
     clock: () => t.mono, wall: () => t.wall, onEvent: (e) => events.push(e),
   });
   return { miner, t, events };
@@ -421,6 +432,44 @@ test('a live seat the pool hangs up on is lost: the next dial waits retryMs, as 
     assert.ok(Date.now() - from >= 100, 'after retryMs');
     r.next.push('share');
     await until(() => b.sent.length === 1, 'a share on the new seat');
+  } finally {
+    await miner.stop();
+  }
+});
+
+test('a taken block carries its header id, and the next job carries prev', async () => {
+  const a = seatOf();
+  a.answerMs = 15;
+  const b = seatOf();
+  const events = [];
+  const d = dialer([a, () => {
+    const block = events.find((e) => e.type === 'block');
+    b.job.prev = Buffer.from(block.id, 'hex');
+    b.answerMs = 22;
+    return b;
+  }]);
+  const r = rig();
+  const { miner } = minerOf({ d, r, events });
+  try {
+    miner.start();
+    r.next.push('block');
+    await until(() => d.calls === 2, 'the next job');
+    const jobs = events.filter((e) => e.type === 'job');
+    const block = events.find((e) => e.type === 'block');
+    assert.equal(jobs[0].prev, a.job.prev.toString('hex'));
+    assert.equal(jobs[0].bits, BITS);
+    assert.equal(jobs[0].answerMs, 15);
+    assert.equal(jobs[0].confirm, true);
+    assert.equal(block.phase, 'committing');
+    assert.equal(block.id, headerId(a.sent[0].subarray(0, QHEADER_LEN)).toString('hex'));
+    assert.equal(jobs[1].prev, block.id);
+    assert.equal(jobs[1].confirm, true);
+    const { openScreen } = await import('../quill/screen.js');
+    const screen = openScreen({ columns: 120, rows: 40, now: () => new Date(T0) });
+    screen.facts({ worker: 'rig-7', pool: { name: 'pool.example:3334' } });
+    screen.event({ type: 'block', phase: 'committing', id: block.id, height: 4 });
+    screen.event(jobs[1]);
+    assert.match(screen.text(), /Committed to the chain: the next block is being built on yours/);
   } finally {
     await miner.stop();
   }

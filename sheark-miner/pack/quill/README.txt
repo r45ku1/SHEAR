@@ -23,6 +23,31 @@ All options
   Linux:    ./shear-k --help
   Windows:  shear-k.cmd --help
 
+How it hashes
+  The miner hashes the fast way, on the full dataset. When the machine does not
+  have enough free memory for that, it hashes the light way and says so in one
+  line as it starts.
+
+How many threads
+  One miner uses your whole rig: every thread the machine can run, and fewer only
+  when the memory cannot hold them. --threads <n> or -t <n> uses that many, a whole
+  number from 1 to 256. SHEAR_THREADS=<n> sets the same count, and the option wins.
+  The fast way keeps one 260 MiB dataset and one 128 MiB cache, plus about 2 MiB
+  for each thread. The light way keeps about 130 MiB for each thread. When the
+  count you give is above the machine's cores, or above what its memory can hold,
+  the miner says so as it starts and still uses that count.
+  Updating: close your old miner windows, then start the new one.
+
+The window
+  In a terminal the miner redraws about once a second. Speeds are in Rho/s.
+  A picture of the window shows the worker name.
+  --plain prints a plain line once a minute, and one line for each event.
+  When this miner finds a block the window says BLOCK FOUND!! and that Sentinels
+  are committing it. When the pool's next job is built on that block, the window
+  says "Committed to the chain: the next block is being built on yours".
+  The pool only passes work and shares along. A figure the miner does not have
+  is left out of the window.
+
 The pool's share
   A pool may take 0, 0.5, 1, 1.5 or 2 percent of each share you find, and never more. The
   miner says what the pool takes as it starts. --max-fee sets the most you allow (default 2);
@@ -46,8 +71,10 @@ Mining on your own node
   (--node host:port). The Shear Sentinel pack carries the node.
 
 What the machine needs
-  Linux: a 64-bit x86 system with glibc; the Node.js runtime loads the system's libstdc++
-  and libgcc_s, which every glibc system has. Windows: 64-bit Windows 10 or later.
+  Linux: a 64-bit x86 system with glibc 2.39 or newer.
+  Debian 12 and Ubuntu 22.04 are not supported in this release: there shear-k says so and
+  starts nothing.
+  The Node.js runtime also loads the system's libstdc++ and libgcc_s. Windows: 64-bit Windows 10 or later.
 
 LICENSE is Shear's licence (MIT). THIRD_PARTY_NOTICES.txt holds the licence of every other
 part inside.

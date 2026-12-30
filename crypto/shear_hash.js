@@ -97,6 +97,21 @@ export async function shearHashBatch(headers) {
   return out.digests.map((d) => Buffer.from(d));
 }
 
+/** One header, a hex work target and a nonce count. The threads walk that range and look at
+ * `mark` between hashes. Resolves to `{ nonce, digest, hashes }`: one nonce that met the
+ * target, or a null nonce and the count of hashes made. A failed hash rejects. The batch
+ * calls are unchanged. */
+export async function shearHashSearch(header, workHex, count, mark) {
+  if (!native?.hashSearch) throw new Error('hashSearch: native missing');
+  const out = await native.hashSearch(header, workHex, count, mark);
+  if (!out || !Number.isFinite(out.hashes)) throw new Error('hashSearch: no count');
+  return {
+    nonce: out.nonce == null ? null : BigInt(out.nonce),
+    digest: out.digest == null ? null : Buffer.from(out.digest),
+    hashes: out.hashes,
+  };
+}
+
 /** ShearHash-v3 of several headers at once, on the addon's own threads, and not returned
  * until they are made: the digests, in order (the same digests as shearHash). null where the
  * addon has no such call (an older addon, or none). A failure throws and gives no digest. */
@@ -114,6 +129,20 @@ export function shearHashBatchNow(headers) {
 }
 /** The most headers the addon takes in one batch. */
 export const HASH_BATCH_MAX = 256;
+/** The most batch threads the addon takes (setHashWorkers). */
+export const HASH_WORKERS_MAX = 256;
+/** Sets the addon's batch threads before its first batch: a whole number from 1 to
+ * HASH_WORKERS_MAX. The count only splits a batch among the threads: every digest is the
+ * same on any count. true when taken; false once a batch has started the threads, or where
+ * the addon has no such call. A count out of range throws. */
+export function setHashWorkers(n) {
+  if (!native?.setHashWorkers) return false;
+  return native.setHashWorkers(n) === true;
+}
+/** The memory one batch thread holds once it has hashed, in bytes; null without the addon. */
+export function hashWorkerBytes() {
+  return Number.isFinite(native?.hashWorkerBytes) ? native.hashWorkerBytes : null;
+}
 /** The memory the addon's batch threads hold once every one has hashed, in bytes; null where
  * the addon has no blocking batch. */
 export function hashBatchNowBytes() {

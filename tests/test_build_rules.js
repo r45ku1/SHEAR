@@ -103,6 +103,10 @@ describe('build rules', () => {
       'tests/test_build_rules.js',
       'crypto/hash_lane.test.js',
       'crypto/native_hash_threads.test.js',
+      'crypto/native_hash_full_batch.test.js',
+      'crypto/lanes_r1_cover.test.js',
+      'crypto/lanes_r1_defaults.test.js',
+      'crypto/lanes_r1_nonce.test.js',
       'crypto/shear_hash.test.js',
     ]);
     const found = [];

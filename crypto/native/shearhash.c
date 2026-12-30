@@ -104,12 +104,26 @@ static napi_value pages_fn(napi_env env, napi_callback_info info) {
  * hashBatch returns a Promise. One bad item rejects the whole batch and
  * yields no digests. Callers chunk at 256 and read digests from the
  * resolved value. The limit is 256.
+ *
+ * The pool has SHEAR_HASH_WORKERS_DEFAULT threads unless setHashWorkers names
+ * another count, from 1 to SHEAR_HASH_WORKERS_MAX, before the first batch
+ * starts the pool. The count only splits a batch among the threads: every
+ * digest is the same on any count.
  */
-#define SHEAR_HASH_WORKERS 4
+#define SHEAR_HASH_WORKERS_DEFAULT 4
+/* 256 is as far as this array and a batch of 256 headers can carry. Above 64,
+ * Windows keeps a process in one processor group unless a thread is assigned
+ * to another. pthread_create below sets no group, so those threads stay in
+ * the process group. */
+#define SHEAR_HASH_WORKERS_MAX 256
+#define SHEAR_HASH_WORKERS_STR2(n) #n
+#define SHEAR_HASH_WORKERS_STR(n) SHEAR_HASH_WORKERS_STR2(n)
 #define SHEAR_HASH_BATCH_MAX 256
 /* Cache (RANDOMX_ARGON_MEMORY is KiB) plus the VM scratchpad. */
 #define SHEAR_HASH_WORKER_BYTES \
   ((uint64_t)RANDOMX_ARGON_MEMORY * 1024ull + (uint64_t)RANDOMX_SCRATCHPAD_L3)
+
+typedef struct HashSearch HashSearch;
 
 typedef struct {
   pthread_mutex_t mu;
@@ -129,6 +143,9 @@ typedef struct {
   int *mine;
   int mine_n;
   int fail_at;
+  HashSearch *search;
+  uint64_t range_lo;
+  uint64_t range_hi;
   int hashed;
   int job_rc;
   uint64_t self_id;
@@ -141,10 +158,15 @@ typedef struct {
   char bound_backend[16];
 } ShearHashWorker;
 
-static ShearHashWorker g_hash_workers[SHEAR_HASH_WORKERS];
+static ShearHashWorker g_hash_workers[SHEAR_HASH_WORKERS_MAX];
 static pthread_once_t g_hash_pool_once = PTHREAD_ONCE_INIT;
 static int g_hash_pool_ready = 0;
 static pthread_mutex_t g_hash_batch_mu = PTHREAD_MUTEX_INITIALIZER;
+/* The pool's thread count. Written by setHashWorkers under g_hash_batch_mu
+ * while g_hash_pool_begun is 0. The first batch or search sets that to 1,
+ * and the count stays. */
+static int g_hash_nworkers = SHEAR_HASH_WORKERS_DEFAULT;
+static atomic_int g_hash_pool_begun = 0;
 /* Serializes the making of a light-JIT VM only (the JIT compile). A worker's cache is
  * allocated without the JIT flag and set up outside it: the key set-up, which is nearly all
  * the cost of a header of a new key, runs on every worker at once. A light VM compiles its
@@ -377,6 +399,150 @@ static void hash_one(ShearHashWorker *w, int idx, const unsigned char *headers, 
   (*hashed)++;
 }
 
+/* jit-full: this batch thread hashes through shear_hash, on the one shared dataset.
+ * jit and the interpreter stay on the private light cache above. A failure leaves
+ * no digest. */
+static void hash_one_shared(int idx, const unsigned char *headers, unsigned char *outs,
+                            int *rcs, uint64_t *t0, uint64_t *t1, int fail_at,
+                            int *hashed, int *job_rc) {
+  if (fail_at == idx) {
+    rcs[idx] = -1;
+    memset(outs + (size_t)idx * 32, 0, 32);
+    *job_rc = -1;
+    return;
+  }
+  uint64_t a = mono_ns();
+  int rc = shear_hash(headers + (size_t)idx * SHEAR_HEADER_LEN, outs + (size_t)idx * 32);
+  uint64_t b = mono_ns();
+  t0[idx] = a;
+  t1[idx] = b;
+  if (rc != 0) {
+    rcs[idx] = -1;
+    memset(outs + (size_t)idx * 32, 0, 32);
+    *job_rc = -1;
+    return;
+  }
+  rcs[idx] = 0;
+  (*hashed)++;
+}
+
+/* One search at a time. The coordinator holds g_hash_batch_mu until every
+ * thread has stopped, and publishes this before it wakes them. */
+struct HashSearch {
+  unsigned char header[SHEAR_HEADER_LEN];
+  unsigned char key[32];
+  uint64_t start_nonce;
+  uint64_t work;
+  unsigned char *mark;
+  size_t mark_len;
+  _Atomic uint64_t hashed;
+  _Atomic uint64_t next;
+  uint64_t count;
+  int peers;
+  atomic_int won;
+  atomic_int failed;
+  uint64_t win_nonce;
+  unsigned char win_digest[32];
+};
+
+static int digest_is_zero(const unsigned char d[32]) {
+  unsigned char any = 0;
+  for (int i = 0; i < 32; i++) any |= d[i];
+  return any == 0;
+}
+
+/* hash * work < 2^256. work is at least 1 and fits in 64 bits. */
+static int meets_work(const unsigned char hash[32], uint64_t work) {
+  uint64_t limb[4];
+  for (int i = 0; i < 4; i++) {
+    uint64_t v = 0;
+    for (int b = 0; b < 8; b++) v = (v << 8) | hash[i * 8 + b];
+    limb[i] = v;
+  }
+  unsigned __int128 carry = 0;
+  for (int i = 3; i >= 0; i--) {
+    unsigned __int128 prod = (unsigned __int128)limb[i] * work + carry;
+    carry = prod >> 64;
+  }
+  return carry == 0;
+}
+
+static uint64_t nonce_at(uint64_t start, uint64_t index) {
+  const uint64_t low_mask = (1ull << 56) - 1ull;
+  uint64_t high = start & ~low_mask;
+  uint64_t low = ((start & low_mask) + index) & low_mask;
+  return high | low;
+}
+
+static void write_u64_le(unsigned char *p, uint64_t v) {
+  for (int i = 0; i < 8; i++) p[i] = (unsigned char)((v >> (8 * i)) & 0xff);
+}
+
+static uint64_t read_u64_le(const unsigned char *p) {
+  uint64_t v = 0;
+  for (int i = 0; i < 8; i++) v |= (uint64_t)p[i] << (8 * i);
+  return v;
+}
+
+static void publish_finished(HashSearch *s) {
+  if (s->mark == NULL || s->mark_len < 16) return;
+  uint64_t n = atomic_load(&s->hashed);
+  __atomic_store_n((uint64_t *)(void *)(s->mark + 8), n, __ATOMIC_RELAXED);
+}
+
+static void worker_search(ShearHashWorker *w, HashSearch *s, const char *backend) {
+  /* A test can name one worker that cannot make its VM. It waits until another
+   * worker has taken a nonce, then fails, so a share already in flight remains. */
+  if (w->fail_at >= 0) {
+    if (s->peers > 1) {
+      while (atomic_load(&s->next) == 0 &&
+             __atomic_load_n(s->mark, __ATOMIC_ACQUIRE) == 0) {
+      }
+    }
+    atomic_store(&s->failed, 1);
+    __atomic_store_n(s->mark, (unsigned char)1, __ATOMIC_RELEASE);
+    publish_finished(s);
+    return;
+  }
+  int shared = strcmp(backend, "jit-full") == 0;
+  if (!shared && worker_ensure(w, s->key, backend) != 0) {
+    atomic_store(&s->failed, 1);
+    __atomic_store_n(s->mark, (unsigned char)1, __ATOMIC_RELEASE);
+    publish_finished(s);
+    return;
+  }
+  unsigned char hdr[SHEAR_HEADER_LEN];
+  memcpy(hdr, s->header, SHEAR_HEADER_LEN);
+  for (;;) {
+    if (__atomic_load_n(s->mark, __ATOMIC_ACQUIRE) != 0) break;
+    if (atomic_load(&s->won) != 0 || atomic_load(&s->failed) != 0) break;
+    uint64_t index = atomic_fetch_add(&s->next, (uint64_t)1);
+    if (index >= s->count) break;
+    write_u64_le(hdr + 112, nonce_at(s->start_nonce, index));
+    unsigned char dig[32];
+    int rc = 0;
+    if (shared) rc = shear_hash(hdr, dig);
+    else randomx_calculate_hash(w->vm, hdr, SHEAR_HEADER_LEN, dig);
+    uint64_t done = atomic_fetch_add(&s->hashed, (uint64_t)1) + 1;
+    if ((done & 31ull) == 0) publish_finished(s);
+    if (rc != 0 || digest_is_zero(dig)) {
+      atomic_store(&s->failed, 1);
+      __atomic_store_n(s->mark, (unsigned char)1, __ATOMIC_RELEASE);
+      break;
+    }
+    if (meets_work(dig, s->work)) {
+      int expected = 0;
+      if (atomic_compare_exchange_strong(&s->won, &expected, 1)) {
+        s->win_nonce = nonce_at(s->start_nonce, index);
+        memcpy(s->win_digest, dig, 32);
+        __atomic_store_n(s->mark, (unsigned char)1, __ATOMIC_RELEASE);
+      }
+      break;
+    }
+  }
+  publish_finished(s);
+}
+
 static void *hash_worker_main(void *arg) {
   ShearHashWorker *w = (ShearHashWorker *)arg;
   pthread_mutex_lock(&w->mu);
@@ -395,19 +561,31 @@ static void *hash_worker_main(void *arg) {
     int *mine = w->mine;
     int mine_n = w->mine_n;
     int fail_at = w->fail_at;
+    HashSearch *search = w->search;
     char backend[16];
     snprintf(backend, sizeof backend, "%s", w->job_backend);
     pthread_mutex_unlock(&w->mu);
 
     int hashed = 0;
     int job_rc = 0;
+    if (search) {
+      worker_search(w, search, backend);
+      pthread_mutex_lock(&w->mu);
+      w->hashed = 0;
+      w->job_rc = 0;
+      w->self_id = this_thread_id();
+      w->phase = 2;
+      pthread_cond_signal(&w->done);
+      continue;
+    }
+    int shared = strcmp(backend, "jit-full") == 0;
     int i = 0;
-    while (i < mine_n) {
+    while (i < mine_n && job_rc == 0) {
       int idx0 = mine[i];
       const unsigned char *key = keys + (size_t)idx0 * 32;
       int j = i + 1;
       while (j < mine_n && memcmp(keys + (size_t)mine[j] * 32, key, 32) == 0) j++;
-      if (worker_ensure(w, key, backend) != 0) {
+      if (!shared && worker_ensure(w, key, backend) != 0) {
         job_rc = -1;
         for (int k = i; k < mine_n; k++) {
           int idx = mine[k];
@@ -416,8 +594,9 @@ static void *hash_worker_main(void *arg) {
         }
         break;
       }
-      for (int k = i; k < j; k++) {
-        hash_one(w, mine[k], headers, outs, rcs, t0, t1, fail_at, &hashed, &job_rc);
+      for (int k = i; k < j && job_rc == 0; k++) {
+        if (shared) hash_one_shared(mine[k], headers, outs, rcs, t0, t1, fail_at, &hashed, &job_rc);
+        else hash_one(w, mine[k], headers, outs, rcs, t0, t1, fail_at, &hashed, &job_rc);
       }
       i = j;
     }
@@ -452,7 +631,7 @@ static void worker_stop_join(ShearHashWorker *w) {
 static void hash_pool_init(void) {
   int fail_create = env_index("SHEAR_HASH_POOL_FAIL_CREATE");
   int ready = 1;
-  for (int i = 0; i < SHEAR_HASH_WORKERS; i++) {
+  for (int i = 0; i < g_hash_nworkers; i++) {
     ShearHashWorker *w = &g_hash_workers[i];
     memset(w, 0, sizeof(*w));
     if (pthread_mutex_init(&w->mu, NULL) != 0) {
@@ -479,7 +658,7 @@ static void hash_pool_init(void) {
     w->started = 1;
   }
   if (!ready) {
-    for (int i = 0; i < SHEAR_HASH_WORKERS; i++) {
+    for (int i = 0; i < g_hash_nworkers; i++) {
       ShearHashWorker *w = &g_hash_workers[i];
       if (w->started || w->sync_ready) worker_stop_join(w);
     }
@@ -496,7 +675,7 @@ typedef struct {
   int *rcs;
   uint64_t *t0;
   uint64_t *t1;
-  uint64_t ids[SHEAR_HASH_WORKERS];
+  uint64_t ids[SHEAR_HASH_WORKERS_MAX];
   int n;
   int workers;
 } HashBatch;
@@ -521,17 +700,19 @@ static int cmp_key_idx(const void *pa, const void *pb) {
 }
 
 static int hash_batch_run(HashBatch *b) {
-  int *lists[SHEAR_HASH_WORKERS];
-  int counts[SHEAR_HASH_WORKERS];
+  int *lists[SHEAR_HASH_WORKERS_MAX];
+  int counts[SHEAR_HASH_WORKERS_MAX];
   memset(lists, 0, sizeof lists);
   memset(counts, 0, sizeof counts);
   pthread_mutex_lock(&g_hash_batch_mu);
+  /* From here the count is fixed: setHashWorkers takes no other. */
+  atomic_store(&g_hash_pool_begun, 1);
   pthread_once(&g_hash_pool_once, hash_pool_init);
   if (!g_hash_pool_ready) {
     pthread_mutex_unlock(&g_hash_batch_mu);
     return -2;
   }
-  int use = b->n < SHEAR_HASH_WORKERS ? b->n : SHEAR_HASH_WORKERS;
+  int use = b->n < g_hash_nworkers ? b->n : g_hash_nworkers;
   if (use < 1) {
     pthread_mutex_unlock(&g_hash_batch_mu);
     return -1;
@@ -572,6 +753,7 @@ static int hash_batch_run(HashBatch *b) {
     w->t1 = b->t1;
     w->mine = lists[i];
     w->mine_n = counts[i];
+    w->search = NULL;
     w->fail_at = fail_at;
     w->hashed = 0;
     w->job_rc = 0;
@@ -592,7 +774,7 @@ static int hash_batch_run(HashBatch *b) {
       for (int k = 0; k < b->workers; k++) {
         if (b->ids[k] == w->self_id) seen = 1;
       }
-      if (!seen && b->workers < SHEAR_HASH_WORKERS) {
+      if (!seen && b->workers < SHEAR_HASH_WORKERS_MAX) {
         b->ids[b->workers] = w->self_id;
         b->workers++;
       }
@@ -600,6 +782,7 @@ static int hash_batch_run(HashBatch *b) {
     w->phase = 0;
     w->mine = NULL;
     w->mine_n = 0;
+    w->search = NULL;
     pthread_mutex_unlock(&w->mu);
     free(lists[i]);
     lists[i] = NULL;
@@ -886,10 +1069,51 @@ static napi_value qpc_to_ns_fn(napi_env env, napi_callback_info info) {
   return v;
 }
 
+/* setHashWorkers(n): the pool's thread count, a whole number from 1 to
+ * SHEAR_HASH_WORKERS_MAX. true when taken; false once the first batch has
+ * started the pool, which then keeps the count it started with. Any other
+ * count throws. */
+static napi_value set_hash_workers_fn(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  napi_valuetype t = napi_undefined;
+  if (argc < 1 || napi_typeof(env, argv[0], &t) != napi_ok || t != napi_number) {
+    napi_throw_type_error(env, NULL, "hash threads: give a whole number from 1 to " SHEAR_HASH_WORKERS_STR(SHEAR_HASH_WORKERS_MAX));
+    return NULL;
+  }
+  double d = 0;
+  napi_get_value_double(env, argv[0], &d);
+  if (!(d >= 1 && d <= (double)SHEAR_HASH_WORKERS_MAX) || (double)(int)d != d) {
+    napi_throw_range_error(env, NULL, "hash threads: give a whole number from 1 to " SHEAR_HASH_WORKERS_STR(SHEAR_HASH_WORKERS_MAX));
+    return NULL;
+  }
+  bool taken = false;
+  if (!atomic_load(&g_hash_pool_begun)) {
+    pthread_mutex_lock(&g_hash_batch_mu);
+    if (!atomic_load(&g_hash_pool_begun)) {
+      g_hash_nworkers = (int)d;
+      taken = true;
+    }
+    pthread_mutex_unlock(&g_hash_batch_mu);
+  }
+  napi_value v;
+  napi_get_boolean(env, taken, &v);
+  return v;
+}
+
+/* hashWorkers: the pool's thread count, as set, or the default. */
+static napi_value hash_workers_get(napi_env env, napi_callback_info info) {
+  (void)info;
+  napi_value v;
+  napi_create_int32(env, g_hash_nworkers, &v);
+  return v;
+}
+
 static napi_value pool_live_fn(napi_env env, napi_callback_info info) {
   (void)info;
   int live = 0;
-  for (int i = 0; i < SHEAR_HASH_WORKERS; i++) {
+  for (int i = 0; i < SHEAR_HASH_WORKERS_MAX; i++) {
     if (g_hash_workers[i].started) live++;
   }
   napi_value v;
@@ -903,6 +1127,257 @@ static napi_value key_builds_fn(napi_env env, napi_callback_info info) {
   napi_value v;
   napi_create_uint32(env, shear_hash_key_builds(), &v);
   return v;
+}
+
+/* hashSearch(header, workHex, count, stop): the threads share one nonce
+ * counter. Each takes the next index, hashes it, then looks at stop. The
+ * promise resolves to one nonce that met the target, or a count, and not
+ * every digest. A taken index is always hashed, so none are skipped and
+ * none are hashed twice. hashBatch is unchanged and still returns every
+ * digest. */
+static int parse_u64_hex(const char *s, size_t n, uint64_t *out) {
+  if (n == 0 || n > 16) return -1;
+  uint64_t v = 0;
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)s[i];
+    unsigned d;
+    if (c >= '0' && c <= '9') d = (unsigned)(c - '0');
+    else if (c >= 'a' && c <= 'f') d = (unsigned)(c - 'a' + 10);
+    else if (c >= 'A' && c <= 'F') d = (unsigned)(c - 'A' + 10);
+    else return -1;
+    v = (v << 4) | d;
+  }
+  *out = v;
+  return 0;
+}
+
+/* A share already won is returned. The other thread's fault is told on the next search. */
+static int g_pending_fail = 0;
+
+static int hash_search_run(const unsigned char header[SHEAR_HEADER_LEN],
+                           const unsigned char key[32],
+                           uint64_t start_nonce,
+                           uint64_t work,
+                           uint64_t count,
+                           unsigned char *mark,
+                           size_t mark_len,
+                           int *won,
+                           uint64_t *nonce,
+                           unsigned char digest[32],
+                           uint64_t *hashes) {
+  pthread_mutex_lock(&g_hash_batch_mu);
+  atomic_store(&g_hash_pool_begun, 1);
+  pthread_once(&g_hash_pool_once, hash_pool_init);
+  if (!g_hash_pool_ready) {
+    pthread_mutex_unlock(&g_hash_batch_mu);
+    return -2;
+  }
+  if (g_pending_fail) {
+    g_pending_fail = 0;
+    pthread_mutex_unlock(&g_hash_batch_mu);
+    return -3;
+  }
+  uint64_t use64 = count < (uint64_t)g_hash_nworkers ? count : (uint64_t)g_hash_nworkers;
+  int use = (int)use64;
+  if (use < 1) {
+    pthread_mutex_unlock(&g_hash_batch_mu);
+    return -1;
+  }
+  HashSearch s;
+  memset(&s, 0, sizeof s);
+  memcpy(s.header, header, SHEAR_HEADER_LEN);
+  memcpy(s.key, key, 32);
+  s.start_nonce = start_nonce;
+  s.work = work;
+  s.mark = mark;
+  s.mark_len = mark_len;
+  atomic_store(&s.hashed, 0);
+  atomic_store(&s.next, 0);
+  s.count = count;
+  s.peers = use;
+  atomic_store(&s.won, 0);
+  atomic_store(&s.failed, 0);
+
+  const char *be = shear_hash_backend();
+  char backend[16];
+  snprintf(backend, sizeof backend, "%.15s", be ? be : "interpreter");
+  int fail_at = env_index("SHEAR_HASH_BATCH_FAIL_AT");
+  for (int i = 0; i < use; i++) {
+    ShearHashWorker *w = &g_hash_workers[i];
+    pthread_mutex_lock(&w->mu);
+    w->headers = NULL;
+    w->keys = NULL;
+    w->outs = NULL;
+    w->rcs = NULL;
+    w->t0 = NULL;
+    w->t1 = NULL;
+    w->mine = NULL;
+    w->mine_n = 0;
+    w->search = &s;
+    w->range_lo = 0;
+    w->range_hi = 0;
+    w->fail_at = (fail_at == i) ? i : -1;
+    w->hashed = 0;
+    w->job_rc = 0;
+    snprintf(w->job_backend, sizeof w->job_backend, "%s", backend);
+    w->phase = 1;
+    pthread_cond_signal(&w->wake);
+    pthread_mutex_unlock(&w->mu);
+  }
+  for (int i = 0; i < use; i++) {
+    ShearHashWorker *w = &g_hash_workers[i];
+    pthread_mutex_lock(&w->mu);
+    while (w->phase != 2) pthread_cond_wait(&w->done, &w->mu);
+    w->phase = 0;
+    w->mine = NULL;
+    w->mine_n = 0;
+    w->search = NULL;
+    w->range_lo = 0;
+    w->range_hi = 0;
+    pthread_mutex_unlock(&w->mu);
+  }
+  int failed = atomic_load(&s.failed);
+  *won = atomic_load(&s.won);
+  *nonce = s.win_nonce;
+  memcpy(digest, s.win_digest, 32);
+  *hashes = atomic_load(&s.hashed);
+  publish_finished(&s);
+  int zero_win = *won && digest_is_zero(digest);
+  if (*won && !zero_win && failed) g_pending_fail = 1;
+  pthread_mutex_unlock(&g_hash_batch_mu);
+  if (*won && !zero_win) return 0;
+  if (failed || zero_win) return -3;
+  *nonce = 0;
+  memset(digest, 0, 32);
+  return 0;
+}
+
+typedef struct {
+  napi_async_work work;
+  napi_deferred deferred;
+  napi_ref mark_ref;
+  unsigned char header[SHEAR_HEADER_LEN];
+  unsigned char key[32];
+  uint64_t start_nonce;
+  uint64_t work_target;
+  uint64_t count;
+  unsigned char *mark;
+  size_t mark_len;
+  int rc;
+  int won;
+  uint64_t nonce;
+  unsigned char digest[32];
+  uint64_t hashes;
+} HashSearchJob;
+
+static void hash_search_execute(napi_env env, void *data) {
+  (void)env;
+  HashSearchJob *job = (HashSearchJob *)data;
+  job->rc = hash_search_run(job->header, job->key, job->start_nonce, job->work_target,
+                            job->count, job->mark, job->mark_len, &job->won, &job->nonce, job->digest,
+                            &job->hashes);
+}
+
+static void hash_search_complete(napi_env env, napi_status status, void *data) {
+  HashSearchJob *job = (HashSearchJob *)data;
+  if (status != napi_ok || job->rc == -2) {
+    reject_deferred(env, job->deferred, NULL, "worker pool failed to start");
+  } else if (job->rc != 0) {
+    reject_deferred(env, job->deferred, "SHEAR_HASH_FAILED", "shear_hash failed (-1): no digest");
+  } else {
+    napi_value out, nonce_v, digest_v, hashes_v;
+    napi_create_object(env, &out);
+    if (job->won) {
+      char num[32];
+      snprintf(num, sizeof num, "%" PRIu64, job->nonce);
+      napi_create_string_utf8(env, num, NAPI_AUTO_LENGTH, &nonce_v);
+      napi_create_buffer_copy(env, 32, job->digest, NULL, &digest_v);
+    } else {
+      napi_get_null(env, &nonce_v);
+      napi_get_null(env, &digest_v);
+    }
+    napi_create_double(env, (double)job->hashes, &hashes_v);
+    napi_set_named_property(env, out, "nonce", nonce_v);
+    napi_set_named_property(env, out, "digest", digest_v);
+    napi_set_named_property(env, out, "hashes", hashes_v);
+    napi_resolve_deferred(env, job->deferred, out);
+  }
+  if (job->mark_ref) napi_delete_reference(env, job->mark_ref);
+  napi_delete_async_work(env, job->work);
+  free(job);
+}
+
+static napi_value hash_search_fn(napi_env env, napi_callback_info info) {
+  size_t argc = 4;
+  napi_value argv[4];
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  if (argc < 4) return promise_rejected(env, NULL, "header, target, count and stop mark are required");
+  void *hdr = NULL;
+  size_t hdr_len = 0;
+  if (napi_get_buffer_info(env, argv[0], &hdr, &hdr_len) != napi_ok || hdr_len != SHEAR_HEADER_LEN || !hdr) {
+    return promise_rejected(env, NULL, "header must be 128 bytes");
+  }
+  char hex[24];
+  size_t hex_n = 0;
+  if (napi_get_value_string_utf8(env, argv[1], hex, sizeof hex, &hex_n) != napi_ok || hex_n == 0 || hex_n > 16) {
+    return promise_rejected(env, NULL, "work must be a hex target");
+  }
+  uint64_t work = 0;
+  if (parse_u64_hex(hex, hex_n, &work) != 0 || work == 0) {
+    return promise_rejected(env, NULL, "work must be a hex target");
+  }
+  napi_valuetype count_type = napi_undefined;
+  double count_d = 0;
+  if (napi_typeof(env, argv[2], &count_type) != napi_ok || count_type != napi_number ||
+      napi_get_value_double(env, argv[2], &count_d) != napi_ok) {
+    return promise_rejected(env, NULL, "nonce count must be a whole number from 1");
+  }
+  const double count_max = 9007199254740992.0;
+  if (!(count_d >= 1.0 && count_d <= count_max)) {
+    return promise_rejected(env, NULL, "nonce count must be a whole number from 1");
+  }
+  uint64_t count = (uint64_t)count_d;
+  if ((double)count != count_d) {
+    return promise_rejected(env, NULL, "nonce count must be a whole number from 1");
+  }
+  napi_typedarray_type mark_type = napi_uint8_array;
+  size_t mark_len = 0;
+  void *mark_data = NULL;
+  napi_value mark_ab;
+  size_t mark_off = 0;
+  if (napi_get_typedarray_info(env, argv[3], &mark_type, &mark_len, &mark_data, &mark_ab, &mark_off) != napi_ok ||
+      mark_type != napi_uint8_array || mark_data == NULL || mark_len < 1) {
+    return promise_rejected(env, NULL, "stop mark must be a byte array");
+  }
+  HashSearchJob *job = (HashSearchJob *)calloc(1, sizeof(*job));
+  if (!job) return promise_rejected(env, "SHEAR_HASH_FAILED", "shear_hash failed (-1): no digest");
+  memcpy(job->header, hdr, SHEAR_HEADER_LEN);
+  shear_key(job->header, job->key);
+  job->start_nonce = read_u64_le(job->header + 112);
+  job->work_target = work;
+  job->count = count;
+  job->mark = (unsigned char *)mark_data;
+  job->mark_len = mark_len;
+  if (napi_create_reference(env, argv[3], 1, &job->mark_ref) != napi_ok) {
+    free(job);
+    return promise_rejected(env, "SHEAR_HASH_FAILED", "shear_hash failed (-1): no digest");
+  }
+  napi_value promise, name;
+  if (napi_create_promise(env, &job->deferred, &promise) != napi_ok) {
+    napi_delete_reference(env, job->mark_ref);
+    free(job);
+    return NULL;
+  }
+  napi_create_string_utf8(env, "shearhash.hashSearch", NAPI_AUTO_LENGTH, &name);
+  if (napi_create_async_work(env, NULL, name, hash_search_execute, hash_search_complete, job, &job->work) != napi_ok ||
+      napi_queue_async_work(env, job->work) != napi_ok) {
+    if (job->work) napi_delete_async_work(env, job->work);
+    reject_deferred(env, job->deferred, "SHEAR_HASH_FAILED", "shear_hash failed (-1): no digest");
+    napi_delete_reference(env, job->mark_ref);
+    free(job);
+    return promise;
+  }
+  return promise;
 }
 
 static napi_value init(napi_env env, napi_value exports) {
@@ -924,11 +1399,19 @@ static napi_value init(napi_env env, napi_value exports) {
   napi_set_named_property(env, exports, "poolLive", live);
   napi_create_function(env, NULL, 0, key_builds_fn, NULL, &builds);
   napi_set_named_property(env, exports, "keyBuilds", builds);
-  napi_value batch_now, n_workers, worker_bytes;
+  napi_value batch_now, set_workers, worker_bytes, search;
   napi_create_function(env, NULL, 0, hash_batch_now_fn, NULL, &batch_now);
   napi_set_named_property(env, exports, "hashBatchNow", batch_now);
-  napi_create_int32(env, SHEAR_HASH_WORKERS, &n_workers);
-  napi_set_named_property(env, exports, "hashWorkers", n_workers);
+  napi_create_function(env, NULL, 0, hash_search_fn, NULL, &search);
+  napi_set_named_property(env, exports, "hashSearch", search);
+  napi_create_function(env, NULL, 0, set_hash_workers_fn, NULL, &set_workers);
+  napi_set_named_property(env, exports, "setHashWorkers", set_workers);
+  napi_property_descriptor workers_prop;
+  memset(&workers_prop, 0, sizeof workers_prop);
+  workers_prop.utf8name = "hashWorkers";
+  workers_prop.getter = hash_workers_get;
+  workers_prop.attributes = napi_enumerable;
+  napi_define_properties(env, exports, 1, &workers_prop);
   napi_create_double(env, (double)SHEAR_HASH_WORKER_BYTES, &worker_bytes);
   napi_set_named_property(env, exports, "hashWorkerBytes", worker_bytes);
   return exports;

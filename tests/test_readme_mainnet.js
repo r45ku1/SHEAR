@@ -1,4 +1,4 @@
-// README.md for the live mainnet, Continuum 11.3.3, Shear Sentinel 11.3.1 and ShearK-Miner 11.2.0.
+// README.md for the live mainnet, Continuum 11.3.3, Shear Sentinel 11.3.1 and ShearK-Miner 11.3.4.
 // Each figure the README gives is read from the code that sets it, each command it shows is parsed by the program it starts, and the words and
 // forms public copy must not carry are refused.
 import { describe, it } from 'node:test';
@@ -21,7 +21,7 @@ const lines = readme.split('\n');
 
 const WALLET = '11.3.3';
 const SENTINEL = '11.3.1';
-const MINER = '11.2.0';
+const MINER = '11.3.4';
 const POOL = 'pool.shear.digital:3334';
 const TAG = encodeClaimTag(Buffer.alloc(48, 0xab));
 const at = { platform: 'linux', env: {}, home: '/home/user' };
@@ -64,7 +64,7 @@ describe('README.md: the live mainnet, each program at its version', () => {
     assert.match(read('wallet/pubspec.yaml'), new RegExp(`^version: ${WALLET.replace(/\./g, '\\.')}\\+`, 'm'));
     // (The wallet's version in the sentence is the pubspec's, the figure the wallet itself shows
     // and the one in the wallet's four file names below.)
-    const said = readme.match(/^Continuum (\d+\.\d+\.\d+), Shear Sentinel 11\.3\.1 and ShearK-Miner 11\.2\.0 are on the latest release page/m);
+    const said = readme.match(/^Continuum (\d+\.\d+\.\d+), Shear Sentinel 11\.3\.1 and ShearK-Miner 11\.3\.4 are on the latest release page/m);
     assert.ok(said, 'the sentence on the versions');
     const shown = read('wallet/lib/main.dart').match(/^const kWalletRelease = '(\d+\.\d+\.\d+)';\r?$/m);
     assert.ok(shown, 'the figure the wallet shows');
@@ -78,7 +78,7 @@ describe('README.md: the live mainnet, each program at its version', () => {
     assert.doesNotMatch(readme, /releases\/download\//, 'no per-file links: file names carry the version');
     assert.match(readme, /SHA256SUMS\.txt/);
     assert.match(readme, /sha256sum -c/);
-    for (const asset of ['shear-wallet-11.3.3-windows.zip', 'shear-wallet-11.3.3-linux.zip', 'shear-wallet-11.3.3-archlinux.zip', 'shear-wallet-11.3.3-android.apk', 'shear-sentinel_11.3.1_amd64.deb', 'ShearK-Miner-11.2.0-win-x64.zip']) {
+    for (const asset of ['shear-wallet-11.3.3-windows.zip', 'shear-wallet-11.3.3-linux.zip', 'shear-wallet-11.3.3-archlinux.zip', 'shear-wallet-11.3.3-android.apk', 'shear-sentinel_11.3.1_amd64.deb', 'ShearK-Miner-11.3.4-win-x64.zip']) {
       assert.ok(readme.includes(asset), `README names ${asset}`);
     }
     assert.doesNotMatch(readme, /`[A-Za-z][\w-]*[-_]\d+\.\d+[-_][^`]*`/, 'no file name with a two-part version');
