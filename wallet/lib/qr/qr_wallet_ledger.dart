@@ -12,8 +12,10 @@
 // note is mined. Checked against the chain's reference wallet by test/qr_wallet_ledger_test.dart
 // (crypto/vectors/qr_wallet_notes.json).
 import 'dart:convert';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'qr_block.dart';
 import 'qr_claim_rule.dart';
@@ -25,6 +27,7 @@ import 'qr_pay_code.dart';
 import 'qr_private_codes.dart';
 import 'qr_reserve.dart';
 import 'qr_scan.dart';
+import 'qr_state_text.dart';
 import 'qr_suite.dart';
 import 'qr_tree.dart';
 
@@ -33,6 +36,27 @@ import 'qr_tree.dart';
 const int qrAnchorStep = 8;
 const int qrAnchorMinDepth = 9;
 const int qrAnchorMaxDepth = 73;
+
+/// Shares found to be the wallet's own: by commitment, the claim nullifier and the secret of each.
+typedef QrCheckedShares = ({Map<String, String> nullifiers, Map<String, String> secrets});
+
+/// How many shares were checked on this thread.
+@visibleForTesting
+int debugSharesChecked = 0;
+
+/// Every share of the miner's file `text`, checked with the wallet's claim key: all of them, or a refusal.
+QrCheckedShares qrCheckMinedShares(Uint8List cks, String text) {
+  final tag = qrClaimKeyTag(cks);
+  final nullifiers = <String, String>{}, secrets = <String, String>{};
+  for (final share in qrMinedSharesFromText(text)) {
+    debugSharesChecked++;
+    if (!qrSameBytes(qrShareCommit(tag, share.secret), share.commitment)) throw QrError('mined_share');
+    final commitment = _hex(share.commitment);
+    nullifiers[commitment] = _hex(qrClaimNullifier(cks, share.secret));
+    secrets[commitment] = _hex(share.secret);
+  }
+  return (nullifiers: nullifiers, secrets: secrets);
+}
 
 /// The newest anchor height a block at `height` may use, or null when there is none yet.
 int? qrNewestAnchor(int height) {
@@ -197,10 +221,15 @@ class QrLanding {
 /// ledger goes back by cutting its own lists there. The shares a wallet was given are not in it
 /// either: going back never takes a share away. Kept whole, each of these states held its own
 /// copy of every credit on the chain, and a wallet file grew with the square of the chain.
+/// Nor are the wallet's notes, their paths and its locks: a light state says how many there were
+/// ([noteCount]), and the ledger works them out of its own, unspent where the spend came later.
+/// Light states used to hold them: about 64 copies of every note in each save. Such a state of an
+/// older file is made one of these when the ledger gives back exactly what it holds
+/// ([QrWalletLedger.lightenOwn]), and else stays as it is.
 class QrLedgerSnapshot {
   QrLedgerSnapshot._(this.height, this._tree, this._claimTree, this._notes, this._spentAt, this._sizes, this._credits, this._creditHeights, this._claimSizes, this._shares,
       this._seenClaimNullifiers,
-      {int? creditCount, int? claimNullifierCount})
+      {int? creditCount, int? claimNullifierCount, this.noteCount})
       : creditCount = creditCount ?? _credits!.length,
         claimNullifierCount = claimNullifierCount ?? _seenClaimNullifiers!.length;
   final int height;
@@ -208,17 +237,28 @@ class QrLedgerSnapshot {
   /// Whether this is the light form: the lengths of the chain-wide lists, not the lists.
   bool get light => _credits == null;
 
+  /// How many notes the wallet had been given up to this state's block. Null for a state that holds
+  /// its own notes: a whole one, and a light one of a file written before they were left out.
+  final int? noteCount;
+  bool get holdsNotes => noteCount == null;
+
   /// How many mining credits the chain had made up to this state's block, and how many claim
   /// nullifiers it had shown.
   final int creditCount;
   final int claimNullifierCount;
 
-  /// The same state in its light form.
+  /// The same state without its notes, paths and locks. Only for a ledger that gives them back.
+  QrLedgerSnapshot _bare() => QrLedgerSnapshot._(height, _tree.bare(), _claimTree, const [], const [], _sizes, null, null, _claimSizes, const {}, null,
+      creditCount: creditCount, claimNullifierCount: claimNullifierCount, noteCount: _notes.length)
+    .._frontiers = _frontiers
+    .._locks = _locks?.lighten();
+
+  /// The same state without the lists of the chain; its own notes stay in it.
   QrLedgerSnapshot lighten() => light
       ? this
       : (QrLedgerSnapshot._(height, _tree, _claimTree, _notes, _spentAt, _sizes, null, null, _claimSizes, const {}, null, creditCount: creditCount, claimNullifierCount: claimNullifierCount)
         .._frontiers = _frontiers
-        .._locks = _locks?.lighten());
+        .._locks = _locks?.lightBallots());
   final QrTreeSnapshot _tree;
   final QrTreeSnapshot _claimTree;
   final List<QrOwnNote> _notes;
@@ -279,7 +319,7 @@ class QrLedgerSnapshot {
           ]..sort((a, b) => (a['commitment'] as String).compareTo(b['commitment'] as String)),
         // In the chain's order, not sorted: an earlier state is the first part of this list.
         if (light) 'claimNullifierCount': claimNullifierCount else 'claimNullifiers': _seenClaimNullifiers!.toList(),
-        'notes': [
+        if (!holdsNotes) 'noteCount': noteCount else 'notes': [
           for (var i = 0; i < _notes.length; i++)
             {
               'height': _notes[i].height,
@@ -301,13 +341,63 @@ class QrLedgerSnapshot {
         if (_landings != null) 'landings': [for (final l in _landings!) l.toJson()],
       };
 
+  /// [toJson] as pieces of text. `texts`: the ledger's own, so the credits of the chain are written once.
+  Iterable<String> text([QrCreditTexts? texts]) {
+    // A state to go back to never changes: its text is made once.
+    return light && !holdsNotes ? _once() : _pieces(texts);
+  }
+
+  List<String>? _text;
+
+  Iterable<String> _once() sync* {
+    final kept = _text;
+    if (kept != null) {
+      yield* kept;
+      return;
+    }
+    final made = <String>[];
+    for (final piece in _pieces(null)) {
+      made.add(piece);
+      yield piece;
+    }
+    _text = made;
+  }
+
+  // The claim nullifiers in the chain's order, of a state taken only to be written ([QrWalletLedger.toWrite]).
+  List<String>? _nullifiers;
+
+  Iterable<String> _pieces(QrCreditTexts? texts) => qrTextObject([
+        ('height', '$height'),
+        ('tree', _tree.text()),
+        ('claimTree', _claimTree.text()),
+        if (light) ('creditCount', '$creditCount') else ('credits', (texts ?? QrCreditTexts()).of(_credits!, _creditHeights!)),
+        ('claimSizes', jsonEncode({for (final e in _claimSizes.entries) '${e.key}': e.value})),
+        if (!light) ('shares', qrTextList((_shares.keys.toList()..sort()).map((cm) => '{"commitment":"$cm","nullifier":"${_shares[cm]}","secret":${jsonEncode(_shareSecrets[cm])}}'))),
+        if (light) ('claimNullifierCount', '$claimNullifierCount') else ('claimNullifiers', (texts ?? QrCreditTexts()).nullifiers(_nullifiers ?? _seenClaimNullifiers!.toList())),
+        if (!holdsNotes) ('noteCount', '$noteCount') else ('notes', qrTextList(Iterable.generate(_notes.length, _noteText))),
+        ('sizes', jsonEncode({for (final e in _sizes.entries) '${e.key}': e.value})),
+        ('frontiers', qrTextObject(_frontiers.entries.map((e) => ('${e.key}', e.value.text)))),
+        if (_locks != null) ('lockBook', _locks!.text()),
+        if (_landings != null) ('landings', qrTextList(_landings!.map((l) => jsonEncode(l.toJson())))),
+      ]);
+
+  String _noteText(int i) {
+    final n = _notes[i];
+    return '{"height":${n.height},"position":${n.position},"cm":"${qrHexOf(n.cm)}","value":"${n.value}","asset":"${qrHexOf(n.asset)}","d":"${qrHexOf(n.d)}",'
+        '"r":"${qrHexOf(n.r)}","rho":"${qrHexOf(n.rho)}","slot":${n.slot},"memo":"${qrHexOf(n.memo)}","spentAt":${_spentAt[i]}}';
+  }
+
   /// Read back from [toJson] for the wallet of `keys`. Each note must be the one its own fields
   /// commit to, with this wallet's address and nullifier (qr_state_note), and each unspent note a
   /// path that leads to the tree's root (qr_state_tree); what is not the form is qr_state_shape.
   factory QrLedgerSnapshot.fromJson(Object? j, QrWalletKeys keys) {
     if (j is! Map) throw QrError('qr_state_shape');
     final height = j['height'];
-    final rawNotes = j['notes'];
+    // A light state without its notes: how many there were, and no list of them.
+    final bare = j.containsKey('noteCount');
+    final noteCount = j['noteCount'];
+    if (bare && (noteCount is! int || noteCount < 0 || j.containsKey('notes') || !j.containsKey('creditCount'))) throw QrError('qr_state_shape');
+    final rawNotes = bare ? const <Object?>[] : j['notes'];
     final rawSizes = j['sizes'];
     if (height is! int || height < 0 || rawNotes is! List || rawSizes is! Map) throw QrError('qr_state_shape');
     final tree = QrTreeSnapshot.fromJson(j['tree']);
@@ -404,6 +494,7 @@ class QrLedgerSnapshot {
     final rawShares = j['shares'];
     if (rawShares != null) {
       if (rawShares is! List) throw QrError('qr_state_shape');
+      final cks = qrClaimKeySecret(keys.sk), tag = qrClaimKeyTag(cks);
       for (final s in rawShares) {
         if (s is! Map) throw QrError('qr_state_shape');
         final cm = s['commitment'], nf = s['nullifier'], secret = s['secret'];
@@ -412,8 +503,7 @@ class QrLedgerSnapshot {
         // this nullifier under its claim key.
         if (secret is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(secret)) throw QrError('qr_state_shape');
         final sec = qrHexBytes(secret, 32);
-        final cks = qrClaimKeySecret(keys.sk);
-        if (qrHexOf(qrShareCommit(qrClaimKeyTag(cks), sec)) != cm || qrHexOf(qrClaimNullifier(cks, sec)) != nf) throw QrError('qr_state_shape');
+        if (qrHexOf(qrShareCommit(tag, sec)) != cm || qrHexOf(qrClaimNullifier(cks, sec)) != nf) throw QrError('qr_state_shape');
         shares[cm] = nf;
         shareSecrets[cm] = secret;
       }
@@ -450,6 +540,8 @@ class QrLedgerSnapshot {
     if (rawLocks == null && height > 0) throw QrError('qr_state_shape');
     final lockBook = rawLocks == null ? null : QrLockBookSnapshot.fromJson(rawLocks, keys);
     if (lockBook != null && lockBook.height != height) throw QrError('qr_state_shape');
+    // The locks are left out with the notes, and only with them.
+    if (lockBook != null && lockBook.light != bare) throw QrError('qr_state_shape');
     // The landings, when the file keeps them: each in order of block and place, naming notes of
     // the file made in its block and spent in it. A file written before they were kept has none:
     // it is read as it is, and its notes are shown without what only a landing says.
@@ -478,7 +570,8 @@ class QrLedgerSnapshot {
       }
     }
     if (light) {
-      return QrLedgerSnapshot._(height, tree, claimTree, notes, spentAt, sizes, null, null, claimSizes, const {}, null, creditCount: creditCount as int, claimNullifierCount: claimNullifierCount as int)
+      return QrLedgerSnapshot._(height, bare ? tree.bare() : tree, claimTree, notes, spentAt, sizes, null, null, claimSizes, const {}, null,
+          creditCount: creditCount as int, claimNullifierCount: claimNullifierCount as int, noteCount: noteCount as int?)
         .._frontiers = frontiers
         .._locks = lockBook;
     }
@@ -490,6 +583,45 @@ class QrLedgerSnapshot {
   }
 }
 
+
+/// The text of the chain's mining credits, as the wallet file has them, made once for each run of [run] of
+/// them: a ledger only adds to that list, or cuts its end off. A run whose credits are not the very ones its
+/// text was made of is written again.
+class QrCreditTexts {
+  static const int run = 256;
+  final List<({List<Object> of, String text})> _credits = [], _nullifiers = [];
+
+  /// The pieces of the whole list.
+  Iterable<String> of(List<QrScanCredit> credits, List<int> heights) => _list(_credits, credits,
+      (i) => '{"commitment":"${qrHexOf(credits[i].commitment)}","amount":"${credits[i].amount}","position":${credits[i].position},"height":${heights[i]}}');
+
+  /// The pieces of the chain's claim nullifiers, in the chain's order: kept as the credits are.
+  Iterable<String> nullifiers(List<String> all) => _list(_nullifiers, all, (i) => '"${all[i]}"');
+
+  static Iterable<String> _list(List<({List<Object> of, String text})> runs, List<Object> all, String Function(int i) one) sync* {
+    yield '[';
+    for (var k = 0, at = 0; at < all.length; k++, at += run) {
+      if (at > 0) yield ',';
+      yield _run(runs, k, at, at + run < all.length ? at + run : all.length, all, one);
+    }
+    yield ']';
+  }
+
+  static String _run(List<({List<Object> of, String text})> runs, int k, int at, int end, List<Object> all, String Function(int i) one) {
+    if (k < runs.length) {
+      final kept = runs[k];
+      var same = kept.of.length == end - at;
+      for (var i = at; same && i < end; i++) {
+        same = identical(kept.of[i - at], all[i]);
+      }
+      if (same) return kept.text;
+      runs.length = k;
+    }
+    final text = [for (var i = at; i < end; i++) one(i)].join(',');
+    if (k == runs.length) runs.add((of: all.sublist(at, end), text: text));
+    return text;
+  }
+}
 
 /// The genesis allocation note, when it is this wallet's own (C-1237). Genesis names no
 /// transaction, so no block body delivers that note and no scan finds it. The chain builds it
@@ -698,6 +830,9 @@ class QrWalletLedger {
 
   final List<QrScanCredit> _credits = [];
   final List<int> _creditHeights = [];
+
+  /// What [QrLedgerSnapshot.text] writes this ledger's credits with.
+  final QrCreditTexts creditTexts = QrCreditTexts();
   final Map<int, int> _claimSizes = {0: 0};
 
   // The root (hex) of the claim tree by its size, after each block with a credit, as far back as a claim's
@@ -839,6 +974,7 @@ class QrWalletLedger {
       _credits.add(c);
       _creditHeights.add(height);
     }
+    keepClaimRuns();
     if (r.credits.isNotEmpty) _claimRoots[claimTree.size] = _hex(((served as Map)['template'] as Map)['claimRoot'] as Uint8List);
     for (final nf in r.claimNullifiers) {
       _seenClaimNullifiers.add(_hex(nf));
@@ -909,20 +1045,13 @@ class QrWalletLedger {
   /// commitment that is not this wallet's claim tag with that secret, is refused and nothing from
   /// this text is kept. The commitment, its claim nullifier and the secret are kept in the wallet
   /// file: a claim of the share's credit is proved with the secret.
-  void importMinedShares(String text) {
+  void importMinedShares(String text) => takeMinedShares(qrCheckMinedShares(qrClaimKeySecret(keys.sk), text));
+
+  /// Take in what [qrCheckMinedShares] found to be this wallet's, all of it at once.
+  void takeMinedShares(QrCheckedShares shares) {
     _sumsDirty();
-    final cks = qrClaimKeySecret(keys.sk);
-    final tag = qrClaimKeyTag(cks);
-    final parsed = qrMinedSharesFromText(text);
-    final add = <String, String>{};
-    final secrets = <String, String>{};
-    for (final share in parsed) {
-      if (!qrSameBytes(qrShareCommit(tag, share.secret), share.commitment)) throw QrError('mined_share');
-      add[_hex(share.commitment)] = _hex(qrClaimNullifier(cks, share.secret));
-      secrets[_hex(share.commitment)] = _hex(share.secret);
-    }
-    _shareByCommitment.addAll(add);
-    _shareSecrets.addAll(secrets);
+    _shareByCommitment.addAll(shares.nullifiers);
+    _shareSecrets.addAll(shares.secrets);
     shareRevision++;
   }
 
@@ -935,24 +1064,46 @@ class QrWalletLedger {
   /// The claim tree as the last block read left it: its size, its root, and the path of each of
   /// `positions` in it. This is what a claim proves its shares under: a claim's anchor may be the
   /// claim-tree root any of the last 73 blocks left, from the block before it on (ledger.js
-  /// freshHeights), so the tip's own root is one the next block takes. The tree is made again
-  /// from the credits the wallet read from the chain, each leaf in its place, and must come to
-  /// the ledger's own claim tree. Null before the first block is read.
+  /// freshHeights), so the tip's own root is one the next block takes. The paths are made from the
+  /// credits the wallet read from the chain, each leaf in its place, with the finished nodes kept
+  /// from block to block ([keepClaimRuns]); every one must lead to the root of the ledger's own
+  /// claim tree. Null before the first block is read.
   ({int size, Uint8List root, Map<int, List<Uint8List>> paths})? claimAnchorPaths(Iterable<int> positions) {
     if (height < 1) return null;
     final size = claimTree.size;
     if (_credits.length < size) throw QrError('qr_claim_tree');
     final want = positions.toSet();
     if (want.any((p) => p < 0 || p >= size)) throw QrError('qr_tree_index');
-    final at = QrNoteTree();
-    for (var i = 0; i < size; i++) {
-      final c = _credits[i];
-      if (c.position != i) throw QrError('qr_claim_tree');
-      at.append(qrClaimLeaf(c.commitment, c.amount), mark: want.contains(i));
+    keepClaimRuns();
+    final root = claimTree.root();
+    final paths = <int, List<Uint8List>>{};
+    for (final p in want) {
+      final from = p - p % QrTreeRuns.leaves;
+      final run = _claimLeaves(from, min(from + QrTreeRuns.leaves, size));
+      final path = _claimRuns.path(claimTree, p, run);
+      if (!_same(qrPathRoot(run[p - from], p, path), root)) throw QrError('qr_claim_tree');
+      paths[p] = path;
     }
-    final root = at.root();
-    if (!_same(root, claimTree.root())) throw QrError('qr_claim_tree');
-    return (size: size, root: root, paths: {for (final p in want) p: at.path(p)});
+    return (size: size, root: root, paths: paths);
+  }
+
+  // The leaves of the claim tree from `from` up to `to`, from the credits read, each in its place.
+  List<Uint8List> _claimLeaves(int from, int to) => [
+        for (var i = from; i < to; i++)
+          if (_credits[i].position == i) qrClaimLeaf(_credits[i].commitment, _credits[i].amount) else throw QrError('qr_claim_tree'),
+      ];
+
+  final QrTreeRuns _claimRuns = QrTreeRuns();
+  @visibleForTesting
+  QrTreeRuns get debugClaimRuns => _claimRuns;
+
+  /// Takes the runs of the claim tree finished since into [_claimRuns]: all of them once, as the wallet is opened
+  /// (off the UI isolate), and a few with each block.
+  void keepClaimRuns() {
+    final size = min(claimTree.size, _credits.length);
+    for (var at = _claimRuns.size; at + QrTreeRuns.leaves <= size; at += QrTreeRuns.leaves) {
+      _claimRuns.add(_claimLeaves(at, at + QrTreeRuns.leaves));
+    }
   }
 
   /// Credits this wallet holds the share secret for, in the claim tree as the last block read
@@ -966,11 +1117,21 @@ class QrWalletLedger {
   /// blocks, ledger.js). One pass over the credits for each state of the ledger, then kept.
   List<QrClaimableShare> get claimableShares => _now.claimableShares ??= List.unmodifiable(_claimableShares());
 
+  /// How many credits the claim list made text of (tests read it).
+  @visibleForTesting
+  static int debugClaimTexts = 0;
+
   List<QrClaimableShare> _claimableShares() {
     final held = claimTree.size;
     final out = <QrClaimableShare>[];
+    // The chain's credits are all looked at at every change, and nearly all are another miner's: those are told
+    // apart by their first six bytes, with no text made of them.
+    final own = {for (final cm in _shareByCommitment.keys) int.parse(cm.substring(0, 12), radix: 16)};
     for (var i = 0; i < _credits.length; i++) {
       final c = _credits[i];
+      final b = c.commitment;
+      if (!own.contains(b[0] << 40 | b[1] << 32 | b[2] << 24 | b[3] << 16 | b[4] << 8 | b[5])) continue;
+      debugClaimTexts += 1;
       final nf = _shareByCommitment[_hex(c.commitment)];
       if (nf == null || _seenClaimNullifiers.contains(nf)) continue;
       if (c.position < held) out.add(QrClaimableShare(commitment: c.commitment, amount: c.amount, position: c.position, height: _creditHeights[i]));
@@ -982,14 +1143,21 @@ class QrWalletLedger {
   List<QrClaimableShare>? claimDue() => qrClaimDue(held: claimableShares, height: height);
 
   /// This ledger's state now. `light`: the form to go back to from a later block of this same
-  /// chain ([QrLedgerSnapshot]); it copies none of the lists that grow with the chain.
-  QrLedgerSnapshot snapshot({bool light = false}) => light
+  /// chain ([QrLedgerSnapshot]); it copies none of the lists that grow with the chain, and none of
+  /// the wallet's notes and locks.
+  QrLedgerSnapshot snapshot({bool light = false}) => _snapshot(light: light);
+
+  /// The state as it is now, only to be written ([QrLedgerSnapshot.text]): the chain's nullifiers are taken as
+  /// a list, which costs a fraction of a set of them. Not to be gone back to.
+  QrLedgerSnapshot toWrite() => _snapshot(light: false, seen: const {}).._nullifiers = _seenClaimNullifiers.toList();
+
+  QrLedgerSnapshot _snapshot({required bool light, Set<String>? seen}) => light
       ? (QrLedgerSnapshot._(
           height,
-          tree.snapshot(),
+          tree.bareNow(),
           claimTree.snapshot(),
-          List.of(notes),
-          [for (final n in notes) n.spentAt],
+          const [],
+          const [],
           Map.of(_sizes),
           null,
           null,
@@ -998,6 +1166,7 @@ class QrWalletLedger {
           null,
           creditCount: _credits.length,
           claimNullifierCount: _seenClaimNullifiers.length,
+          noteCount: notes.length,
         )
         .._frontiers = Map.of(_frontiers)
         .._locks = locks.snapshot(light: true))
@@ -1013,7 +1182,7 @@ class QrWalletLedger {
           Map.of(_claimSizes),
           Map.of(_shareByCommitment),
           // In the chain's order: an earlier state is the first part of it.
-          Set.of(_seenClaimNullifiers),
+          seen ?? Set.of(_seenClaimNullifiers),
         )
         .._frontiers = Map.of(_frontiers)
         .._shareSecrets = Map.of(_shareSecrets)
@@ -1030,12 +1199,53 @@ class QrWalletLedger {
     if (s.height > height || n > _credits.length || s.claimNullifierCount > _seenClaimNullifiers.length) return false;
     if (n > 0 && _creditHeights[n - 1] > s.height) return false;
     if (n < _credits.length && _creditHeights[n] <= s.height) return false;
-    return true;
+    if (s.holdsNotes) return true;
+    // As many notes up to that block, and the path kept of each that was unspent there.
+    if (s._tree.size > tree.size) return false;
+    final then = _notesAt(s.height).toList();
+    if (then.length != s.noteCount) return false;
+    if (!then.every((n) => n.position < s._tree.size && ((n.spentAt != null && n.spentAt! <= s.height) || tree.keeps(n.position)))) return false;
+    final book = s._locks;
+    return book == null || locks.holds(book);
   }
 
-  /// A whole state of an earlier block of this ledger's chain, in its light form; the state
-  /// itself when it is light already, or when its lists are not the first part of this ledger's
-  /// (it is then kept whole, and still restores).
+  // This ledger's notes as its chain had them at block `h`: they stand in the order of their blocks.
+  Iterable<QrOwnNote> _notesAt(int h) => notes.takeWhile((n) => n.height <= h);
+
+  /// Proves the two trees of a state without its notes: as the paths of its own notes and locks proved them when
+  /// it still held them, with this ledger's. Refused as they were (qr_state_tree, qr_state_lock).
+  void proveTrees(QrLedgerSnapshot s) {
+    if (s.holdsNotes) return; // its own were proved as it was read
+    final live = _notesAt(s.height).where((n) => (n.spentAt == null || n.spentAt! > s.height) && tree.keeps(n.position));
+    if (live.isNotEmpty) {
+      final last = live.reduce((a, b) => b.position > a.position ? b : a);
+      if (!tree.standsOn(s._tree, last.position, last.cm)) throw QrError('qr_state_tree');
+    }
+    final book = s._locks;
+    if (book != null && !locks.standsOn(book, keys.nk)) throw QrError('qr_state_lock');
+  }
+
+  // Whether going back to `s` without its notes gives exactly the notes, the spends, the paths and
+  // the locks it holds.
+  bool _givesNotes(QrLedgerSnapshot s) {
+    if (!holds(s._bare())) return false;
+    final then = _notesAt(s.height).toList();
+    for (var i = 0; i < then.length; i++) {
+      final a = then[i], b = s._notes[i];
+      final spent = a.spentAt != null && a.spentAt! <= s.height ? a.spentAt : null;
+      if (a.height != b.height || a.position != b.position || !_same(a.cm, b.cm) || !_same(a.nf, b.nf) || spent != s._spentAt[i]) return false;
+      if (spent == null && !tree.cutKeeps(a.position, s._tree)) return false;
+    }
+    final book = s._locks;
+    return book == null || locks.gives(book);
+  }
+
+  /// A state of an earlier block of this ledger's chain, in its light form; the state itself when
+  /// it is that already, or when its lists are not the first part of this ledger's (it is then
+  /// kept whole, and still restores). Its notes, paths and locks are left out only when this
+  /// ledger gives back exactly those: a published wallet dropped the path of a note spent 1,000
+  /// blocks deep while a kept state could still be from before the spend, and such a state keeps
+  /// its own notes until it is too old to be kept.
   ///
   /// A wallet file an earlier wallet wrote has its claim nullifiers sorted, in the ledger and in
   /// each state. Such a state is made light only when its nullifiers are exactly the first ones
@@ -1045,7 +1255,8 @@ class QrWalletLedger {
   /// the list whatever their order, followed by the chain's own order. So the first
   /// `claimNullifierCount` of the list are that block's nullifiers in every case.
   QrLedgerSnapshot lightenOwn(QrLedgerSnapshot s) {
-    if (s.light) return s;
+    if (!s.holdsNotes) return s;
+    if (s.light) return holds(s) && _givesNotes(s) ? s._bare() : s;
     final light = s.lighten();
     if (!holds(light)) return s;
     for (var i = 0; i < light.creditCount; i++) {
@@ -1057,7 +1268,7 @@ class QrWalletLedger {
       if (!s._seenClaimNullifiers!.contains(nf)) return s;
       i++;
     }
-    return light;
+    return _givesNotes(light) ? light._bare() : light;
   }
 
   /// Go back to a saved state: its notes, spent where it had them spent. A whole state may be
@@ -1067,21 +1278,34 @@ class QrWalletLedger {
   void restore(QrLedgerSnapshot s) {
     if (!holds(s)) throw QrError('qr_ledger_snapshot');
     _sumsDirty();
-    tree.restore(s._tree);
+    if (s.holdsNotes) {
+      tree.restore(s._tree);
+    } else {
+      tree.cut(s._tree);
+    }
     claimTree.restore(s._claimTree);
     if (s.light) {
       // The chain's lists up to that block are the first part of this ledger's own.
       _credits.removeRange(s.creditCount, _credits.length);
       _creditHeights.removeRange(s.creditCount, _creditHeights.length);
+      _claimRuns.cut(min(s.creditCount, claimTree.size));
       _claimRoots.removeWhere((size, _) => size > s.creditCount);
       final seen = _seenClaimNullifiers.take(s.claimNullifierCount).toList();
       _seenClaimNullifiers
         ..clear()
         ..addAll(seen);
     } else {
+      // The kept nodes of the claim tree stay as far as both lists have the very same credits: another branch's
+      // are other ones. After a change of branch that failed that is all but the last few.
+      final back = s._credits!;
+      var same = 0;
+      while (same < _credits.length && same < back.length && identical(_credits[same], back[same])) {
+        same++;
+      }
+      _claimRuns.cut(same);
       _credits
         ..clear()
-        ..addAll(s._credits!);
+        ..addAll(back);
       _creditHeights
         ..clear()
         ..addAll(s._creditHeights!);
@@ -1101,11 +1325,19 @@ class QrWalletLedger {
     // none.)
     _shareByCommitment.addAll(s._shares);
     _shareSecrets.addAll(s._shareSecrets);
-    notes
-      ..clear()
-      ..addAll(s._notes);
-    for (var i = 0; i < notes.length; i++) {
-      notes[i].spentAt = s._spentAt[i];
+    if (s.holdsNotes) {
+      notes
+        ..clear()
+        ..addAll(s._notes);
+      for (var i = 0; i < notes.length; i++) {
+        notes[i].spentAt = s._spentAt[i];
+      }
+    } else {
+      // The notes made after that block go; one spent after it is unspent there.
+      notes.removeRange(s.noteCount!, notes.length);
+      for (final n in notes) {
+        if (n.spentAt != null && n.spentAt! > s.height) n.spentAt = null;
+      }
     }
     _byNf
       ..clear()
@@ -1341,7 +1573,7 @@ class QrWalletLedger {
   }
 }
 
-String _hex(Uint8List b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+String _hex(Uint8List b) => qrHexOf(b);
 
 bool _hex48(String s) {
   if (s.length != 96) return false;

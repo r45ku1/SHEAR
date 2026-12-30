@@ -1,0 +1,5 @@
+# After part B: the main figures again on the same two cores, alone; then three at once on two cores each. The same for a short live run.
+! for i in 1 2 3; do taskset -c 6,7 .m1/run .m1/measure.aot run .m1/w/n400-c55 || exit 1; done
+! rm -f .m1/side-*; for c in 6,7 8,9 10,11; do (taskset -c $c .m1/run .m1/measure.aot run .m1/w/n400-c55 >.m1/side-$c.log 2>&1 || touch .m1/side-bad) & done; wait; cat .m1/side-*.log; [ ! -e .m1/side-bad ]
+! taskset -c 6,7 .m1/run .m1/measure.aot live .m1/w/n400-c55 180 pickup+flux+claims
+! rm -f .m1/side-*; for c in 6,7 8,9 10,11; do (taskset -c $c .m1/run .m1/measure.aot live .m1/w/n400-c55 180 pickup+flux+claims >.m1/side-$c.log 2>&1 || touch .m1/side-bad) & done; wait; cat .m1/side-*.log; [ ! -e .m1/side-bad ]

@@ -53,8 +53,8 @@ void main() {
     );
     final session = File('lib/shear_session.dart').readAsStringSync();
     expect(session.contains('posixOpenFlags(apple:'), isFalse, reason: 'no call site picks the platform itself');
-    expect(RegExp(r'posixOpenFlagsHere\(\)').allMatches(session).length, 4,
-        reason: 'the directory open, the session lock, its never-waiting form and the Privacy VPN plan lock all use it');
+    expect(RegExp(r'posixOpenFlagsHere\(\)').allMatches(session).length, 5,
+        reason: 'the directory open, the session lock, its never-waiting form, the Privacy VPN plan lock and the private part file all use it');
     expect(posixOpenFlagsHere().rdwr, 2);
   });
 }

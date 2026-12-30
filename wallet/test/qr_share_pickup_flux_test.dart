@@ -107,6 +107,46 @@ void main() {
     expect(imports, 0);
   }, skip: skip);
 
+  test('with one save for both, a page with shares is taken with its place, and a page with none moves the place alone', () async {
+    final box = PickupBox('00000000000000e1');
+    final miner = PickupMiner(claimTag, pickupKeys, 2);
+    await box.take(miner, 2);
+    final did = <String>[];
+    QrPickupCursor? at;
+    Object? fault = StateError('disk');
+    final p = QrSharePickup(
+      keys: keys,
+      import: (_) async => did.add('import'),
+      importPage: (text, name, c) async {
+        if (fault != null) throw fault!;
+        did.add('both ${c.next}');
+        ledger.importMinedShares(text);
+        at = c;
+      },
+      loadCursor: (_) => at,
+      saveCursor: (_, c) async {
+        did.add('place ${c.next}');
+        at = c;
+      },
+      fetch: box.fetch,
+      every: const Duration(hours: 1),
+    );
+    made.add(p);
+    p.aim(workerTag: tag, poolAddress: pool, consent: true);
+    await until(() => p.note == kQrPickupNotKept);
+    expect(at, isNull, reason: 'a save that fails moves nothing');
+    expect(p.picked, 0);
+    fault = null;
+    await p.read();
+    expect(did, ['both 2']);
+    expect(miner.secrets.every(held), isTrue);
+    // Receipts of another wallet: none is taken, and the place moves past them.
+    final other = QrWalletKeys.fromSeed(pickupFill(32, 9));
+    await box.take(PickupMiner(qrClaimKeyTag(qrClaimKeySecret(other.sk)), qrPickupKeys(other.seed), 3), 1);
+    await p.read();
+    expect(did, ['both 2', 'place 3']);
+  }, skip: skip);
+
   test('with the yes given the shares are picked up by themselves, the cursor is kept under the pool and tag, and it is said', () async {
     final box = PickupBox('00000000000000d2');
     final miner = PickupMiner(claimTag, pickupKeys, 2);

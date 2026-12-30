@@ -210,7 +210,7 @@ void main() {
     final src = File('lib/main.dart').readAsStringSync();
     expect(RegExp(r'flux: session\.fluxBackup\(\),').allMatches(src).length, 1);
     expect(RegExp(r'onFlux: \(j\) => flux = j,').allMatches(src).length, 1);
-    expect(RegExp(r'exportShewall\(').allMatches(src).length, 1, reason: 'one export in the app, and it carries the Flux state');
+    expect(RegExp(r'exportShewall(OffUi)?\(').allMatches(src).length, 1, reason: 'one export in the app, and it carries the Flux state');
     expect(RegExp(r'importEncryptedShewall\(').allMatches(src).length, 1, reason: 'one import in the app, and it reads the Flux state');
   });
 }

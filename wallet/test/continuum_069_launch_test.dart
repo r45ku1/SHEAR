@@ -22,7 +22,7 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, "Shear");
-    expect(kWalletVersion, '11.3');
+    expect(kWalletVersion, '11.3.3');
     expect(find.byType(ShearWalletApp), findsOneWidget);
   });
 }

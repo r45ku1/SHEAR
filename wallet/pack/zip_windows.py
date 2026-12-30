@@ -82,7 +82,7 @@ def ensure_version_json(exe: str) -> None:
     not relabel an older exe.
     """
     version, build = pubspec_version()
-    if not version.startswith(PUBLIC_PIN + ".") or not build or build == "49":
+    if version != PUBLIC_PIN or not build or build == "49":
         sys.exit(f"refusing pubspec {version}+{build} for pin {PUBLIC_PIN}")
     blob = open(exe, "rb").read()
     pin = version.encode("ascii")
@@ -162,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit(f"version.json identity {pinned}")
     if pinned.get("version") != want_version or str(pinned.get("build_number")) != want_build:
         sys.exit(f"version.json {pinned.get('version')}+{pinned.get('build_number')} != pubspec {want_version}+{want_build}")
-    if not str(pinned.get("version", "")).startswith(PUBLIC_PIN + "."):
+    if pinned.get("version") != PUBLIC_PIN:
         sys.exit(f"version.json {pinned.get('version')} does not match kWalletVersion {PUBLIC_PIN}")
     if want_build == "49":
         sys.exit("refusing BUILD_NUMBER 49")

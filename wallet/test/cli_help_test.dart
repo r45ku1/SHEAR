@@ -388,7 +388,7 @@ void main() {
 
   test('R11 (sweep #1): the GUI enters a new wallet only after the sealed session is written', () {
     final src = File('lib/main.dart').readAsStringSync();
-    final fn = src.substring(src.indexOf('Future<void> _setPassword(String pw, String confirm) async {'));
+    final fn = src.substring(src.indexOf('Future<void> _setPasswordNow(String pw, String confirm) async {'));
     final seal = fn.indexOf('await session.setPassword(pw, confirm: confirm);');
     final enter = fn.indexOf('await _enterWallet(pw);');
     expect(seal, greaterThan(0));

@@ -6,13 +6,13 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 
 import 'shear_pack.dart';
+import 'shear_password_key.dart';
+
+export 'shear_password_key.dart' show shewallArgonIters, shewallArgonMemoryKib, shewallArgonParallel;
 
 const shewallName = 'shewall.bin';
 const shewallEncKindV1 = 'shear-shewall-bin-v1-enc';
 const shewallEncKind = 'shear-shewall-bin-v2-enc';
-const shewallArgonMemoryKib = 65536;
-const shewallArgonIters = 3;
-const shewallArgonParallel = 1;
 /// Trailer after the v1 identity head: this user's dests + txs (wallet.dat analog).
 const shewallArchiveTag = 0x02;
 const shewallHeadLen = 13 + 32 + 20 + 16;
@@ -86,17 +86,6 @@ int shewallU64(Uint8List le) {
   return n;
 }
 
-Argon2id _argon() => Argon2id(
-      parallelism: shewallArgonParallel,
-      memory: shewallArgonMemoryKib,
-      iterations: shewallArgonIters,
-      hashLength: 32,
-    );
-
-Future<SecretKey> _argonKey(String password, Uint8List salt) {
-  return _argon().deriveKeyFromPassword(password: password, nonce: salt);
-}
-
 bool shewallNeedsMigrate(Uint8List env) {
   final v1 = utf8.encode(shewallEncKindV1);
   if (env.length < v1.length) return false;
@@ -123,7 +112,7 @@ Future<Map<String, dynamic>> _sealShewallOffUi(Uint8List packed, String password
 Future<Uint8List> _sealShewallBinBody(Uint8List packed, String password) async {
   final salt = _rand(16);
   final nonce = _rand(12);
-  final key = await _argonKey(password, salt);
+  final key = SecretKeyData(await shearNewPasswordKey(password, salt));
   final box = await AesGcm.with256bits().encrypt(packed, secretKey: key, nonce: nonce);
   return Uint8List.fromList([
     ...utf8.encode(shewallEncKind),
@@ -135,7 +124,7 @@ Future<Uint8List> _sealShewallBinBody(Uint8List packed, String password) async {
 }
 
 Future<Uint8List> sealShewallBin(Uint8List packed, String password) async {
-  final out = await Isolate.run(() => _sealShewallOffUi(packed, password));
+  final out = await shearKeyOff(() => _sealShewallOffUi(packed, password));
   debugShewallSealStamp = out['stamp'] as String;
   final bytes = out['bytes'];
   if (bytes is Uint8List) return bytes;
@@ -166,12 +155,15 @@ Future<Map<String, dynamic>> _openShewallOffUi(Uint8List env, String password) a
 }
 
 Future<Uint8List> openShewallBin(Uint8List env, String password) async {
-  final out = await Isolate.run(() => _openShewallOffUi(env, password));
+  final out = await shearKeyOff(() => _openShewallOffUi(env, password));
   debugShewallOpenStamp = out['stamp'] as String;
   final clear = out['clear'];
   if (clear is Uint8List) return clear;
   return Uint8List.fromList(List<int>.from(clear as List));
 }
+
+/// [openShewallBin] on the thread that calls it: for one that is a worker already.
+Future<Uint8List> openShewallBinHere(Uint8List env, String password) => _openShewallBinBody(env, password);
 
 Future<Uint8List> _openShewallBinBody(Uint8List env, String password) async {
   if (env.isNotEmpty && env[0] == 0x7b) throw const FormatException('json_refused');
@@ -199,14 +191,10 @@ Future<Uint8List> _openShewallBinBody(Uint8List env, String password) async {
   final mac = Mac(env.sublist(o, o + 16));
   o += 16;
   final ct = env.sublist(o);
-  final key = argon
-      ? await _argonKey(password, salt)
-      : await Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 100000, bits: 256)
-          .deriveKeyFromPassword(password: password, nonce: salt);
-  final clear = await AesGcm.with256bits().decrypt(
-    SecretBox(ct, nonce: nonce, mac: mac),
-    secretKey: key,
-  );
+  Future<List<int>> open(SecretKey key) => AesGcm.with256bits().decrypt(SecretBox(ct, nonce: nonce, mac: mac), secretKey: key);
+  final clear = argon
+      ? await shearOpenWithPassword(password, salt, (key) => open(SecretKeyData(key)))
+      : await open(await Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 100000, bits: 256).deriveKeyFromPassword(password: password, nonce: salt));
   return Uint8List.fromList(clear);
 }
 

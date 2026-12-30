@@ -1,6 +1,6 @@
 /**
  * wallet/pubspec.yaml is the one source of the wallet release pin (x.y of
- * x.y.0+N). The wallet pack dispatches build with --build-name from it, so
+ * x.y.z+N). The wallet pack dispatches build with --build-name from it, so
  * every other copy in the tree must say the same: the PKGBUILD once said 0.71
  * while the app said 0.72, and a pack built from it would have named a 0.72
  * wallet 0.71 (Raskul 26 Oct: fix it at the source).
@@ -18,15 +18,17 @@ const one = (text, re, what) => {
 
 describe('wallet version pins', () => {
   const pubspec = read('wallet/pubspec.yaml');
-  const pin = one(pubspec, /^version: (\d+\.\d+)\.0\+\d+$/m, 'pubspec version x.y.0+N');
+  const pin = one(pubspec, /^version: (\d+\.\d+\.\d+)\+\d+$/m, 'pubspec version x.y.z+N');
 
   it('every copy of the release pin is pubspec\'s', () => {
     const pkgbuild = read('wallet/pack/archlinux/PKGBUILD');
     const copies = {
-      'pubspec description': one(pubspec, /^description: ".* (\d+\.\d+)"$/m, 'pubspec description'),
-      'pubspec displayed pin': one(pubspec, /Displayed pin is (\d+\.\d+)\./, 'pubspec comment'),
+      'pubspec description': one(pubspec, /^description: ".* (\d+\.\d+\.\d+)"$/m, 'pubspec description'),
+      'pubspec displayed pin': one(pubspec, /Displayed pin is (\d+\.\d+\.\d+)\./, 'pubspec comment'),
       'PKGBUILD pkgver': one(pkgbuild, /^pkgver=(.+)$/m, 'pkgver'),
-      'PKGBUILD pkgdesc': one(pkgbuild, /^pkgdesc='.* (\d+\.\d+)'$/m, 'pkgdesc'),
+      'PKGBUILD pkgdesc': one(pkgbuild, /^pkgdesc='.* (\d+\.\d+\.\d+)'$/m, 'pkgdesc'),
+      kWalletRelease: one(read('wallet/lib/main.dart'), /^const kWalletRelease = '(.+)';$/m, 'kWalletRelease'),
+      'Android versionName': one(read('wallet/android/app/build.gradle.kts'), /^\s*versionName = "(.+)"$/m, 'versionName'),
       kWalletVersion: one(read('wallet/lib/main.dart'), /^const kWalletVersion = '(.+)';$/m, 'kWalletVersion'),
     };
     for (const [where, got] of Object.entries(copies)) assert.equal(got, pin, `${where} is ${got}, pubspec is ${pin}`);

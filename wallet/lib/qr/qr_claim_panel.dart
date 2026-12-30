@@ -26,6 +26,13 @@ const kQrClaimProving = 'Building the proof on this device. This takes about fif
 /// While one tap's claims are proved, one after another.
 String qrClaimProvingLine(int done, int all) =>
     all <= 1 ? kQrClaimProving : 'Building the proofs on this device: claim ${done + 1} of $all. Each takes about fifteen seconds.';
+/// After Stop, while the wallet claims by itself: until Claim is pressed or the wallet is opened again.
+const String kQrClaimOwnHeld = 'Stopped. This wallet claims nothing by itself until you press Claim or open it again.';
+
+/// A run of claims that ended below the tip.
+const String kQrClaimFellBehind = 'The rest was not claimed: the wallet fell behind the chain. Press Claim again when it says CONNECTED.';
+/// Once Stop is pressed, until the claim in progress is done.
+const kQrClaimStopping = 'Stopping once this claim is done.';
 const kQrClaimNotAtTip = 'The wallet is still reading the chain. Claim when it says CONNECTED.';
 const kQrClaimTooSmall = 'The credit is smaller than the levy. Wait for more.';
 const kQrClaimNoProver = 'This build has no prover for this device.';
@@ -80,17 +87,29 @@ String qrClaimFaultLine(String reason) {
 
 /// The line for a later claim of one tap that did not go as the first did: one handed in with no
 /// answer may still land, so it is not said that it could not be claimed.
-String qrClaimRestLine(String fault) => fault == qrHandInKept
+String qrClaimRestLine(String fault) => fault == qrClaimBehind
+    ? kQrClaimFellBehind
+    : fault == qrHandInKept
     ? 'One more claim was made. ${qrClaimFaultLine(fault)}'
-    : qrMayHaveLanded(QrError(fault)) ? 'One more claim was handed in. ${qrClaimFaultLine(fault)}' : 'The rest could not be claimed now: ${qrClaimFaultLine(fault)}';
+    : qrMayHaveLanded(QrError(fault))
+        ? 'One more claim was handed in. ${qrClaimFaultLine(fault)}'
+        : fault.startsWith('qr_prover_') && fault != 'qr_prover_missing'
+            ? kQrClaimSomeUnproved
+            : 'The rest could not be claimed now: ${qrClaimFaultLine(fault)}';
+
+/// A proof in the middle of a run that could not be built: the others went.
+const String kQrClaimSomeUnproved = 'Not every proof could be built on this device. What is still in Claimable can be claimed again.';
 
 class QrClaimPanel extends StatefulWidget {
-  const QrClaimPanel({super.key, required this.controller, required this.book, required this.prove, this.phone = false});
+  const QrClaimPanel({super.key, required this.controller, required this.book, required this.prove, this.phone = false, this.own = false});
 
   final QrWalletController controller;
 
   /// A phone, where a wallet that is swiped away is closed at once.
   final bool phone;
+
+  /// Whether the wallet claims by itself (qr_auto_claim.dart).
+  final bool own;
 
   /// The network the claim is for.
   final Uint8List book;
@@ -103,7 +122,10 @@ class QrClaimPanel extends StatefulWidget {
 }
 
 class _QrClaimPanelState extends State<QrClaimPanel> {
-  bool _claiming = false;
+  // Whether this panel began the run that is on. One it did not begin (the page was left and entered again) is
+  // shown all the same, and what came of it is said here once it is over.
+  bool _mine = false, _met = false;
+  bool get _claiming => _mine || widget.controller.claimsRunning;
   String? _line;
 
   // The claims [_line] speaks of, when it speaks of any.
@@ -113,6 +135,7 @@ class _QrClaimPanelState extends State<QrClaimPanel> {
   void initState() {
     super.initState();
     widget.controller.addListener(_changed);
+    _meet();
   }
 
   @override
@@ -121,7 +144,17 @@ class _QrClaimPanelState extends State<QrClaimPanel> {
     if (old.controller != widget.controller) {
       old.controller.removeListener(_changed);
       widget.controller.addListener(_changed);
+      _met = false;
+      _meet();
     }
+  }
+
+  // A run that was on before this panel was.
+  void _meet() {
+    if (_mine || _met || !widget.controller.claimsRunning) return;
+    _met = true;
+    _line = null;
+    _lineTxs = QrLineTxs(widget.controller, const {'mined'});
   }
 
   @override
@@ -132,17 +165,27 @@ class _QrClaimPanelState extends State<QrClaimPanel> {
 
   void _changed() {
     if (!mounted) return;
+    final c = widget.controller;
     setState(() {
+      _meet();
+      if (_met && !c.claimsRunning) {
+        _met = false;
+        final fault = c.claimFault;
+        _line = fault == null ? null : (c.claimsMade == 0 ? qrClaimFaultLine(fault) : qrClaimRestLine(fault));
+        _lineTxs?.done(c);
+      }
       // That a claim may still land stands until that is settled.
-      if (_lineTxs?.over(widget.controller) ?? false) _line = null;
+      if (_lineTxs?.over(c) ?? false) _line = null;
+      // What was left has been claimed since.
+      if ((_line == kQrClaimSomeUnproved || _line == kQrClaimFellBehind) && c.claimable == BigInt.zero) _line = null;
     });
   }
 
   Future<void> _claim() async {
     if (_claiming) return;
     setState(() {
-      _claiming = true;
-      _line = kQrClaimProving;
+      _mine = true;
+      _line = null;
       _lineTxs = null;
     });
     final txs = QrLineTxs(widget.controller, const {'mined'});
@@ -152,9 +195,6 @@ class _QrClaimPanelState extends State<QrClaimPanel> {
         fee: kQrSendLevy,
         book: widget.book,
         prove: widget.prove,
-        onEach: (done, all) {
-          if (mounted) setState(() => _line = qrClaimProvingLine(done, all));
-        },
       );
       // The line follows the claims from here: "Claimed X SHE, waiting for a block" until their
       // block comes; a later claim that did not go is said after it.
@@ -167,7 +207,7 @@ class _QrClaimPanelState extends State<QrClaimPanel> {
     }
     if (!mounted) return;
     setState(() {
-      _claiming = false;
+      _mine = false;
       _line = line;
       _lineTxs = txs..done(widget.controller);
     });
@@ -182,7 +222,8 @@ class _QrClaimPanelState extends State<QrClaimPanel> {
     final status = claiming ?? (left == BigInt.zero && c.creditUnread ? kQrClaimNoRecord : qrClaimStatusLine(c.claimable));
     // While the line of the claims on their way says itself that one may still land, it is not said twice.
     final said = claiming != null && (_lineTxs?.held ?? false) ? null : _line;
-    final line = _claiming ? (_line ?? kQrClaimProving) : (said == null ? status : (claiming == null ? said : '$claiming $said'));
+    final at = c.claimProgress;
+    final line = _claiming ? (at == null ? kQrClaimProving : qrClaimProvingLine(at.done, at.all)) : (said == null ? status : (claiming == null ? said : '$claiming $said'));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -191,8 +232,15 @@ class _QrClaimPanelState extends State<QrClaimPanel> {
           onPressed: can ? () => unawaited(_claim()) : null,
           child: Text(_claiming ? 'Claiming' : 'Claim'),
         ),
+        if (_claiming)
+          TextButton(
+            key: const Key('qr-flux-claim-stop'),
+            onPressed: c.claimsStopping ? null : c.stopClaims,
+            child: const Text('Stop'),
+          ),
         const SizedBox(height: 4),
-        Text(line, key: const Key('qr-flux-claim-status')),
+        Text(_claiming && c.claimsStopping ? '$line $kQrClaimStopping' : line, key: const Key('qr-flux-claim-status')),
+        if (widget.own && c.claimsHeld && !_claiming) const Text(kQrClaimOwnHeld, key: Key('qr-flux-claim-held')),
         if (widget.phone && c.claimBuilding > BigInt.zero) const Text(kQrProofPhoneLine, key: Key('qr-flux-claim-phone')),
         QrUnfinishedLine(controller: c, kinds: const {'mined'}),
       ],

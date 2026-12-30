@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha384;
 
+import 'qr_block.dart' show qrSameBytes;
+import 'qr_state_text.dart';
 import 'qr_suite.dart';
 
 const int qrTreeDepth = 40;
@@ -25,7 +27,19 @@ final List<Uint8List> _empty = () {
 
 Uint8List qrEmptyRoot() => _empty[qrTreeDepth];
 
-Uint8List _node(Uint8List a, Uint8List b) => qrH('node', [a, b]);
+Uint8List _node(Uint8List a, Uint8List b) {
+  assert(() {
+    debugQrTreeNodes++;
+    return true;
+  }());
+  return qrH('node', [a, b]);
+}
+
+/// How many nodes were worked out, for a test of what a path costs (counted with asserts on only).
+int debugQrTreeNodes = 0;
+
+// Nodes as the wallet file has them: hex digests, null where one is not known yet.
+String _nodesText(List<Uint8List?> nodes) => '[${[for (final x in nodes) x == null ? 'null' : '"${qrHexOf(x)}"'].join(',')}]';
 
 /// The generation (2^34 notes) that holds the note at `index`.
 int qrGenerationOf(int index) {
@@ -93,6 +107,10 @@ class QrTreeSnapshot {
   final int _size;
   final List<Uint8List?> _left;
   final Map<int, List<Uint8List?>> _marks;
+  int get size => _size;
+
+  /// The same state without its paths: what [QrNoteTree.cut] takes.
+  QrTreeSnapshot bare() => _marks.isEmpty ? this : QrTreeSnapshot._(_size, _left, const {});
 
   /// The wallet file's form: hex digests, null where a node is not known yet.
   Map<String, Object?> toJson() => {
@@ -100,6 +118,13 @@ class QrTreeSnapshot {
         'left': [for (final x in _left) x == null ? null : qrHexOf(x)],
         'marks': {for (final e in _marks.entries) '${e.key}': [for (final x in e.value) x == null ? null : qrHexOf(x)]},
       };
+
+  /// [toJson] as pieces of text.
+  Iterable<String> text() => qrTextObject([
+        ('size', '$_size'),
+        ('left', _nodesText(_left)),
+        ('marks', qrTextObject(_marks.entries.map((e) => ('${e.key}', _nodesText(e.value))))),
+      ]);
 
   /// Read back from [toJson]; what is not that form is refused (qr_state_shape). The frontier a
   /// size needs is there; whether it is the chain's is for the next block's note root to show.
@@ -135,8 +160,11 @@ class QrTreeFrontier {
 
   Map<String, Object?> toJson() => {
         'size': size,
-        'left': [for (final n in _left) n == null ? null : n.map((b) => b.toRadixString(16).padLeft(2, '0')).join()],
+        'left': [for (final n in _left) n == null ? null : qrHexOf(n)],
       };
+
+  /// [toJson] as text. A frontier never changes: made once.
+  late final String text = '{"size":$size,"left":${_nodesText(_left)}}';
 
   /// Read back from [toJson]. A frontier that cannot be one of a tree of that size is refused.
   factory QrTreeFrontier.fromJson(Object? j) {
@@ -155,6 +183,64 @@ class QrTreeFrontier {
       out[l] = Uint8List.fromList([for (var i = 0; i < 96; i += 2) int.parse(s.substring(i, i + 2), radix: 16)]);
     }
     return QrTreeFrontier._(size, out);
+  }
+}
+
+/// The finished nodes of a tree from the runs of [leaves] leaves up: with them, and the leaves of its own run, the
+/// path of any position costs that run alone and not the whole tree.
+class QrTreeRuns {
+  static const int _bits = 6;
+
+  /// The leaves of one run.
+  static const int leaves = 1 << _bits;
+
+  // _up[k][i]: the node (_bits + k, i).
+  final List<List<Uint8List>> _up = [[]];
+
+  /// The leaves held: whole runs only.
+  int get size => _up[0].length << _bits;
+
+  /// The next whole run.
+  void add(List<Uint8List> run) {
+    if (run.length != leaves) throw QrError('qr_tree_size');
+    var node = _treeNode(run, leaves, _bits, 0, <int, Uint8List>{});
+    for (var k = 0;; k++) {
+      if (k == _up.length) _up.add([]);
+      final row = _up[k]..add(node);
+      if (row.length.isOdd) return;
+      node = _node(row[row.length - 2], node);
+    }
+  }
+
+  /// Back to the first `size` leaves: a finished node never changes.
+  void cut(int size) {
+    for (var k = 0; k < _up.length; k++) {
+      final held = size >> (_bits + k);
+      if (held < _up[k].length) _up[k].length = held;
+    }
+  }
+
+  /// The siblings of `position` in `tree`, whose finished runs are all held here; `run` has the leaves of its run
+  /// as far as the tree has them.
+  List<Uint8List> path(QrNoteTree tree, int position, List<Uint8List> run) {
+    if (position < 0 || position >= tree.size) throw QrError('qr_tree_index');
+    final memo = <int, Uint8List>{};
+    final acc = tree._acc();
+    return [
+      for (var l = 0; l < qrTreeDepth; l++)
+        if (l < _bits)
+          _treeNode(run, run.length, l, ((position & (leaves - 1)) >> l) ^ 1, memo)
+        else
+          _upper(l, (position >> l) ^ 1, tree.size, acc),
+    ];
+  }
+
+  Uint8List _upper(int l, int i, int size, List<Uint8List> acc) {
+    if ((i << l) >= size) return _empty[l];
+    if (((i + 1) << l) > size) return acc[l]; // part filled
+    final k = l - _bits;
+    if (k >= _up.length || i >= _up[k].length) throw QrError('qr_tree_size');
+    return _up[k][i];
   }
 }
 
@@ -276,6 +362,57 @@ class QrNoteTree {
   }
 
   QrTreeSnapshot snapshot() => QrTreeSnapshot._(_size, List<Uint8List?>.of(_left), {for (final e in _marks.entries) e.key: List<Uint8List?>.of(e.value)});
+
+  /// This tree's size and frontier, with none of its paths: what [cut] takes from a later size.
+  QrTreeSnapshot bareNow() => QrTreeSnapshot._(_size, List<Uint8List?>.of(_left), const {});
+
+  /// Whether the path of `position` is kept.
+  bool keeps(int position) => _marks.containsKey(position);
+
+  /// Go back to an earlier size of this same tree: `s` names the size and the frontier it had
+  /// then, and its paths are not read. A finished node never changes, so the path of a position
+  /// kept now has every sibling it had at that size, and lacks those finished since. A larger
+  /// size is refused (qr_tree_size) with nothing changed.
+  void cut(QrTreeSnapshot s) {
+    if (s._size > _size) throw QrError('qr_tree_size');
+    _marks = {
+      for (final e in _marks.entries)
+        if (e.key < s._size) e.key: _sibsAt(e.key, e.value, s._size),
+    };
+    _size = s._size;
+    _left = List<Uint8List?>.of(s._left);
+  }
+
+  // The kept siblings of `position` as they were at `size`: a left one was finished before the
+  // position was appended, a right one (l, j + 1) once the tree held (j + 2) << l leaves.
+  static List<Uint8List?> _sibsAt(int position, List<Uint8List?> sibs, int size) => [
+        for (var l = 0; l < qrTreeDepth; l++)
+          if ((position >> l).isOdd || (((position >> l) + 2) << l) <= size) sibs[l] else null,
+      ];
+
+  /// Whether [cut] to `s` gives `position` the path `s` has for it: none here, or another, is no.
+  bool cutKeeps(int position, QrTreeSnapshot s) {
+    final now = _marks[position], then = s._marks[position];
+    if (now == null || then == null || position >= s._size || s._size > _size) return false;
+    final cut = _sibsAt(position, now, s._size);
+    for (var l = 0; l < qrTreeDepth; l++) {
+      final a = cut[l], b = then[l];
+      if (a == null || b == null ? a != b : !qrSameBytes(a, b)) return false;
+    }
+    return true;
+  }
+
+  /// Whether the frontier of `s`, an earlier size of this tree, is the one the path of `position` (whose leaf is
+  /// `leaf`) leads to the root of. Of the positions below that size the last one covers the most of it: all that
+  /// the paths of the others cover, and more.
+  bool standsOn(QrTreeSnapshot s, int position, Uint8List leaf) {
+    try {
+      final f = QrTreeFrontier._(s._size, s._left);
+      return qrSameBytes(qrPathRoot(leaf, position, pathAt(position, f)), rootAt(f));
+    } catch (_) {
+      return false;
+    }
+  }
 
   void restore(QrTreeSnapshot s) {
     _size = s._size;

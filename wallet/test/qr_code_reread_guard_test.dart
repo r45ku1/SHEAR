@@ -23,6 +23,7 @@ import 'package:shear_wallet/qr/qr_open_wallet.dart';
 import 'package:shear_wallet/qr/qr_outbox.dart' show qrStateForBackup;
 import 'package:shear_wallet/qr/qr_pay_code.dart';
 import 'package:shear_wallet/qr/qr_private_codes.dart';
+import 'package:shear_wallet/qr/qr_state_lean.dart';
 import 'package:shear_wallet/qr/qr_suite.dart' show QrError;
 import 'package:shear_wallet/qr/qr_tree.dart';
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
@@ -336,6 +337,37 @@ void main() {
     expect(behind.scans, [49, 65]);
     expect(w2.controller.phase, isNot(QrWalletPhase.atTip));
     expect(w2.controller.spendable, isNull);
+  }, skip: skip);
+
+  // Note G12b: wallet 11.3.2 reads its blocks again after an update from 11.3.0. Closed in the middle of that and
+  // updated to this wallet, its file must not pass for one that stands at a tip.
+  test('a file wallet 11.3.2 saved half way through its check, opened by this wallet: no sum until the check is done, and then the whole sum', () async {
+    final w = open(hitFile(), (_) async => _Link(main, timeMs)..dropAt = 65);
+    await w.controller.round();
+    await w.controller.saveState();
+    final file = testOldForm(kept!);
+    expect((file['ledger'] as Map)['height'], 64, reason: 'control');
+    expect(file['left'], isNotNull, reason: 'control: the file says how far the wallet had read before');
+    expect(file['tried'], isNotNull, reason: 'control: and which keys the blocks read so far were tried with');
+    final snaps = (file['snaps'] as Map).values.cast<Map>();
+    expect(snaps.every((s) => s.containsKey('notes')), isTrue, reason: 'control: the form 11.3.2 wrote');
+    for (final read in [file, qrLeanState(file)]) {
+      final behind = open(read, (_) async => _Link(main.sublist(0, 80), timeMs));
+      expect(behind.startedAgain, isNull);
+      expect(behind.controller.sync.shortOfLeft, isTrue);
+      expect(behind.controller.spendable, isNull, reason: 'before the first round');
+      await rounds(behind);
+      expect(behind.controller.sync.ledger.height, 80, reason: 'control');
+      expect(behind.controller.phase, isNot(QrWalletPhase.atTip));
+      expect(behind.controller.spendable, isNull, reason: 'at the tip of a node that is behind');
+      final whole = _Link(main, timeMs);
+      final on = open(read, (_) async => whole);
+      await rounds(on);
+      expectView(on, view, 'the check is done');
+      expect(whole.scans.first, 65, reason: 'it went on where it was');
+      await on.controller.saveState();
+      expect(kept!.containsKey('left'), isFalse);
+    }
   }, skip: skip);
 
   test('no key is tried on a block that is not the one its header names', () async {

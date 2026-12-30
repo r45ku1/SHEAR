@@ -254,15 +254,16 @@ void main() {
       expect(find.byKey(const Key('qr-flux-mined-on')), findsOneWidget);
       // The answer is kept in the wallet file.
       bool? kept;
-      await tester.runAsync(() async {
-        for (var i = 0; i < 100 && kept != true; i++) {
+      for (var i = 0; i < 100 && kept != true; i++) {
+        await tester.pump(const Duration(milliseconds: 50)); // the save goes on in the window's own time
+        await tester.runAsync(() async {
           final again = ShearSession(store: session.store);
           await again.loadOrCreate();
           await again.unlock(_pw);
           kept = again.fluxMined;
           if (kept != true) await Future<void>.delayed(const Duration(milliseconds: 50));
-        }
-      });
+        });
+      }
       expect(kept, isTrue);
 
       // Off again: the pool is asked no more.

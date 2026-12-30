@@ -1,6 +1,7 @@
 // A merge record must be on disk before its body leaves (WH F-N19, F-N25):
 // the durable persist returns only once a write that holds the record is done,
 // even when a newer persist supersedes it.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,41 @@ void main() {
     await again.unlock('test-pass-1');
     expect(again.rememberedMerges.map((m) => m['key']), ['k1'], reason: 'on disk when the durable persist returned');
     await later;
+  });
+
+  test('a write that takes long lands before a newer one, and the file keeps the newer state', () async {
+    final dir = Directory.systemTemp.createTempSync('shear-persist-late-');
+    addTearDown(() {
+      debugSessionPersistWriteHook = null;
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final session = ShearSession(store: File('${dir.path}/session.json'));
+    await session.loadOrCreate();
+    await session.setPassword('test-pass-1');
+    Future<Object?> onDisk() async {
+      final s = ShearSession(store: session.store);
+      await s.unlock('test-pass-1');
+      return s.qrState?['n'];
+    }
+
+    final gates = [Completer<void>(), Completer<void>()];
+    var begun = 0;
+    debugSessionPersistWriteHook = () => gates[begun++].future;
+    session.qrState = {'n': 1};
+    final older = session.persist();
+    while (begun == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    session.qrState = {'n': 2};
+    final newer = session.persist();
+    gates[1].complete();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(begun, 1, reason: 'the newer one waits');
+    gates[0].complete();
+    await older;
+    await newer;
+    debugSessionPersistWriteHook = null;
+    expect(await onDisk(), 2);
   });
 
   test('WH F-N32 kill: a session that is not sealed refuses at once with session_locked, not after the 30 s wait', () async {

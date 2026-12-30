@@ -70,6 +70,8 @@ class _RuleCtl extends ChangeNotifier implements QrWalletController {
   @override
   final QrWalletSync sync;
   final Map<int, int> onTheWay = {};
+  @override
+  bool claimsHeld = false;
 
   void _drop() {
     final held = {for (final s in sync.ledger.claimableShares) s.position};
@@ -425,6 +427,93 @@ void main() {
       p.dispose();
       a.dispose();
       w.c.dispose();
+    }, skip: skip);
+
+    // J3 of the 11.3.3 report: each save writes the whole wallet, and a page of the box took two.
+    test('one page of the box is one save, which holds its shares and the place after them', () async {
+      final keys = QrWalletKeys.fromSeed(seed);
+      Map<String, dynamic>? place;
+      final saves = <(int, int?)>[]; // what each save holds: shares, and the place
+      final started = Completer<void>(), go = Completer<void>();
+      final ctl = QrWalletController(
+        sync: QrWalletSync(
+          ledger: QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0)),
+          genesis: genesis,
+          hash: _sha,
+          nowMs: () => BigInt.parse('9000000000000'),
+        ),
+        nodes: () => const [],
+        connect: (_) async => throw StateError('not dialled'),
+        save: (_) async {},
+        saveText: (text) async {
+          final state = text.decode();
+          saves.add((((state['ledger'] as Map)['shares'] as List).length, place?['next'] as int?));
+          if (!started.isCompleted) started.complete();
+          await go.future;
+        },
+      );
+      final box = await boxOf(keys);
+      final p = QrSharePickup(
+        keys: keys,
+        import: ctl.importMinedShares,
+        importPage: (text, name, at) => ctl.importMinedShares(text, withSave: () => place = {'name': name, ...at.toJson()}),
+        loadCursor: (_) => QrPickupCursor.fromJson(place),
+        saveCursor: (name, at) async {
+          place = {'name': name, ...at.toJson()};
+          await ctl.saveState();
+        },
+        fetch: box.fetch,
+        every: const Duration(hours: 1),
+      );
+      p.aim(workerTag: tag, poolAddress: pool, consent: true);
+      await started.future;
+      expect(p.picked, 0, reason: 'not said to be picked up before the save has them');
+      go.complete();
+      await until(() => p.picked > 0);
+      await ctl.savesLanded();
+      expect(saves, [(p.picked, p.picked)], reason: 'one save, with both');
+      // Nothing new: the place does not move and nothing is saved.
+      await p.read();
+      await ctl.savesLanded();
+      expect(saves, hasLength(1));
+      p.dispose();
+      ctl.dispose();
+    }, skip: skip);
+
+    test('the place does not go into a save that was begun before the shares came', () async {
+      final keys = QrWalletKeys.fromSeed(seed);
+      var placed = false;
+      final saves = <(int, bool)>[];
+      final gates = <Completer<void>>[];
+      final ctl = QrWalletController(
+        sync: QrWalletSync(
+          ledger: QrWalletLedger(keys: keys, codes: QrPrivateCodes.fresh(birth: 0)),
+          genesis: genesis,
+          hash: _sha,
+          nowMs: () => BigInt.parse('9000000000000'),
+        ),
+        nodes: () => const [],
+        connect: (_) async => throw StateError('not dialled'),
+        save: (_) async {},
+        saveText: (text) async {
+          final before = placed;
+          final state = text.decode();
+          saves.add((((state['ledger'] as Map)['shares'] as List).length, before));
+          await (gates..add(Completer<void>())).last.future;
+        },
+      );
+      unawaited(ctl.saveState());
+      final came = ctl.importMinedShares(v['sharesText'] as String, withSave: () => placed = true);
+      await until(() => gates.length == 1);
+      expect(saves, [(0, false)]);
+      expect(placed, isFalse);
+      gates.first.complete();
+      await until(() => gates.length == 2);
+      expect(saves.last.$1, greaterThan(0));
+      expect(saves.last.$2, isTrue);
+      gates.last.complete();
+      await came;
+      ctl.dispose();
     }, skip: skip);
 
     test('said: the shares are picked up, and the full set is claimed by itself in the block that fills it, with no file brought in and no Claim pressed', () async {

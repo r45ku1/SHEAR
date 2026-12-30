@@ -4,9 +4,10 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
-import 'shear_shewall.dart'
-    show shewallArgonIters, shewallArgonMemoryKib, shewallArgonParallel;
-import 'shear_sodium.dart' show ShearSodiumAesGcm;
+import 'qr/qr_state_cut.dart' show qrJsonOfBytes;
+import 'qr/qr_state_text.dart' show qrJsonPieces, qrJsonWithText;
+import 'shear_password_key.dart';
+import 'shear_sodium.dart' show ShearSealedBytes, ShearSodiumAesGcm;
 
 /// A wallet-file key: the KDF output for one password and one salt.
 ///
@@ -94,13 +95,6 @@ class ShearLock {
   /// with hardware AES. Without it every seal and open runs the Dart cipher.
   static bool get nativeCipherAvailable => ShearSodiumAesGcm.tryLoad() != null;
 
-  static Argon2id _argon() => Argon2id(
-        parallelism: shewallArgonParallel,
-        memory: shewallArgonMemoryKib,
-        iterations: shewallArgonIters,
-        hashLength: 32,
-      );
-
   static Pbkdf2 _pbkdf2() => Pbkdf2(
         macAlgorithm: Hmac.sha256(),
         iterations: 100000,
@@ -116,24 +110,12 @@ class ShearLock {
     throw const FormatException('unknown_kdf');
   }
 
-  /// Derives the key for [password]. A new random 16-byte salt when [salt] is
-  /// null (a new key: first save, password change).
-  static Future<ShearLockKey> deriveKey(
-    String password, {
-    Uint8List? salt,
-    String kdf = kdfArgon2id,
-  }) async {
+  /// A new key for [password], with a new random 16-byte salt (first save, password change): worked out both ways
+  /// ([shearNewPasswordKey]).
+  static Future<ShearLockKey> deriveKey(String password, {Uint8List? salt}) async {
     final s = salt ?? _rand(16);
     debugDerivations++;
-    final SecretKey key;
-    if (kdf == kdfArgon2id) {
-      key = await _argon().deriveKeyFromPassword(password: password, nonce: s);
-    } else if (kdf == kdfLegacyPbkdf2) {
-      key = await _pbkdf2().deriveKeyFromPassword(password: password, nonce: s);
-    } else {
-      throw const FormatException('unknown_kdf');
-    }
-    return ShearLockKey._(kdf, Uint8List.fromList(s), await key.extractBytes());
+    return ShearLockKey._(kdfArgon2id, s, await shearNewPasswordKey(password, s));
   }
 
   /// Seals with a new salt and key derived from [password].
@@ -145,24 +127,49 @@ class ShearLock {
 
   /// Seals with [key] (an Argon2id key) and a fresh random 96-bit nonce. The
   /// envelope is the same as [seal] writes: the password alone opens it.
+  ///
+  /// `outside`: its content ('ct') is a [ShearSealedBytes] where this build and CPU have the native cipher,
+  /// and the caller frees it.
   static Future<Map<String, dynamic>> sealWith(
     Map<String, dynamic> plain,
-    ShearLockKey key,
-  ) async {
-    final box = await _sealRaw(Uint8List.fromList(utf8.encode(jsonEncode(plain))), key);
-    return {
+    ShearLockKey key, {
+    bool outside = false,
+  }) async {
+    if (outside) {
+      if (_sealOutside(plain, key) case final box?) return _envelopeOf(key, box.nonce, box.tag, box.ct);
+    }
+    final box = await _sealRaw(Uint8List.fromList(utf8.encode(qrJsonWithText(plain))), key);
+    return _envelopeOf(key, box.nonce, box.tag, base64Encode(box.ct));
+  }
+
+  static ({Uint8List nonce, ShearSealedBytes ct, Uint8List tag})? _sealOutside(Map<String, dynamic> plain, ShearLockKey key) {
+    if (key.kdf != kdfArgon2id) throw StateError('seal_needs_argon2id_key');
+    final native = _native();
+    if (native == null) return null;
+    final nonce = _rand(12);
+    try {
+      final box = native.sealText(qrJsonPieces(plain), key._bytes, nonce);
+      debugLastSealCipher = 'native';
+      return (nonce: nonce, ct: box.cipherText, tag: box.tag);
+    } catch (_) {
+      // A save never fails for the native cipher: the Dart one seals.
+      if (debugForceCipher == 'native') rethrow;
+      return null;
+    }
+  }
+
+  static Map<String, dynamic> _envelopeOf(ShearLockKey key, Uint8List nonce, Uint8List tag, Object ct) => {
       'kind': kind,
       'kdf': kdfArgon2id,
       'cipher': 'aes-256-gcm',
       'salt': base64Encode(key.salt),
-      'nonce': base64Encode(box.nonce),
-      'mac': base64Encode(box.tag),
-      'ct': base64Encode(box.ct),
+      'nonce': base64Encode(nonce),
+      'mac': base64Encode(tag),
+      'ct': ct,
       'argonMemoryKib': shewallArgonMemoryKib,
       'argonIters': shewallArgonIters,
       'argonParallel': shewallArgonParallel,
     };
-  }
 
   /// Seals raw bytes as [sealWith] seals a JSON content. `head` is the
   /// envelope without its content, which is `ct`: bytes, not text.
@@ -234,11 +241,13 @@ class ShearLock {
 
   /// Opens [env]. [key] is used when it is the key [env] was sealed with
   /// (same KDF and salt); otherwise the key is derived from [password]. The
-  /// key that opened it is returned beside the content.
+  /// key that opened it is returned beside the content. `read`: tried first on a content opened outside the Dart
+  /// heap; null from it means that the content is read as it always is.
   static Future<({Map<String, dynamic> plain, ShearLockKey key})> openKeeping(
     Map<String, dynamic> env,
     String password, {
     ShearLockKey? key,
+    Map<String, dynamic>? Function(Uint8List clear)? read,
   }) async {
     if (env['kind'] != kind) {
       throw const FormatException('not an encrypted shewall');
@@ -246,11 +255,28 @@ class ShearLock {
     final salt = base64Decode(env['salt'] as String);
     final nonce = base64Decode(env['nonce'] as String);
     final mac = Mac(base64Decode(env['mac'] as String));
-    final ct = base64Decode(env['ct'] as String);
+    // A [ShearSealedBytes] where the file was read outside the Dart heap: opened and read there too.
+    final outside = env['ct'];
+    final ct = outside is ShearSealedBytes ? outside.bytes : base64Decode(outside as String);
     final kdf = _kdfOf(env);
-    final use = (key != null && key.opens(env)) ? key : await deriveKey(password, salt: salt, kdf: kdf);
-    final clear = await _openRaw(ct, nonce, mac, use);
-    return (plain: jsonDecode(utf8.decode(clear)) as Map<String, dynamic>, key: use);
+    Future<({Map<String, dynamic> plain, ShearLockKey key})> open(ShearLockKey use) async {
+      if (outside is ShearSealedBytes && nonce.length == 12 && mac.bytes.length == 16) {
+        final plain = _native()?.openOutside(outside, Uint8List.fromList(mac.bytes), use._bytes, nonce, (clear) => read?.call(clear) ?? qrJsonOfBytes(clear) as Map<String, dynamic>);
+        if (plain != null) {
+          debugLastOpenCipher = 'native';
+          return (plain: plain, key: use);
+        }
+      }
+      final clear = await _openRaw(ct, nonce, mac, use);
+      return (plain: jsonDecode(utf8.decode(clear)) as Map<String, dynamic>, key: use);
+    }
+
+    if (key != null && key.opens(env)) return open(key);
+    debugDerivations++;
+    ShearLockKey of(List<int> bytes) => ShearLockKey._(kdf, Uint8List.fromList(salt), bytes);
+    if (kdf == kdfArgon2id) return shearOpenWithPassword(password, salt, (bytes) => open(of(bytes)));
+    final made = await _pbkdf2().deriveKeyFromPassword(password: password, nonce: salt);
+    return open(of(await made.extractBytes()));
   }
 
   static Future<List<int>> _openRaw(Uint8List ct, Uint8List nonce, Mac mac, ShearLockKey use) async {

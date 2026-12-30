@@ -13,12 +13,14 @@
 //
 // The same pass reads every block's votes and lock counts for the ballot counts the Vortex
 // screen shows (qr_ballot_tally.dart, Owner order C-1270): every vote is public in its block.
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'qr_ballot_tally.dart';
 import 'qr_block.dart';
 import 'qr_keys.dart';
 import 'qr_reserve.dart';
+import 'qr_state_text.dart';
 import 'qr_suite.dart';
 import 'qr_tree.dart';
 import 'qr_wallet_ledger.dart' show qrAnchorStep, qrAnchorMaxDepth, qrNewestAnchor;
@@ -89,8 +91,13 @@ class QrOwnLock {
 
 /// The lock book at one height, to go back to (a reorg) or to save.
 class QrLockBookSnapshot {
-  QrLockBookSnapshot._(this.height, this._tree, this._locks, this._spentAt, this._spentIn, this._starts, this._frontiers, this._ballots);
+  QrLockBookSnapshot._(this.height, this._tree, this._locks, this._spentAt, this._spentIn, this._starts, this._frontiers, this._ballots, {this.lockCount});
   final int height;
+
+  /// Set in the light form alone: how many states of its own locks the wallet had. The book goes
+  /// back to it by cutting its own list, so the form holds no lock and no path.
+  final int? lockCount;
+  bool get light => lockCount != null;
   final QrTreeSnapshot _tree;
   final List<QrOwnLock> _locks;
   final List<int?> _spentAt;
@@ -101,15 +108,21 @@ class QrLockBookSnapshot {
   /// The ballot counts at this block; null for a wallet file written before they were kept.
   final QrBallotTallySnapshot? _ballots;
 
-  /// The same state, its ballot counts in their light form (a state kept to go back to).
-  QrLockBookSnapshot lighten() => QrLockBookSnapshot._(height, _tree, _locks, _spentAt, _spentIn, _starts, _frontiers, _ballots?.lighten());
+  /// The same state in its light form (a state kept to go back to): how many locks, and not the
+  /// locks, and its ballot counts light. Only for a book that gives the locks back ([QrLockBook.gives]).
+  QrLockBookSnapshot lighten() => light
+      ? this
+      : QrLockBookSnapshot._(height, _tree.bare(), const [], const [], const [], _starts, _frontiers, _ballots?.lighten(), lockCount: _locks.length);
+
+  /// The same state with its locks, its ballot counts in their light form.
+  QrLockBookSnapshot lightBallots() => QrLockBookSnapshot._(height, _tree, _locks, _spentAt, _spentIn, _starts, _frontiers, _ballots?.lighten(), lockCount: lockCount);
 
   Map<String, Object?> toJson() => {
         'height': height,
         'tree': _tree.toJson(),
         'starts': _starts,
         'frontiers': {for (final e in _frontiers.entries) '${e.key}': e.value.toJson()},
-        'locks': [
+        if (light) 'lockCount': lockCount else 'locks': [
           for (var i = 0; i < _locks.length; i++)
             (_locks[i].toJson()
               ..['spentAt'] = _spentAt[i]
@@ -118,11 +131,35 @@ class QrLockBookSnapshot {
         if (_ballots != null) 'ballot': _ballots.toJson(),
       };
 
+  /// [toJson] as pieces of text.
+  Iterable<String> text() => qrTextObject([
+        ('height', '$height'),
+        ('tree', _tree.text()),
+        ('starts', jsonEncode(_starts)),
+        ('frontiers', qrTextObject(_frontiers.entries.map((e) => ('${e.key}', e.value.text)))),
+        if (light)
+          ('lockCount', '$lockCount')
+        else
+          (
+            'locks',
+            qrTextList(Iterable.generate(
+                _locks.length,
+                (i) => jsonEncode(_locks[i].toJson()
+                  ..['spentAt'] = _spentAt[i]
+                  ..addAll({if (_spentIn[i] != null) 'spentIn': _spentIn[i]})))),
+          ),
+        if (_ballots != null) ('ballot', jsonEncode(_ballots.toJson())),
+      ]);
+
   /// Read back from [toJson] for the wallet of `keys`. What is not the form is qr_state_shape; a
   /// live lock that is not a leaf of the saved tree is qr_state_lock.
   factory QrLockBookSnapshot.fromJson(Object? j, QrWalletKeys keys) {
     if (j is! Map) throw QrError('qr_state_shape');
-    final height = j['height'], rawStarts = j['starts'], rawFrontiers = j['frontiers'], rawLocks = j['locks'];
+    // The light form: how many locks, and no list of them.
+    final light = j.containsKey('lockCount');
+    final lockCount = j['lockCount'];
+    if (light && (lockCount is! int || lockCount < 0 || j.containsKey('locks'))) throw QrError('qr_state_shape');
+    final height = j['height'], rawStarts = j['starts'], rawFrontiers = j['frontiers'], rawLocks = light ? const <Object?>[] : j['locks'];
     if (height is! int || height < 0 || rawStarts is! List || rawFrontiers is! Map || rawLocks is! List) throw QrError('qr_state_shape');
     final tree = QrTreeSnapshot.fromJson(j['tree']);
     final probe = QrNoteTree()..restore(tree);
@@ -190,7 +227,7 @@ class QrLockBookSnapshot {
     // The ballot counts, when the file keeps them (optional: an older file loads without them).
     final rawBallot = j['ballot'];
     final ballots = rawBallot == null ? null : QrBallotTallySnapshot.fromJson(rawBallot, height);
-    return QrLockBookSnapshot._(height, tree, locks, spentAt, spentIn, starts, frontiers, ballots);
+    return QrLockBookSnapshot._(height, light ? tree.bare() : tree, locks, spentAt, spentIn, starts, frontiers, ballots, lockCount: lockCount as int?);
   }
 }
 
@@ -485,27 +522,82 @@ class QrLockBook {
     }
   }
 
-  /// The lock book at this block. `light`: a state kept to go back to (its ballot counts are
-  /// written in their light form).
-  QrLockBookSnapshot snapshot({bool light = false}) => QrLockBookSnapshot._(
-      height,
-      _tree.snapshot(),
-      List.of(_locks),
-      [for (final l in _locks) l.spentAt],
-      [for (final l in _locks) l.spentIn],
-      List.of(_starts),
-      Map.of(_frontiers),
-      ballots.snapshot(light: light));
+  /// The lock book at this block. `light`: a state to go back to from a later block of this same
+  /// chain; it holds none of the locks, only how many there were.
+  QrLockBookSnapshot snapshot({bool light = false}) => light
+      ? QrLockBookSnapshot._(height, _tree.bareNow(), const [], const [], const [], List.of(_starts), Map.of(_frontiers), ballots.snapshot(light: true), lockCount: _locks.length)
+      : QrLockBookSnapshot._(
+          height,
+          _tree.snapshot(),
+          List.of(_locks),
+          [for (final l in _locks) l.spentAt],
+          [for (final l in _locks) l.spentIn],
+          List.of(_starts),
+          Map.of(_frontiers),
+          ballots.snapshot());
 
+  /// Whether the lock tree of `s`, a state without its locks, is an earlier size of this book's: proved with the
+  /// last of the locks that were live then ([QrNoteTree.standsOn]). True when there was none.
+  bool standsOn(QrLockBookSnapshot s, Uint8List nk) {
+    final live = _locksAt(s.height).where((l) => (l.spentAt == null || l.spentAt! > s.height) && _tree.keeps(l.position));
+    if (live.isEmpty) return true;
+    final last = live.reduce((a, b) => b.position > a.position ? b : a);
+    return _tree.standsOn(s._tree, last.position, last.leaf(nk));
+  }
+
+  // This book's locks as its chain had them at block `h`: they stand in the order of their blocks.
+  Iterable<QrOwnLock> _locksAt(int h) => _locks.takeWhile((l) => l.height <= h);
+
+  /// Whether a light state is an earlier block of this book's chain, as far as the book can tell:
+  /// as many locks up to that block, and the path kept of each that was live there. A state with
+  /// its own locks always holds.
+  bool holds(QrLockBookSnapshot s) {
+    if (!s.light) return true;
+    if (s.height > height || s._tree.size > _tree.size) return false;
+    final then = _locksAt(s.height).toList();
+    if (then.length != s.lockCount) return false;
+    return then.every((l) => l.position < s._tree.size && ((l.spentAt != null && l.spentAt! <= s.height) || _tree.keeps(l.position)));
+  }
+
+  /// Whether going back to the light form of `s` gives the locks and the paths `s` has: the same
+  /// locks, spent in the same blocks, and the same path of each that was live.
+  bool gives(QrLockBookSnapshot s) {
+    if (s.light) return holds(s);
+    if (!holds(s.lighten())) return false;
+    final then = _locksAt(s.height).toList();
+    for (var i = 0; i < then.length; i++) {
+      final a = then[i], b = s._locks[i];
+      final spent = a.spentAt != null && a.spentAt! <= s.height ? a.spentAt : null;
+      if (a.height != b.height || a.position != b.position || !qrSameBytes(a.nf, b.nf) || spent != s._spentAt[i]) return false;
+      if (spent == null && !_tree.cutKeeps(a.position, s._tree)) return false;
+    }
+    return true;
+  }
+
+  /// Go back to a saved state. A light one is an earlier block of the chain this book has read
+  /// (anything else is refused, qr_ledger_snapshot, with nothing changed): the locks made after
+  /// that block go, and one spent after it is live again.
   void restore(QrLockBookSnapshot s) {
-    _tree.restore(s._tree);
-    _locks
-      ..clear()
-      ..addAll(s._locks);
-    for (var i = 0; i < _locks.length; i++) {
-      _locks[i]
-        ..spentAt = s._spentAt[i]
-        ..spentIn = s._spentIn[i];
+    if (!holds(s)) throw QrError('qr_ledger_snapshot');
+    if (s.light) {
+      _tree.cut(s._tree);
+      _locks.removeRange(s.lockCount!, _locks.length);
+      for (final l in _locks) {
+        if (l.spentAt == null || l.spentAt! <= s.height) continue;
+        l
+          ..spentAt = null
+          ..spentIn = null;
+      }
+    } else {
+      _tree.restore(s._tree);
+      _locks
+        ..clear()
+        ..addAll(s._locks);
+      for (var i = 0; i < _locks.length; i++) {
+        _locks[i]
+          ..spentAt = s._spentAt[i]
+          ..spentIn = s._spentIn[i];
+      }
     }
     _byNf
       ..clear()

@@ -10,11 +10,13 @@
 // Checked by test/qr_wallet_controller_test.dart.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../shear_session.dart' show kSessionOtherText, sessionSaveMetOther;
 import '../shear_units.dart';
 import 'qr_block.dart' show qrItemDigest, qrSameBytes;
 import 'qr_claim_build.dart';
@@ -22,7 +24,7 @@ import 'qr_coin_plan.dart';
 import 'qr_hold.dart';
 import 'qr_incoming_poll.dart';
 import 'qr_incoming_waiting.dart' show QrIncomingWaiting;
-import 'qr_keys.dart' show qrClaimSlots, qrSheAsset;
+import 'qr_keys.dart' show qrClaimKeySecret, qrClaimSlots, qrSheAsset;
 import 'qr_lock_book.dart';
 import 'qr_opening_coins.dart';
 import 'qr_outbox.dart';
@@ -31,9 +33,10 @@ import 'qr_private_codes.dart' show qrMainPayCode;
 import 'qr_reserve.dart';
 import 'qr_reserve_build.dart';
 import 'qr_spend.dart';
+import 'qr_state_text.dart';
 import 'qr_suite.dart';
 import 'qr_wallet_client.dart';
-import 'qr_wallet_ledger.dart' show QrAnchorHold, QrOwnNote, qrAnchorMinDepth, qrAnchorStep, qrBlocksUntilHeld, qrMinableMost;
+import 'qr_wallet_ledger.dart' show QrAnchorHold, QrCheckedShares, QrOwnNote, qrAnchorMinDepth, qrAnchorStep, qrBlocksUntilHeld, qrCheckMinedShares, qrMinableMost;
 import 'qr_wallet_sync.dart';
 import 'qr_wire.dart' show qrWireDecode, qrWireEncode;
 
@@ -87,7 +90,14 @@ String qrSyncingLine(QrWalletController c) {
 /// What the wallet says beside its follow line while a save of the wallet file has not landed
 /// (C-1170): the figures are the chain's all the same, and the wallet saves again by itself.
 const String kQrSaveFaultNote = ' The wallet file could not be saved; the wallet will try again.';
-String qrSaveFaultNote(QrWalletController? c) => c?.saveFault == null ? '' : kQrSaveFaultNote;
+String qrSaveFaultNote(QrWalletController? c) => switch (c?.saveFault) {
+      null => '',
+      kQrSaveMetOther => ' $kSessionOtherText Keep this window open, and make a backup of this wallet.',
+      _ => kQrSaveFaultNote,
+    };
+
+/// [QrWalletController.saveFault] when another wallet's file stands in the place of this one's.
+const String kQrSaveMetOther = 'wallet_file_other';
 
 /// The word beside the logo: what the wallet's own follow of a node says, and nothing else.
 String qrLinkWord(QrWalletPhase? phase) {
@@ -880,12 +890,42 @@ class _LostVote {
   bool isFor(String id, int onBallot, int choice, bool tag) => lock == id && ballot == onBallot && byte == choice && second == tag;
 }
 
+/// How many claims of one run may fail to be proved one after another before the run ends: the prover does not
+/// work here then, and each try takes its time.
+const int kQrClaimProofFaults = 3;
+
+/// Why a run of claims ended with shares left: the wallet fell below the tip and was not there again in time.
+const String qrClaimBehind = 'qr_claim_behind';
+
+// A link whose answers are counted.
+class _Answered implements QrWalletSource {
+  _Answered(this._link, this._came);
+  final QrWalletSource _link;
+  final void Function() _came;
+  Future<T> _said<T>(Future<T> answer) async {
+    final said = await answer;
+    _came();
+    return said;
+  }
+
+  @override
+  Future<QrWalletStatus> hello() => _said(_link.hello());
+  @override
+  Future<List<Uint8List>> headers(int from) => _said(_link.headers(from));
+  @override
+  Future<List<QrWalletBlock>> scan(int from) => _said(_link.scan(from));
+  @override
+  void close([String reason = 'done']) => _link.close(reason);
+}
+
+
 class QrWalletController extends ChangeNotifier {
   QrWalletController({
     required this.sync,
     required this.nodes,
     required this.connect,
     required this.save,
+    this.saveText,
     this.pickTimeout = qrNodeLinkWait,
     this.faultHold = const Duration(minutes: 10),
     this.progressSave = const Duration(seconds: 30),
@@ -980,6 +1020,10 @@ class QrWalletController extends ChangeNotifier {
 
   /// Writes the wallet's state into the wallet file.
   final Future<void> Function(Map<String, Object?> state) save;
+
+  /// The same, given the state as text ([QrStateText]): the app gives it, and [save] is not called then. The
+  /// text is made in turns of the thread ([QrWalletSync.breath] between them), never in one go.
+  final Future<void> Function(QrStateText state)? saveText;
   final Duration pickTimeout;
 
   /// How long a node that failed or lied is not asked again.
@@ -994,7 +1038,6 @@ class QrWalletController extends ChangeNotifier {
   /// not the node's: the node is kept, the figures stay the chain's, and the next round saves again.
   String? saveFault;
   // Something the wallet file must have is not in it: the next round at the tip saves.
-  bool get _unsaved => _unsavedNow;
   bool _unsavedNow = false;
   set _unsaved(bool v) {
     _unsavedNow = v;
@@ -1005,8 +1048,12 @@ class QrWalletController extends ChangeNotifier {
   // [saveWait] lands, the file has everything.
   Object? _lateSave;
 
+  // Whether the next round is to save. Not while a save is still out that has everything: a wallet whose
+  // save takes longer than a round would begin another at every round, for as long as it is open.
+  bool get _toSave => _unsavedNow && _lateSave == null;
+
   /// How long a save is waited for. A hand-in goes on without it then, and a round with its follow; a
-  /// save that is still out is made again at the next round.
+  /// save that is still out is made again at a later round only when it fails or something has changed.
   static const Duration saveWait = Duration(seconds: 2);
 
   /// Keep the selected node until the wallet is closed. A hiccup dials it again.
@@ -2380,7 +2427,7 @@ class QrWalletController extends ChangeNotifier {
     } else {
       _redial();
     }
-    while (_busy && !_disposed) {
+    while ((_busy || _readBeside) && !_disposed) {
       await _pause(const Duration(milliseconds: 20));
     }
     if (_disposed) return;
@@ -2603,12 +2650,96 @@ class QrWalletController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Whether a follow is reading on the waiting link ([_followBeside]): one reads at a time.
+  bool _readBeside = false;
+
+  // How often the node has answered on the link of such a follow ([_waitingLinkTo]).
+  int _besideAnswers = 0;
+
+  /// Once a hand-in is over, how long the read beside it may go without an answer. The link would be given up only
+  /// after a minute ([qrWalletIdleTimeout]), and no other follow begins while that one is out.
+  static const Duration besideStill = Duration(seconds: 3);
+
+  bool _besideWatched = false;
+
+  // The hand-in is over and the read beside it is not: it goes on as long as its node answers. A link gone silent is
+  // closed, which ends that read, and the ordinary follow takes over on the other link.
+  Future<void> _watchBeside() async {
+    if (_besideWatched) return;
+    _besideWatched = true;
+    try {
+      while (_readBeside && !_disposed) {
+        final seen = _besideAnswers;
+        await _pause(besideStill);
+        if (_readBeside && !_disposed && _besideAnswers == seen) return _closeWaitLink('beside_still');
+      }
+    } finally {
+      _besideWatched = false;
+    }
+  }
+
+  // Whether the last such follow broke off, which is then why the wallet is below the tip: it is tried again.
+  bool _besideFell = false;
+
+  // The follow while the node followed checks a hand-in, which can take a minute: on the link that asks the
+  // same node what waits for a block, open beside the other as long as the wallet is at the tip. No further
+  // link, and the asks are the ones of every follow. Only for a wallet at the tip with nothing else to settle:
+  // the rest, and whatever goes wrong here, is for the follow after the hand-in, which holds it against no node.
+  Future<({Future<void>? ask, bool save})> _followBeside() async {
+    const none = (ask: null, save: false);
+    final picked = _picked;
+    if (!_submitting || _asking != null || _disposed || picked == null) return none;
+    if (((phase != QrWalletPhase.atTip || belowTip) && !_besideFell) || readingAgain || sync.publicAsk != 0) return none;
+    _readBeside = true;
+    final over = Completer<void>();
+    // Nothing else asks on that link meanwhile.
+    _asking = over.future;
+    final before = sync.ledger.height;
+    try {
+      final link = await _waitingLinkTo(picked);
+      if (link == null || _disposed) return none;
+      final tip = (await _within(link.hello(), pickTimeout)).height;
+      if (_disposed) return none;
+      nodeTip = tip;
+      // As the ordinary follow: more than one range behind, no figure is the tip's until it is reached.
+      if (tip - before > qrWalletRange) _set(QrWalletPhase.syncing);
+      final r = await sync.follow(_Answered(link, () => _besideAnswers += 1), work: picked.work(), onRead: _onRead, onBack: _onBack);
+      if (_disposed) return none;
+      _noteWork(r);
+      _followEnded(reached: r.ok);
+      _besideFell = !r.ok;
+      if (r.ok) {
+        _missedLook = false;
+      } else {
+        _closeWaitLink('beside');
+      }
+      return (ask: null, save: sync.ledger.height != before || r.fork != null || _toSave);
+    } catch (_) {
+      if (_disposed) return none;
+      _closeWaitLink('beside');
+      _besideFell = true;
+      _followEnded(reached: false);
+      return none;
+    } finally {
+      _asking = null;
+      over.complete();
+      _readBeside = false;
+      if (_missedLook && !_busy && _timer != null && !_disposed) unawaited(round(timed: false));
+    }
+  }
+
   // The follow; at the tip, the ask of what waits it started (not part of the busy section), and whether the
   // wallet file is to be written now.
   Future<({Future<void>? ask, bool save})> _follow() async {
     const none = (ask: null, save: false);
-    if (_busy) return none;
+    if (_readBeside) return none;
+    if (_busy) {
+      _missedLook = true;
+      return _followBeside();
+    }
     _busy = true;
+    _missedLook = false;
+    _besideFell = false;
     _leftNow.clear();
     // A link to a node on this machine held from the round before is one that answered.
     _ownAnswered = _picked?.address.ownMachine == true;
@@ -2642,7 +2773,7 @@ class QrWalletController extends ChangeNotifier {
             if (askPublicCheck || sync.publicAsk == 3) {
               _hiccups = 0;
               _set(QrWalletPhase.syncing);
-              return (ask: null, save: _unsaved);
+              return (ask: null, save: _toSave);
             }
             if (hold && nodes().isNotEmpty) {
               _hiccups += 1;
@@ -2679,7 +2810,7 @@ class QrWalletController extends ChangeNotifier {
             _followEnded(reached: true);
             // A reading again is saved when it ends, also at the height it began at, and when a
             // save on its way took the mark: the file then says the reading is done.
-            final save = sync.ledger.height != before || r.fork != null || _unsaved || again;
+            final save = sync.ledger.height != before || r.fork != null || _toSave || again;
             // The old blocks came from another node because the one on this machine does not
             // serve them (one that joined the chain later): the wallet goes back to its own,
             // which serves the tip, before anything more is asked or handed in.
@@ -2706,7 +2837,7 @@ class QrWalletController extends ChangeNotifier {
             // lighter branch): it is left like a node at fault, and the next one is asked.
             if (sync.shortOfLeft) {
               // Written when something was read, not at every round on a node that stays behind.
-              _unsaved = _unsaved || sync.ledger.height != before || r.fork != null;
+              if (sync.ledger.height != before || r.fork != null) _unsaved = true;
               if (picked.address.ownMachine) _ownLeftBehind = true;
               _leave('node_behind');
               _set(QrWalletPhase.syncing);
@@ -2776,7 +2907,7 @@ class QrWalletController extends ChangeNotifier {
         }
       }
       // What was read from a node that was left (one behind the chain the wallet had) is written.
-      return (ask: null, save: _unsaved);
+      return (ask: null, save: _toSave);
     } finally {
       _busy = false;
       stalled = _picked == null;
@@ -2794,7 +2925,16 @@ class QrWalletController extends ChangeNotifier {
   int _againSlow = 0;
 
   // Whether the terms a lock was asked for on have moved: it is not handed in any more.
-  bool _termsMoved(QrHandedTx t) => t.kind == 'lock' && t._trace.unlock != null && sync.ledger.locks.nextLockUnlock != t._trace.unlock;
+  // Of a withdrawal: a period has ended whose return the lock has not claimed, which it would give up.
+  bool _termsMoved(QrHandedTx t) => switch (t.kind) {
+        'lock' => t._trace.unlock != null && sync.ledger.locks.nextLockUnlock != t._trace.unlock,
+        'withdraw' => _givesUpReturn(t.lock),
+        _ => false,
+      };
+
+  // Whether a withdrawal of the lock at the tree place `lock` would give up the return of an ended period: a
+  // withdrawal ends the lock, and the chain does not refuse it for that.
+  bool _givesUpReturn(int? lock) => sync.ledger.locks.live.any((l) => l.position == lock && sync.ledger.locks.claimDue(l));
 
   // Whether `t` is to be handed in again now, but for the pace: it may still land, and no node was given it
   // yet, or none answered, or one that has not taken it may now, a block on; one that a node says it has,
@@ -2823,7 +2963,8 @@ class QrWalletController extends ChangeNotifier {
     if (box == null || _againBusy || _disposed || _picked == null || phase != QrWalletPhase.atTip || belowTip || _makingOne) return;
     _againBusy = true;
     try {
-      // A lock no node has seen, whose terms have moved, is not made: its coins are free.
+      // A lock no node has seen, whose terms have moved, is not made: its coins are free. Nor is a withdrawal
+      // that would now give up a return: its lock is free, to claim first.
       final moved = _records.where((t) => t._trace.bytes != null && t._trace.sent == false && _fateOf(t) == _Fate.held && _termsMoved(t)).toList();
       for (final t in moved) {
         await _endMoved(t);
@@ -3075,7 +3216,7 @@ class QrWalletController extends ChangeNotifier {
     _drop([t]);
     await _forget([t]);
     if (_left.length >= _leftMost) _left.removeAt(0);
-    _left.add(QrUnfinished(kind: t.kind, amount: t.amount, at: DateTime.now().millisecondsSinceEpoch, why: 'qr_lock_terms_moved'));
+    _left.add(QrUnfinished(kind: t.kind, amount: t.amount, at: DateTime.now().millisecondsSinceEpoch, why: t.kind == 'withdraw' ? 'qr_reserve_claim_first' : 'qr_lock_terms_moved'));
     _unsaved = true;
     notifyListeners();
     await _saveKept();
@@ -3149,8 +3290,8 @@ class QrWalletController extends ChangeNotifier {
   }
 
   // Save the wallet; a save that does not land is kept as [saveFault] and tried again. It is waited for
-  // no longer than [saveWait]: one still out then may land late, and is made again at the next round
-  // unless it has. A wallet that is closed starts no save.
+  // no longer than [saveWait]: one still out then may land late, and is made again at a later round when
+  // it fails, or when something has changed since ([_toSave]). A wallet that is closed starts no save.
   Future<void> _saveKept() async {
     if (_disposed) return;
     _unsaved = false;
@@ -3158,10 +3299,14 @@ class QrWalletController extends ChangeNotifier {
     final mark = _lateSave = Object();
     const waiting = Object();
     final saving = saveState().then<Object?>((_) => null, onError: (Object e) => e);
+    // The one just asked for, when it stands behind another ([saveState]).
+    final behind = _saveNext;
     final end = await _within<Object?>(saving, saveWait, over: () => waiting);
     _savedAt = DateTime.now();
     if (!identical(end, waiting)) return _saveOver(end);
     _unsavedNow = true;
+    // It waited its time behind one that does not answer: it is begun now.
+    if (behind != null && identical(behind, _saveNext) && !_disposed) _saveWaiting();
     unawaited(saving.then((end) {
       if (!identical(_lateSave, mark)) return;
       if (end == null) _unsaved = false;
@@ -3172,7 +3317,7 @@ class QrWalletController extends ChangeNotifier {
   void _saveOver(Object? error) {
     if (error != null) _unsaved = true;
     final was = saveFault;
-    saveFault = error == null ? null : 'wallet_file';
+    saveFault = error == null ? null : (sessionSaveMetOther(error) ? kQrSaveMetOther : 'wallet_file');
     if (!_disposed && (error != null || was != null)) notifyListeners();
   }
 
@@ -3415,7 +3560,7 @@ class QrWalletController extends ChangeNotifier {
           _drop([b.record], why: end);
         }
         await _letGo([for (final b in built.skip(went)) b.record]);
-        if (_unsaved) await _saveKept();
+        if (_toSave) await _saveKept();
         if (sent.isNotEmpty) throw QrError('qr_pay_partial:${sent.fold(BigInt.zero, (s, m) => s + m.amount)}:${_handInReason(end)}');
         if (identical(end, e)) rethrow;
         throw end;
@@ -3502,6 +3647,8 @@ class QrWalletController extends ChangeNotifier {
 
     var out = false;
     try {
+      // Built and held; its save is not begun in the same turn of the screen's thread.
+      if (sync.breath case final breath?) await breath();
       await _noteMaking([record]);
       final proof = await prove();
       if (before != null) await before();
@@ -3988,7 +4135,7 @@ class QrWalletController extends ChangeNotifier {
     g.readyAt = null;
     try {
       await _saveGoal();
-    } catch (_) {
+    } catch (e) {
       _drop(records);
       _ending = null;
       if (_goal == null) {
@@ -3997,7 +4144,7 @@ class QrWalletController extends ChangeNotifier {
         _goal = g;
       }
       _unsaved = true;
-      saveFault = 'wallet_file';
+      saveFault = sessionSaveMetOther(e) ? kQrSaveMetOther : 'wallet_file';
       notifyListeners();
       return false;
     }
@@ -4190,7 +4337,7 @@ class QrWalletController extends ChangeNotifier {
     }
     try {
       await saveState();
-    } catch (_) {
+    } catch (e) {
       // The wallet file did not take the step: nothing of it is proved or handed in, its coins
       // are free again, and the goal stands where it stood. The next round tries again.
       letGo();
@@ -4203,7 +4350,7 @@ class QrWalletController extends ChangeNotifier {
       _moveGoalHold();
       g.readyAt = before.readyAt;
       _unsaved = true;
-      saveFault = 'wallet_file';
+      saveFault = sessionSaveMetOther(e) ? kQrSaveMetOther : 'wallet_file';
       notifyListeners();
       if (first) throw QrError('qr_wallet_file');
       return;
@@ -4361,7 +4508,9 @@ class QrWalletController extends ChangeNotifier {
   /// waited for ends that wait at once: it counts as one with no answer, and goes again later at its pace
   /// (C-744: a send of the user's is with the node within 10 s).
   Future<QrSubmitAnswer> _handIn(Map<String, Object?> item, Duration answerTimeout, {void Function()? last, Future<void> Function()? ready, bool again = false}) async {
-    while (_busy && !_disposed) {
+    // Nor while blocks the node has told of are being read beside the hand-in before it: what is looked at last
+    // (`last`) is the chain's as those blocks leave it. That read ends, or is ended ([_watchBeside]).
+    while ((_busy || (_readBeside && (nodeTip ?? 0) > sync.ledger.height)) && !_disposed) {
       final cut = _cut;
       if (!again && cut != null && !cut.isCompleted) cut.completeError(TimeoutException('given up for another hand-in'));
       await _pause(const Duration(milliseconds: 20));
@@ -4415,8 +4564,15 @@ class QrWalletController extends ChangeNotifier {
         _redial();
       }
       _busy = false;
+      if (_readBeside) unawaited(_watchBeside());
+      // A round came by while the link was this hand-in's and read nothing: a block may be waiting since. It is
+      // looked for now, not at the next round.
+      if (_missedLook && !_readBeside && _timer != null && !_disposed) unawaited(round(timed: false));
     }
   }
+
+  // Whether a round found the link in use and read nothing.
+  bool _missedLook = false;
 
   // What ends the wait for the answer to a hand-in made again, while there is one.
   Completer<Never>? _cut;
@@ -4439,12 +4595,14 @@ class QrWalletController extends ChangeNotifier {
 
   /// The shares a claim asked for now would take, by their places among the credits: the oldest
   /// not on their way, up to 26 (as qr_claim_build.dart picks them). None while not at the tip.
-  List<int> get claimNext {
+  List<int> get claimNext => _claimNext(const {});
+
+  List<int> _claimNext(Set<int> leftOut) {
     if (phase != QrWalletPhase.atTip) return const [];
     final held = _sharesHeld;
     return [
       for (final s in sync.ledger.claimableShares)
-        if (!held.contains(s.position)) s.position,
+        if (!held.contains(s.position) && !leftOut.contains(s.position)) s.position,
     ].take(qrClaimSlots).toList();
   }
 
@@ -4500,7 +4658,9 @@ class QrWalletController extends ChangeNotifier {
   /// asks to wait for is tried again after the wait. `onEach` is told before each claim how many
   /// are done and how many there are. The claims handed in are the answer; when the first one
   /// fails its error comes back, and when a later one fails the ones taken stand and the error is
-  /// [claimFault].
+  /// [claimFault]. A claim whose proof could not be built was never handed in: its shares are left out of this run
+  /// and the run goes on with the next ones, unless [kQrClaimProofFaults] fail one after another. [stopClaims] ends
+  /// the run once the claim in progress is done.
   Future<List<QrBuiltClaim>> claimAll({
     required BigInt fee,
     required Uint8List book,
@@ -4509,23 +4669,109 @@ class QrWalletController extends ChangeNotifier {
     Duration answerTimeout = const Duration(seconds: 60),
   }) async {
     if (phase != QrWalletPhase.atTip || _picked == null) throw QrError('qr_claim_not_at_tip');
+    // One run at a time: a second one would claim beside the first, and take back a Stop.
+    if (_claimRuns > 0) return const [];
     claimFault = null;
+    claimsHeld = false;
     final held = _sharesHeld;
     final shares = sync.ledger.claimableShares.where((s) => !held.contains(s.position)).length;
     final all = (shares + qrClaimSlots - 1) ~/ qrClaimSlots;
     final made = <QrBuiltClaim>[];
-    while (!_disposed && made.length < all && claimNext.isNotEmpty) {
-      onEach?.call(made.length, all);
-      try {
-        made.add(await claim(fee: fee, book: book, prove: prove, answerTimeout: answerTimeout, paced: true));
-      } catch (e) {
-        if (made.isEmpty) rethrow;
-        claimFault = e is QrError ? e.reason : (e is TimeoutException ? 'qr_claim_timeout' : (qrMayHaveLanded(e) ? 'qr_wallet_closed' : 'qr_claim_failed'));
-        notifyListeners();
-        break;
+    final leftOut = <int>{};
+    (Object, StackTrace)? first;
+    var failed = 0, inRow = 0;
+    _claimsStop = false;
+    _claimRuns += 1;
+    claimsMade = 0;
+    claimProgress = (done: 0, all: all);
+    notifyListeners();
+    try {
+      while (!_disposed && !_claimsStop && made.length + failed < all) {
+        // The end of one claim and the building of the next are not one turn of the screen's thread.
+        if (made.length + failed > 0) await sync.breath?.call();
+        if (_disposed || _claimsStop) break;
+        // Below the tip nothing is to be claimed just now, which is not that nothing is left.
+        if (!await _claimAtTip()) {
+          if (!_disposed && !_claimsStop) claimFault = qrClaimBehind;
+          break;
+        }
+        final next = _claimNext(leftOut);
+        if (next.isEmpty) break;
+        claimProgress = (done: made.length + failed, all: all);
+        onEach?.call(made.length + failed, all);
+        var unproved = false;
+        Future<Uint8List> tried(Map<String, Object?> inputs) async {
+          try {
+            return await prove(inputs);
+          } catch (_) {
+            unproved = true;
+            rethrow;
+          }
+        }
+
+        try {
+          made.add(await claim(fee: fee, book: book, prove: tried, positions: next, answerTimeout: answerTimeout, paced: true));
+          claimsMade = made.length;
+          inRow = 0;
+        } catch (e, trace) {
+          first ??= (e, trace);
+          claimFault = e is QrError ? e.reason : (e is TimeoutException ? 'qr_claim_timeout' : (qrMayHaveLanded(e) ? 'qr_wallet_closed' : 'qr_claim_failed'));
+          if (!unproved) {
+            first = (e, trace);
+            break;
+          }
+          leftOut.addAll(next);
+          failed += 1;
+          inRow += 1;
+          if (inRow >= kQrClaimProofFaults) break;
+        }
       }
+    } finally {
+      _claimRuns -= 1;
+      _claimsStop = false;
+      claimProgress = null;
+      notifyListeners();
     }
+    if (made.isEmpty && first != null) Error.throwWithStackTrace(first.$1, first.$2);
     return made;
+  }
+
+  /// End the claims of [claimAll] once the one in progress is done: it is proved, handed in and kept as any other,
+  /// and no other is begun. The wallet's own claims (qr_auto_claim.dart) are held back too, until a claim is asked
+  /// for again or the wallet is opened again (Owner ruling, 30 Dec 2026): nothing of it is in the wallet file.
+  void stopClaims() {
+    if (_claimRuns == 0 || _claimsStop) return;
+    _claimsStop = true;
+    claimsHeld = true;
+    notifyListeners();
+  }
+
+  /// Whether [stopClaims] was asked and the claim in progress is not done yet.
+  bool get claimsStopping => _claimsStop;
+  bool _claimsStop = false;
+  int _claimRuns = 0;
+
+  /// Whether Stop holds the wallet's own claims back ([stopClaims]).
+  bool claimsHeld = false;
+
+  /// Whether a [claimAll] is on, whoever began it, and how far it is.
+  bool get claimsRunning => _claimRuns > 0;
+  ({int done, int all})? claimProgress;
+
+  /// How many claims the last [claimAll] handed in.
+  int claimsMade = 0;
+
+  /// How long a run of claims waits for the tip when the wallet fell below it, before it ends with [qrClaimBehind].
+  @visibleForTesting
+  static Duration claimTipWait = const Duration(minutes: 1);
+
+  // Whether the wallet is at the tip, or is there again within [claimTipWait]; not once the run was told to stop.
+  Future<bool> _claimAtTip() async {
+    final waited = Stopwatch()..start();
+    while (phase != QrWalletPhase.atTip && waited.elapsed < claimTipWait && !_disposed && !_claimsStop) {
+      await _pause(const Duration(milliseconds: 100));
+    }
+    return phase == QrWalletPhase.atTip && !_disposed && !_claimsStop;
   }
 
   /// Why the last claim of a [claimAll] after the first did not go, or null.
@@ -4716,7 +4962,14 @@ class QrWalletController extends ChangeNotifier {
     if (_unreadLock(lock) || (before != null && !_again(before, mode))) throw QrError('qr_reserve_on_the_way');
     // A withdrawal ends the lock: the locked return of an ended period it has not claimed
     // would be given up for good. The wallet claims first, whatever asks for the withdrawal.
-    if (mode == 'withdraw' && ledger.locks.live.any((l) => l.position == lock && ledger.locks.claimDue(l))) throw QrError('qr_reserve_claim_first');
+    // It is looked at again right before the withdrawal goes: a period may end while it is proved, or
+    // while it waits behind another hand-in.
+    void whole() {
+      if (belowTip) throw QrError('qr_reserve_not_at_tip');
+      if (_givesUpReturn(lock)) throw QrError('qr_reserve_claim_first');
+    }
+
+    if (mode == 'withdraw' && _givesUpReturn(lock)) throw QrError('qr_reserve_claim_first');
     int? input;
     if (mode == 'vote') {
       final frontier = ledger.spendAnchor;
@@ -4797,7 +5050,8 @@ class QrWalletController extends ChangeNotifier {
         item: made.wireItem,
         refused: 'qr_reserve_refused',
         answerTimeout: answerTimeout,
-        before: leaf == null ? null : () => _noteShown(leaf, record.hold.voteIn! + 1, second, filed: before != null && outbox == null));
+        before: leaf == null ? null : () => _noteShown(leaf, record.hold.voteIn! + 1, second, filed: before != null && outbox == null),
+        last: mode == 'withdraw' ? whole : null);
     return made;
   }
 
@@ -4897,8 +5151,10 @@ class QrWalletController extends ChangeNotifier {
 
   /// The wallet state as the wallet file holds it: the chain the wallet has read, the votes it is
   /// still to cast, and those that got no answer.
-  Map<String, Object?> _state() => {
-        ...sync.toJson(),
+  Map<String, Object?> _state() => {...sync.toJson(), ..._beside()};
+
+  // What the wallet file holds beside the chain read.
+  Map<String, Object?> _beside() => {
         if (_votes.isNotEmpty || _lost.isNotEmpty) 'votes': _votesJson(),
         if (_goal != null) 'coinGoal': _goal!.toJson(),
         if (_ending != null) 'coinEnding': _ending,
@@ -4943,19 +5199,120 @@ class QrWalletController extends ChangeNotifier {
   /// Save the wallet. Every save goes through here, whatever asked for it: a save of the chain
   /// state alone would write the votes still to cast out of the wallet file. A wallet that is closed
   /// writes nothing any more (another window may have its file): the save fails.
-  Future<void> saveState() async {
-    if (_disposed) throw QrError('qr_wallet_file');
-    final votes = jsonEncode(_votesJson());
-    final goal = _goalMark;
-    await save(_state());
-    _votesSaved = votes;
-    _goalSaved = goal;
+  ///
+  /// One save at a time: whatever asks while one is out shares the one after it, whose state is taken when
+  /// it begins, so it has what every one of them asked for. Only behind a save that does not answer in
+  /// [saveWait] is the next one not held up for longer than that ([_saveKept]).
+  Future<void> saveState() {
+    if (_disposed) return Future.error(QrError('qr_wallet_file'));
+    if (_saveOut == null) return _saveNow();
+    return (_saveNext ??= Completer<void>()).future;
   }
 
+  /// Once no save of this wallet is out or waiting: what an app that is closed waits for.
+  Future<void> savesLanded() async {
+    while (_saveOut != null) {
+      await _writing.then<void>((_) {}, onError: (_) {});
+    }
+  }
+
+  Future<void> _writing = Future<void>.value();
+
+  // What goes to the session with the first state that holds what it belongs to ([importMinedShares]): that one,
+  // or a later one handed over before it.
+  final List<({int from, void Function() give})> _withSave = [];
+
+  /// How long the state is written as text before a frame is let through, for a test of what happens between.
+  @visibleForTesting
+  static Duration debugSaveTurn = const Duration(milliseconds: 4);
+
+  // The states taken to be written as text, the newest one handed over, and its save.
+  int _writes = 0, _given = 0;
+  Future<void> _giving = Future<void>.value();
+
+  // The save that is out, and the one that waits for it.
+  Object? _saveOut;
+  Completer<void>? _saveNext;
+
+  Future<void> _saveNow() {
+    final mark = _saveOut = Object();
+    return _writing = _write(mark);
+  }
+
+  Future<void> _write(Object mark) async {
+    try {
+      final votes = jsonEncode(_votesJson());
+      final goal = _goalMark;
+      final asText = saveText;
+      final n = ++_writes;
+      void hand() {
+        final now = [for (final w in _withSave) if (w.from <= n) w];
+        _withSave.removeWhere(now.contains);
+        for (final w in now) {
+          w.give();
+        }
+      }
+
+      if (asText == null) {
+        hand();
+        await save(_state());
+      } else {
+        // The state is taken here, before the first wait. A wallet that closes takes no more turns: the state
+        // is handed over before anything else runs.
+        final breath = sync.breath ?? () => Future<void>.delayed(Duration.zero);
+        final text = await qrTextInTurns(sync.text(_beside()), turn: debugSaveTurn, breath: () => _disposed ? Future<void>.value() : breath());
+        // A later state may have overtaken this one (a save that did not answer in time does not hold the next one
+        // up): it holds all this one does, and is never written over by it.
+        if (n > _given) {
+          _given = n;
+          hand();
+          _giving = asText(text);
+        }
+        await _giving;
+      }
+      _votesSaved = votes;
+      _goalSaved = goal;
+    } finally {
+      if (identical(_saveOut, mark)) {
+        _saveOut = null;
+        _saveWaiting();
+      }
+    }
+  }
+
+  void _saveWaiting() {
+    final next = _saveNext;
+    if (next == null) return;
+    _saveNext = null;
+    next.complete(_saveNow());
+  }
+
+  // A page from the pool's box (256 shares, some 48 KB) is checked at once. A file picked by hand may hold every
+  // share a miner ever found: 200,000 of them held the window for 1.7 seconds.
+  static const int _sharesHere = 1 << 16;
+
+  // Its own function, so that the worker is given these two and nothing of the wallet.
+  static Future<QrCheckedShares> _checkSharesOff(Uint8List cks, String text) =>
+      Isolate.run(() => qrCheckMinedShares(cks, text), debugName: 'mined-shares');
+
   /// Take the miner's shares file in (QrWalletLedger.importMinedShares) and save the wallet.
-  Future<void> importMinedShares(String text) async {
-    sync.ledger.importMinedShares(text);
-    await saveState();
+  /// `withSave` is called right before the first state that holds them is handed over to be saved.
+  Future<void> importMinedShares(String text, {void Function()? withSave}) async {
+    if (text.length <= _sharesHere) {
+      sync.ledger.importMinedShares(text);
+    } else {
+      final checked = await _checkSharesOff(qrClaimKeySecret(sync.ledger.keys.sk), text);
+      if (_disposed) throw StateError('wallet_closed');
+      sync.ledger.takeMinedShares(checked);
+    }
+    if (withSave != null) _withSave.add((from: _writes + 1, give: withSave));
+    try {
+      await saveState();
+    } catch (_) {
+      // The ledger has them and the file does not: the next round saves again.
+      if (!_disposed) _unsaved = true;
+      rethrow;
+    }
     // Claimable may have changed: whoever shows it, or claims by itself (qr_auto_claim.dart), is
     // told, once the shares are in the saved wallet.
     notifyListeners();
@@ -5262,7 +5619,7 @@ class QrWalletController extends ChangeNotifier {
       ..asked = true;
     if (!_owing(id, q)) {
       notifyListeners();
-      if (_unsaved) await _saveKept();
+      if (_toSave) await _saveKept();
       await _saveVotes();
       return 0;
     }
@@ -5499,6 +5856,8 @@ class QrWalletController extends ChangeNotifier {
 
   @override
   void dispose() {
+    // A save that waits for the one that is out was asked for while the wallet was open: the file gets it.
+    _saveWaiting();
     _disposed = true;
     stop();
     final waits = Map.of(_waits);
@@ -5792,6 +6151,7 @@ String _openWords(QrWalletController c, QrHandedTx t, String what) {
   }
   if (x.bytes == null) return 'The node did not answer for $what.';
   if (x.said == 'has') return 'The node already has a transaction that spends what $what spends: the blocks will show which one went.';
+  if (c._termsMoved(t) && t.kind == 'withdraw') return 'No node has said yes to $what, and it would now give up the locked return of an ended period: the wallet does not hand it in again.';
   if (c._termsMoved(t)) return 'No node has said yes to $what, and its terms have moved: the wallet does not hand it in again.';
   if (x.unwished) {
     final why = t.kind == 'vote' ? 'you have pressed another choice since' : 'a node refused an earlier part';
@@ -5830,6 +6190,7 @@ String? qrUnfinishedLine(QrWalletController c, {Set<String>? kinds}) {
         switch (u.why) {
           null => 'Not finished: the wallet was closed while it was making ${what(u)}. ${after(u)}',
           'qr_lock_terms_moved' => 'Not finished: the terms of ${what(u)} moved before a node had it. ${after(u)}',
+          'qr_reserve_claim_first' => kQrWithdrawNotSent,
           _ => 'Not finished: ${what(u)} was not handed in. ${after(u)}',
         },
   ];

@@ -114,15 +114,15 @@ class ZipLinuxTest(unittest.TestCase):
         pkgver = re.search(r"^pkgver=(\S+)$", text, re.M).group(1)
         release = re.search(r"^_release=(\S+)$", text, re.M).group(1)
         source = re.search(r'^source=\("(.+)"\)$', text, re.M).group(1).replace("${pkgver}", pkgver).replace("${_release}", release)
-        # The release tag is v and the name of the release the wallet shows (kWalletRelease): the packs of
-        # a later release of the same pin have the same file names, and only the tag tells them apart.
+        # The release tag is v and the name of the release the wallet shows (kWalletRelease), and the file
+        # carries the same full version.
         main = (HERE.parent / "lib" / "main.dart").read_text(encoding="utf-8")
         shown = re.search(r"^const kWalletRelease = '(\d+\.\d+\.\d+)';$", main, re.M).group(1)
         self.assertEqual(release, shown)
-        self.assertTrue(shown.startswith(pkgver + "."))
+        self.assertEqual(pkgver, shown)
         self.assertEqual(source, f"https://git.shear.digital/russell/SHEAR/releases/download/v{shown}/shear-wallet-{pkgver}-linux.zip")
-        # A package of the same pkgver as the one before is an update only with a higher pkgrel.
-        self.assertEqual(int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)), int(shown.split(".")[2]))
+        # A new pkgver, above every one before it (the last was 11.3), starts at the first pkgrel.
+        self.assertEqual(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1), "1")
         depends = re.search(r"^depends=\((.*)\)$", text, re.M).group(1).split()
         self.assertEqual(depends, ["'gtk3'", "'libsecret'", "'glibc>=2.38'"])
 

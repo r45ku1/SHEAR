@@ -3538,9 +3538,39 @@ class _WorkerBind {
   final Uint8List? admitBase;
   final String? paymentCodeFull;
   final ({String code, String view, SilentPay? pay})? miningPay;
+
+  // With [prepareIdentityBind]: what the bind asks for next, each by its own inputs.
+  ({String view, String pub, String? base, String? code})? ownCode;
+  Map<String, ({Uint8List? dest20, String? id})> lockNames = const {};
 }
 
 _WorkerBind? _keptWorkerBind;
+
+// What [prepareIdentityBind] worked out, until the bind it was made for.
+_WorkerBind? _readyBind;
+
+/// What [ShearLedger.bindIdentity] derives for `ident`, worked out off this isolate: some 150 ms of the old chain's
+/// key work in Dart, for which the window stood still at each unlock. The bind that follows takes it; without it, or
+/// for another identity, the bind derives it itself.
+Future<void> prepareIdentityBind(ShearIdentity ident) async {
+  final wire = ident.toJson();
+  try {
+    final ready = await Isolate.run(() {
+      final own = ShearIdentity.fromJson(wire);
+      final l = ShearLedger()
+        ..followWorker = true
+        ..bindIdentity(own);
+      return _keptWorkerBind
+        ?..ownCode = l._ownCodeMemo
+        ..lockNames = Map.of(_lockPortalNamesMemo);
+    });
+    if (ready == null || ready.tag != _workerBindTag(ident)) return;
+    _readyBind = ready;
+    if (ready.paymentCodeFull case final code?) ident.keepPaymentCodeFull(code);
+  } catch (_) {
+    // The bind does it.
+  }
+}
 
 String _workerBindTag(ShearIdentity ident) => sha256
     .convert(utf8.encode('shear-worker-bind-v1|${ident.seedHex}|${ident.address}|${ident.viewKey}|${ident.paymentCode}'))
@@ -4761,6 +4791,7 @@ String _lockMemoSeedKey(Uint8List spendSeed) => sha256.convert(spendSeed).toStri
 void _forgetLockMemos() {
   _lockPortalIdMemo.clear();
   _lockPortalNamesMemo.clear();
+  _readyBind = null;
 }
 
 String? _lockPortalIdOf(Uint8List spendSeed, int i) {
@@ -9190,8 +9221,10 @@ class ShearLedger implements ReadProofSink {
     // LAG-6: a follow worker's ledger is new at every follow; what its bind
     // derives is not (about 55 ms of key and pay derivation on the test
     // host). The worker isolate keeps it for the same identity.
-    final bindTag = followWorker ? _workerBindTag(ident) : '';
-    final keptBind = followWorker && _keptWorkerBind?.tag == bindTag ? _keptWorkerBind : null;
+    final ready = _readyBind;
+    _readyBind = null;
+    final bindTag = followWorker || ready != null ? _workerBindTag(ident) : '';
+    final keptBind = followWorker && _keptWorkerBind?.tag == bindTag ? _keptWorkerBind : (ready?.tag == bindTag ? ready : null);
     if (keptBind == null) debugIdentityBindsDone += 1;
     // Any bound wallet, including one with an empty seed, is dropped when
     // the next identity is a different rest-frame or seed.
@@ -9209,7 +9242,13 @@ class ShearLedger implements ReadProofSink {
       spendSeed = seed;
       spendPub ??= keptBind?.spendPub ?? ed25519PublicFromSeed(seed);
       admitBase ??= keptBind?.admitBase ?? admitBaseBytes(seed);
-      if (keptBind != null) _miningPayMemo = keptBind.miningPay;
+      if (keptBind != null) {
+        _miningPayMemo = keptBind.miningPay;
+        _ownCodeMemo ??= keptBind.ownCode;
+        for (final e in keptBind.lockNames.entries) {
+          if (_lockPortalNamesMemo.length < _kLockPortalIdMemoCap) _lockPortalNamesMemo.putIfAbsent(e.key, () => e.value);
+        }
+      }
       // R01a D2: the dedicated mining dest is the wallet's own, rebuilt from
       // the view key. Derive it on every bind so every scan (CLI and app,
       // after any restart) finds and can spend what it is paid.

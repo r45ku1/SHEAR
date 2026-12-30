@@ -1,0 +1,2 @@
+# Who asks for each save of an open wallet nobody touches, for ten minutes (build with m1-answer.lst's first line).
+! rm -f .m1/live-*; for x in 6,7:n400-c55 8,9:n10-c55 10,11:n2000-c55; do taskset -c ${x%:*} .m1/run .m1/measure.aot live .m1/w/${x#*:} 600 why >.m1/live-${x#*:}.log 2>&1 & done; wait; tail -n 200 .m1/live-*.log

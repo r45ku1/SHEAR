@@ -14,6 +14,9 @@ import 'package:path/path.dart' as p;
 
 import 'qr/qr_closest.dart';
 import 'qr/qr_outbox.dart';
+import 'qr/qr_state_cut.dart' show qrPlainOfBytes;
+import 'qr/qr_state_lean.dart';
+import 'qr/qr_state_text.dart';
 import 'qr/qr_worker_tag_rule.dart';
 import 'shear_closure.dart';
 import 'shear_public_confirm.dart';
@@ -23,7 +26,10 @@ import 'shear_lock.dart';
 import 'shear_reserve.dart';
 import 'shear_vortex.dart';
 import 'shear_shewall.dart';
+import 'shear_password_key.dart';
 import 'shear_shewall_acl.dart';
+import 'shear_view_key.dart' show moveToEmptyPlace;
+import 'shear_sodium.dart' show ShearSealedBytes;
 export 'shear_shewall.dart' show shewallName;
 
 const kMinWalletPasswordLen = 8;
@@ -146,13 +152,126 @@ Map<String, dynamic> _readSessionFile(String path) {
   final stamp = identityHashCode(Isolate.current).toString();
   final f = File(path);
   if (!f.existsSync()) return {'stamp': stamp, 'missing': true};
+  // The file's own fields are all the lock screen needs: its content is read as it is opened ([_openForUnlock]).
+  // No part of a stopped save is cleared here: that a file looks like a wallet says nothing of its content, and a part
+  // may be the last whole copy there is. Only a file that was opened shows it ([ShearSession.unlock]).
+  if (_sealedFileFields(f) case final fields?) return {'stamp': stamp, 'json': fields};
   final raw = f.readAsStringSync();
   if (raw.trim().isEmpty) return {'stamp': stamp, 'empty': true};
   final decoded = jsonDecode(raw);
   if (decoded is Map) {
-    return {'stamp': stamp, 'json': Map<String, dynamic>.from(decoded)};
+    return {'stamp': stamp, 'json': Map<String, dynamic>.from(decoded), 'mark': _markOfText(raw, decoded)};
   }
   return {'stamp': stamp};
+}
+
+// Where the content of a sealed file starts in its first bytes, as every wallet has written it; -1 for another file.
+int _contentStart(Uint8List first) {
+  const name = ',"ct":"';
+  final at = latin1.decode(first).indexOf(name);
+  return at < 0 ? -1 : at + name.length;
+}
+
+// The end of the base64 text from `from` on: where another byte stands.
+int _contentEnd(Uint8List b, int from) {
+  for (var i = from; i < b.length; i++) {
+    final c = b[i];
+    if (!(c >= 0x41 && c <= 0x5a || c >= 0x61 && c <= 0x7a || c >= 0x30 && c <= 0x39 || c == 0x2b || c == 0x2f || c == 0x3d)) return i;
+  }
+  return -1;
+}
+
+// The fields of a sealed file but its content, from what stands before and after that; null when it is not one.
+Map<String, dynamic>? _fieldsAround(Uint8List before, Uint8List after) {
+  try {
+    final j = jsonDecode('${utf8.decode(before)}${utf8.decode(after)}');
+    return j is Map<String, dynamic> && j['kind'] == ShearLock.kind && j.remove('ct') == '' ? j : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+const int _fieldsRoom = 4096; // more than the fields before or after the content take
+
+// The fields of the sealed file `f` without its content, which is not read. Null for a file of another form.
+Map<String, dynamic>? _sealedFileFields(File f) {
+  final raf = f.openSync();
+  try {
+    final length = raf.lengthSync();
+    final first = raf.readSync(length < _fieldsRoom ? length : _fieldsRoom);
+    final from = _contentStart(first);
+    if (from < 0) return null;
+    final start = length > 2 * _fieldsRoom ? length - _fieldsRoom : from;
+    raf.setPositionSync(start);
+    final last = raf.readSync(length - start);
+    final end = _contentEnd(last, 0);
+    return end < 0 ? null : _fieldsAround(Uint8List.sublistView(first, 0, from), Uint8List.sublistView(last, end));
+  } finally {
+    raf.closeSync();
+  }
+}
+
+/// Whether `f` is a sealed wallet file by its own fields; its content is neither read nor proved here.
+bool isSealedWalletFile(File f) => _sealedFileFields(f) != null;
+
+// The sealed file `f` with its content outside the Dart heap ([ShearSealedBytes], which the caller frees) and its
+// mark. Null for a file of another form: it is read as text, as every file was.
+({Map<String, dynamic> env, SessionFileMark mark, ShearSealedBytes content})? _readSealed(File f, {void Function()? whenRead}) {
+  final raf = f.openSync();
+  final ShearSealedBytes room;
+  try {
+    room = ShearSealedBytes.room(raf.lengthSync());
+  } catch (_) {
+    raf.closeSync();
+    rethrow;
+  }
+  var kept = false;
+  try {
+    final all = room.bytes;
+    try {
+      for (var at = 0; at < all.length;) {
+        final n = raf.readIntoSync(all, at, at + (1 << 20) < all.length ? at + (1 << 20) : all.length);
+        if (n <= 0) return null;
+        at += n;
+      }
+    } finally {
+      raf.closeSync();
+    }
+    whenRead?.call();
+    final head = Uint8List.fromList(Uint8List.sublistView(all, 0, all.length < _fieldsRoom ? all.length : _fieldsRoom));
+    final from = _contentStart(head);
+    final end = from < 0 ? -1 : _contentEnd(all, from);
+    if (end < 0 || all.length - end > _fieldsRoom) return null;
+    final env = _fieldsAround(Uint8List.sublistView(head, 0, from), Uint8List.fromList(Uint8List.sublistView(all, end)));
+    if (env == null) return null;
+    final mark = (length: all.length, head: latin1.decode(head.length > kSessionMarkBytes ? Uint8List.sublistView(head, 0, kSessionMarkBytes) : head));
+    final content = room.unbase64(from, end);
+    if (content == null) return null;
+    kept = true;
+    return (env: {...env, 'ct': content}, mark: mark, content: content);
+  } finally {
+    if (!kept) room.free();
+  }
+}
+
+// The mark of a file by its text, or null when its start does not hold this seal's nonce and tag: those alone say
+// that a file is this one.
+SessionFileMark? _markOfText(String raw, Map<dynamic, dynamic> env) {
+  for (var i = 0; i < raw.length; i++) {
+    if (raw.codeUnitAt(i) >= 0x80) return null; // its length in bytes is not that of its text
+  }
+  final mark = (length: raw.length, head: raw.length > kSessionMarkBytes ? raw.substring(0, kSessionMarkBytes) : raw);
+  return _marksSeal(mark, env) ? mark : null;
+}
+
+bool _marksSeal(SessionFileMark mark, Map<dynamic, dynamic> env) {
+  final nonce = env['nonce'], mac = env['mac'];
+  return nonce is String &&
+      mac is String &&
+      nonce.isNotEmpty &&
+      mac.isNotEmpty &&
+      mark.head.contains('"nonce":"$nonce"') &&
+      mark.head.contains('"mac":"$mac"');
 }
 
 /// W53: the unlock failure for a session file that opens with the password
@@ -163,6 +282,50 @@ const String kErrSessionUnreadable = 'session_unreadable';
 const String kSessionUnreadableText =
     'This wallet file opened, but its content could not be read. Nothing was changed.';
 
+/// The unlock failure when the wallet file is not there, or cannot be read, as the password is entered: a drive or
+/// a cloud folder that is away, a file another program holds. The wallet stays locked, nothing is written, and the
+/// next try reads the file again.
+const String kErrSessionFileAway = 'session_file_away';
+
+/// The unlock failure when the wallet file is there and is none any more: damaged, or cut short.
+const String kErrSessionDamaged = 'session_file_damaged';
+
+/// The unlock failure when the device had too little memory for the wallet file.
+const String kErrSessionNoMemory = 'session_no_memory';
+
+/// What the lock screen says for [kErrSessionDamaged]. No path.
+const String kSessionDamagedText =
+    'The wallet file is damaged and cannot be opened. Nothing was changed or deleted. Keep the file. Your backup, shewall.bin and its password, can restore the wallet.';
+
+/// What the lock screen says for [kErrSessionNoMemory]. No path.
+const String kSessionNoMemoryText =
+    'There was not enough memory to open the wallet file. Nothing was changed or deleted. Close other programs and try again.';
+
+/// What the lock screen says in place of a wrong password when a part of a stopped save lies beside the file
+/// ([sessionPartsBeside]): a file whose content was changed fails just as a wrong password does.
+const String kSessionPasswordOrDamagedText =
+    'This password does not open the wallet file. Try it again. If you are sure of it, the file may be damaged: leave the wallet\'s folder as it is, nothing was deleted, and use your backup.';
+
+/// What is said when a wallet file could not be read for the unlock (the message of its FormatException), or null
+/// for any other failure.
+String? sessionFileFaultText(String message) => switch (message) {
+      kErrSessionFileAway => kSessionFileAwayText,
+      kErrSessionDamaged => kSessionDamagedText,
+      kErrSessionNoMemory => kSessionNoMemoryText,
+      _ => null,
+    };
+
+// Which of the three `e` is, thrown while the wallet file was read.
+FormatException _fileFault(Object e) => FormatException(switch (e) {
+      OutOfMemoryError() => kErrSessionNoMemory,
+      FormatException() || TypeError() => kErrSessionDamaged,
+      _ => kErrSessionFileAway,
+    });
+
+/// What the lock screen says for [kErrSessionFileAway]. No path.
+const String kSessionFileAwayText =
+    'The wallet file cannot be found or read just now. Nothing was changed, and no new wallet was made. Check the drive or folder the file is kept in, then try again.';
+
 /// Argon open of a session envelope. Production calls this from [Isolate.run].
 ///
 /// [key] is a kept key ([ShearLockKey.toWire]); it opens [env] without a
@@ -172,11 +335,12 @@ Future<Map<String, dynamic>> openSessionEnvelope(
   Map<String, dynamic> env,
   String password, {
   Map<String, String>? key,
+  Map<String, dynamic>? Function(Uint8List clear)? read,
 }) async {
   final d0 = ShearLock.debugDerivations;
   final ({Map<String, dynamic> plain, ShearLockKey key}) opened;
   try {
-    opened = await ShearLock.openKeeping(env, password, key: ShearLockKey.fromWire(key));
+    opened = await ShearLock.openKeeping(env, password, key: ShearLockKey.fromWire(key), read: read);
   } on SecretBoxAuthenticationError {
     // W53: only the MAC check failing is a wrong password.
     throw const FormatException('wrong_password');
@@ -189,6 +353,55 @@ Future<Map<String, dynamic>> openSessionEnvelope(
   };
 }
 
+// The wallet's state in what `holder` was read into, as text and in the lean form (qr_state_lean.dart), `as` said:
+// so the UI isolate never holds it as maps.
+void _stateAsText(Map<dynamic, dynamic> holder, Map<String, dynamic> Function(Map<String, dynamic> state) as) {
+  final state = holder['qrState'];
+  if (state is Map) holder['qrState'] = QrStateText.of(as(qrLeanState(Map<String, dynamic>.from(state))));
+}
+
+// `env` without its content ('ct') is what the lock screen has of the file at `path`: the file is read now.
+Future<Map<String, dynamic>> _openForUnlock(Map<String, dynamic> env, String password, String path) async {
+  var use = env;
+  SessionFileMark? mark;
+  ShearSealedBytes? content;
+  try {
+    if (!env.containsKey('ct')) {
+      try {
+        final file = File(path);
+        if (_readSealed(file) case final read?) {
+          content = read.content;
+          use = read.env;
+          mark = _marksSeal(read.mark, read.env) ? read.mark : null;
+        } else {
+          // The bytes first: a file with none, as one of a folder that is away may show, is no damaged one, and
+          // bytes that are no text are.
+          final all = file.readAsBytesSync();
+          if (all.isEmpty) throw const FileSystemException('empty');
+          final raw = utf8.decode(all);
+          use = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+          if (use['kind'] != ShearLock.kind || use['ct'] is! String) throw const FormatException('not a sealed file');
+          mark = _markOfText(raw, use);
+        }
+      } catch (e) {
+        throw _fileFault(e);
+      }
+    }
+    final Map<String, dynamic> opened;
+    try {
+      opened = await openSessionEnvelope(use, password, read: qrPlainOfBytes);
+    } on FormatException catch (e) {
+      // Told with the refusal, as it is known here, off the screen's thread ([sessionRefusedBesidePart]).
+      if (e.message != 'wrong_password' || !sessionPartsBeside(path)) rethrow;
+      throw const _RefusedBesidePart();
+    }
+    if (opened['plain'] case final Map<dynamic, dynamic> plain) _stateAsText(plain, (state) => state);
+    return {...opened, 'mark': mark, 'parts': sessionPartsBeside(path)};
+  } finally {
+    content?.free();
+  }
+}
+
 /// Argon seal of a session envelope. Does not touch the file. Production calls
 /// this from [Isolate.run]; [ShearSession.persist] writes only if this call is
 /// still the latest, so a slow seal cannot put an older biometrics flag back.
@@ -197,18 +410,20 @@ Future<Map<String, dynamic>> openSessionEnvelope(
 /// derive once per unlock): the seal reuses its salt with a fresh nonce. With
 /// no Argon2id key kept (first save, password change, a legacy file) a new
 /// salt and key are derived. The result's 'key' is the key it sealed with.
+/// `outside`: as [ShearLock.sealWith] has it.
 Future<Map<String, dynamic>> sealSessionEnvelope(
   Map<String, dynamic> plain,
   String password,
   bool bio, {
   Map<String, String>? key,
+  bool outside = false,
 }) async {
   final d0 = ShearLock.debugDerivations;
   var use = ShearLockKey.fromWire(key);
   if (use == null || use.kdf != ShearLock.kdfArgon2id) {
     use = await ShearLock.deriveKey(password);
   }
-  final env = Map<String, dynamic>.from(await ShearLock.sealWith(plain, use));
+  final env = Map<String, dynamic>.from(await ShearLock.sealWith(plain, use, outside: outside));
   env['biometricsBound'] = bio;
   return <String, dynamic>{
     'env': env,
@@ -244,6 +459,7 @@ Future<Map<String, dynamic>> sealSessionSave({
   Map<String, String> lastStealth = const {},
   bool keepDiskVpnPlan = false,
   Object? lastVpnPlan,
+  bool outside = false,
 }) async {
   final stamp = identityHashCode(Isolate.current).toString();
   // The Privacy VPN plan on disk, when the disk copy is known: a save that does not own the
@@ -256,59 +472,68 @@ Future<Map<String, dynamic>> sealSessionSave({
   var read = false;
   final union = <String, String>{};
   final file = File(path);
-  if (file.existsSync() && file.lengthSync() > 0) {
-    if (last != null && sessionFileIs(file, last)) {
-      union.addAll(lastStealth);
-      diskVpnPlanKnown = true;
-      diskVpnPlan = lastVpnPlan;
-    } else {
-      read = true;
-      final decoded = jsonDecode(file.readAsStringSync());
-      if (decoded is Map && decoded['kind'] == ShearLock.kind) {
-        final env = Map<String, dynamic>.from(decoded);
-        // The disk copy opens with the key kept since unlock when this
-        // wallet wrote it (no derivation); a copy another writer sealed
-        // derives.
-        var first = password;
-        var firstKey = passwordKey;
-        String? second = (diskPassword == null || diskPassword == password) ? null : diskPassword;
-        var secondKey = diskKey;
-        // During a password change the disk is still sealed with the old
-        // one: when the kept key is that file's key, it is tried first.
-        if (second != null && ShearLockKey.fromWire(diskKey)?.opens(env) == true) {
-          first = second;
-          firstKey = diskKey;
-          second = password;
-          secondKey = passwordKey;
-        }
-        Map<String, dynamic> opened;
-        try {
-          opened = await openSessionEnvelope(env, first, key: firstKey);
-        } catch (_) {
-          final other = second;
-          if (other == null) rethrow;
-          opened = await openSessionEnvelope(env, other, key: secondKey);
-        }
-        opens++;
-        final n = opened['derivations'];
-        if (n is int) derivations += n;
-        final raw = opened['plain'];
-        if (raw is! Map) throw StateError('session_merge_refused');
-        final diskId = raw['address']?.toString() ?? '';
-        final mine = plain['address']?.toString() ?? '';
-        if (diskId.isNotEmpty && mine.isNotEmpty && diskId != mine) {
-          throw StateError('session_merge_refused');
-        }
+  // What stands there now: the write goes over that and over nothing else ([_writeWhole]).
+  final saw = _standsAt(file);
+  ShearSealedBytes? content;
+  try {
+    if (file.existsSync() && file.lengthSync() > 0) {
+      if (last != null && sessionFileIs(file, last)) {
+        union.addAll(lastStealth);
         diskVpnPlanKnown = true;
-        diskVpnPlan = raw['privacyVpnPlan'];
-        final diskStealth = raw['stealth'];
-        if (diskStealth is Map) {
-          for (final e in diskStealth.entries) {
-            union[e.key.toString()] = e.value.toString();
+        diskVpnPlan = lastVpnPlan;
+      } else {
+        read = true;
+        final sealed = _readSealed(file);
+        content = sealed?.content;
+        final decoded = sealed?.env ?? jsonDecode(file.readAsStringSync());
+        if (decoded is Map && decoded['kind'] == ShearLock.kind) {
+          final env = Map<String, dynamic>.from(decoded);
+          // The disk copy opens with the key kept since unlock when this
+          // wallet wrote it (no derivation); a copy another writer sealed
+          // derives.
+          var first = password;
+          var firstKey = passwordKey;
+          String? second = (diskPassword == null || diskPassword == password) ? null : diskPassword;
+          var secondKey = diskKey;
+          // During a password change the disk is still sealed with the old
+          // one: when the kept key is that file's key, it is tried first.
+          if (second != null && ShearLockKey.fromWire(diskKey)?.opens(env) == true) {
+            first = second;
+            firstKey = diskKey;
+            second = password;
+            secondKey = passwordKey;
+          }
+          Map<String, dynamic> opened;
+          try {
+            opened = await openSessionEnvelope(env, first, key: firstKey);
+          } catch (_) {
+            final other = second;
+            if (other == null) rethrow;
+            opened = await openSessionEnvelope(env, other, key: secondKey);
+          }
+          opens++;
+          final n = opened['derivations'];
+          if (n is int) derivations += n;
+          final raw = opened['plain'];
+          if (raw is! Map) throw StateError('session_merge_refused');
+          final diskId = raw['address']?.toString() ?? '';
+          final mine = plain['address']?.toString() ?? '';
+          if (diskId.isNotEmpty && mine.isNotEmpty && diskId != mine) {
+            throw StateError('session_merge_refused');
+          }
+          diskVpnPlanKnown = true;
+          diskVpnPlan = raw['privacyVpnPlan'];
+          final diskStealth = raw['stealth'];
+          if (diskStealth is Map) {
+            for (final e in diskStealth.entries) {
+              union[e.key.toString()] = e.value.toString();
+            }
           }
         }
       }
     }
+  } finally {
+    content?.free();
   }
   final mineStealth = plain['stealth'];
   if (mineStealth is Map) {
@@ -325,7 +550,7 @@ Future<Map<String, dynamic>> sealSessionSave({
       merged.remove('privacyVpnPlan');
     }
   }
-  final sealed = await sealSessionEnvelope(merged, password, bio, key: sealKey);
+  final sealed = await sealSessionEnvelope(merged, password, bio, key: sealKey, outside: outside);
   final m = sealed['derivations'];
   if (m is int) derivations += m;
   return <String, dynamic>{
@@ -333,9 +558,71 @@ Future<Map<String, dynamic>> sealSessionSave({
     'derivations': derivations,
     'stealth': union,
     'vpnPlan': merged['privacyVpnPlan'],
+    'saw': saw,
     'diskOpens': opens,
     'diskRead': read ? stamp : '',
   };
+}
+
+// What [ShearSession.privacyVpnPlanOnDisk] reads, away from the screen's thread. `kept`: what was last seen stays
+// (the file is being written, cannot be read, or still is the one of `seen`). `mark`: the file `plan` is of.
+Future<({bool kept, bool tried, SessionFileMark? mark, Map<String, dynamic>? plan})> _planOnDisk(
+    String target, String password, Map<String, String> key, SessionFileMark? seen) async {
+  const stays = (kept: true, tried: false, mark: null, plan: null);
+  var fd = -1;
+  RandomAccessFile? winLock;
+  // Let go as soon as the bytes are read: a save waits for it.
+  void letGo() {
+    if (fd >= 0) ShearSession._unlockSessionLock(fd);
+    fd = -1;
+    winLock?.closeSync(); // the lock goes with it
+    winLock = null;
+  }
+
+  ShearSealedBytes? content;
+  var tried = false;
+  try {
+    final f = File(target);
+    final SessionFileMark mark;
+    final Map<String, dynamic> env;
+    try {
+      if (!Platform.isWindows) {
+        fd = ShearSession._tryOpenSessionLock('$target.lock');
+        if (fd < 0) return stays;
+      } else {
+        winLock = File('$target.lock').openSync(mode: FileMode.append);
+        winLock!.lockSync(FileLock.exclusive);
+      }
+      mark = sessionFileMarkOf(f);
+      if (seen != null && mark == seen) return stays;
+      final sealed = _readSealed(f, whenRead: letGo);
+      content = sealed?.content;
+      if (sealed != null) {
+        env = sealed.env;
+      } else {
+        final decoded = jsonDecode(f.readAsStringSync());
+        if (decoded is! Map || decoded['kind'] != ShearLock.kind) return (kept: false, tried: false, mark: null, plan: null);
+        env = Map<String, dynamic>.from(decoded);
+      }
+    } on FormatException {
+      return (kept: false, tried: false, mark: null, plan: null);
+    } catch (_) {
+      return stays;
+    } finally {
+      letGo();
+    }
+    // Not tried again until the file changes, and never a derivation here.
+    if (ShearLockKey.fromWire(key)?.opens(env) != true) return (kept: false, tried: false, mark: mark, plan: null);
+    tried = true;
+    final opened = await openSessionEnvelope(env, password, key: key);
+    final raw = opened['plain'];
+    final pp = raw is Map ? raw['privacyVpnPlan'] : null;
+    return (kept: false, tried: true, mark: mark, plan: pp is Map ? Map<String, dynamic>.from(pp) : null);
+  } catch (_) {
+    return (kept: false, tried: tried, mark: null, plan: null);
+  } finally {
+    content?.free();
+  }
 }
 
 // The isolate hops of a save, as top-level functions: each closure carries
@@ -354,7 +641,7 @@ Future<Map<String, dynamic>> _sealSaveOff({
   bool keepDiskVpnPlan = false,
   Object? lastVpnPlan,
 }) =>
-    Isolate.run(() => sealSessionSave(
+    shearKeyOff(() => sealSessionSave(
           path: path,
           plain: plain,
           password: password,
@@ -367,10 +654,11 @@ Future<Map<String, dynamic>> _sealSaveOff({
           lastStealth: lastStealth,
           keepDiskVpnPlan: keepDiskVpnPlan,
           lastVpnPlan: lastVpnPlan,
+          outside: true, // [ShearSession._persistQueued] frees it
         ));
 
-Future<SessionFileMark> _writeOff(String target, Map<String, dynamic> env) =>
-    Isolate.run(() => writeSessionFile(target, env));
+Future<SessionFileMark> _writeOff(String target, Map<String, dynamic> env, SessionFileMark over) =>
+    Isolate.run(() => writeSessionFile(target, env, over: over));
 
 /// LAG-6: wallet-file key derivations (Argon2id, or PBKDF2 for a legacy file)
 /// made for sessions of this isolate, wherever the derivation ran. Tests read
@@ -431,6 +719,134 @@ void _chmodOwnerOnly(String path) {
   } catch (_) {}
 }
 
+// Makes `file`, empty and the owner's alone to read, before a byte goes in: made by the write itself it would be
+// readable by others on the computer for as long as the write takes, and for good when the program ends in the
+// middle of it. On Windows it has the rights of its folder, which is in the user's own profile, as the wallet
+// file has.
+void _makeOwnerOnly(File file) {
+  if (Platform.isWindows) return;
+  if (file.existsSync()) file.deleteSync();
+  final libc = openPosixLibc();
+  final flags = posixOpenFlagsHere();
+  final openFd = libc.lookupFunction<Int32 Function(Pointer<Utf8>, Int32, VarArgs<(Int32,)>), int Function(Pointer<Utf8>, int, int)>('open');
+  final closeFd = libc.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
+  final native = file.path.toNativeUtf8();
+  try {
+    final fd = openFd(native, flags.rdwr | flags.creat, 384);
+    if (fd < 0) throw FileSystemException('session_part', file.path);
+    closeFd(fd);
+  } finally {
+    calloc.free(native);
+  }
+}
+
+// The parts of stopped saves beside the wallet file `target`.
+List<File> _sessionParts(String target) {
+  final name = RegExp('^${RegExp.escape(p.basename(target))}\\.\\d+\\.\\d+\\.tmp\$');
+  return [
+    for (final f in Directory(p.dirname(target)).listSync(followLinks: false))
+      if (f is File && name.hasMatch(p.basename(f.path))) f,
+  ];
+}
+
+class _RefusedBesidePart extends FormatException {
+  const _RefusedBesidePart() : super('wrong_password');
+}
+
+/// Whether an unlock was refused for its password while a part of a stopped save lay beside the wallet file.
+bool sessionRefusedBesidePart(Object e) => e is _RefusedBesidePart;
+
+/// Whether a part of a stopped save lies beside the wallet file `path`.
+bool sessionPartsBeside(String path) {
+  try {
+    return _sessionParts(ShearSession._resolvedSessionPath(path)).isNotEmpty;
+  } catch (_) {
+    return false;
+  }
+}
+
+// Whether the part `f` is of no use to anybody: one of the wallet that `key` just opened, by its salt, which every save
+// takes over; or one cut short in its content (or before anything was written), which no password opens. Any other
+// stays: it may be the last whole copy of a wallet that stood here before, or it can not be told what it is.
+bool _partIsOver(File f, ShearLockKey key) {
+  final raf = f.openSync();
+  final Uint8List first;
+  final int length;
+  try {
+    length = raf.lengthSync();
+    if (length == 0) return true;
+    first = raf.readSync(length < _fieldsRoom ? length : _fieldsRoom);
+    final from = _contentStart(first);
+    if (from < 0 || !latin1.decode(first).startsWith('{"kind":"${ShearLock.kind}"')) return false;
+    // Cut in its content: nothing but the content's own letters up to the end.
+    var rest = _contentEnd(first, from) < 0;
+    raf.setPositionSync(first.length);
+    for (var at = first.length; rest && at < length;) {
+      final more = raf.readSync(1 << 20);
+      if (more.isEmpty) return false;
+      rest = _contentEnd(more, 0) < 0;
+      at += more.length;
+    }
+    if (rest) return true;
+  } finally {
+    raf.closeSync();
+  }
+  try {
+    final fields = _sealedFileFields(f);
+    return fields != null && key.opens(fields);
+  } catch (_) {
+    return false; // no salt that reads, or a way of the key this wallet does not know
+  }
+}
+
+// Whether the sealed file at `path` has the content `ct`: that one was opened, and not another that stands there now.
+bool _fileHolds(String path, Object? ct) {
+  try {
+    final j = jsonDecode(File(path).readAsStringSync());
+    return ct is String && j is Map && j['ct'] == ct;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Clears what writes of the wallet file `path` left beside it when their program ended in the middle: each a
+/// whole copy of the wallet, sealed. Only once that file was opened with its password: until then nothing says that
+/// it is whole, and a part may be the last copy there is. Every wallet writes under the lock beside the file, so with that lock held
+/// here no such file is one that is being written, by this wallet or by another window on the same file. The
+/// lock is only tried: while another wallet writes nothing is cleared, and the next opening looks again.
+/// `key` ([ShearLockKey.toWire]) opened the file: only what [_partIsOver] knows to be of no use goes.
+void clearSessionParts(String path, Map<String, String> key) {
+  final opened = ShearLockKey.fromWire(key);
+  if (opened == null) return;
+  try {
+    final target = ShearSession._resolvedSessionPath(path);
+    if (_sessionParts(target).isEmpty) return;
+    var fd = -1;
+    RandomAccessFile? lock;
+    if (Platform.isWindows) {
+      lock = File('$target.lock').openSync(mode: FileMode.append);
+    } else {
+      fd = ShearSession._tryOpenSessionLock('$target.lock');
+      if (fd < 0) return;
+    }
+    try {
+      lock?.lockSync(FileLock.exclusive);
+      for (final f in _sessionParts(target)) {
+        try {
+          if (_partIsOver(f, opened)) f.deleteSync();
+        } on FileSystemException {
+          // This one stays; the others go.
+        }
+      }
+    } finally {
+      lock?.closeSync(); // the lock goes with it
+      if (fd >= 0) ShearSession._unlockSessionLock(fd);
+    }
+  } catch (_) {
+    // Held by another wallet, or not to be had: a wallet opens all the same.
+  }
+}
+
 /// What one write put on disk: the file's length and its first bytes. The
 /// first bytes hold that write's salt, random 96-bit nonce and tag, so no
 /// other write of this file has them.
@@ -473,36 +889,126 @@ SessionFileMark sessionFileMarkOf(File file) {
 /// session loaded it (CA-R12-1).
 const String kErrSessionChanged = 'session_changed';
 
-SessionFileMark writeSessionFile(String path, Map<String, dynamic> env) =>
-    // The same bytes writeStringSync wrote (UTF-8 of the JSON envelope).
-    _writeWhole(path, utf8.encode(jsonEncode(env)));
+/// A save refused because another file came to stand where this wallet's is, or where nothing was, while it was made.
+const String kErrSessionOther = 'session_other_file';
 
-// Writes `bytes` to `path`, whole or not at all.
-SessionFileMark _writeWhole(String path, Uint8List bytes) {
+/// Whether a save failed for another wallet's file, or one with another password, in the place of this one's.
+bool sessionSaveMetOther(Object? e) =>
+    e is StateError && (e.message == kErrSessionOther || e.message == 'session_merge_refused') || e is FormatException && e.message == 'wrong_password';
+
+/// What the user is told then. No path.
+const String kSessionOtherText =
+    'Another wallet file, or one with another password, now stands where this wallet is kept. It was not touched, and this wallet is NOT saved.';
+
+/// The mark of no file at all.
+const SessionFileMark kNoSessionFile = (length: -1, head: '');
+
+/// `over`: what is known to stand at `path` ([kNoSessionFile]: nothing). Anything else there is left as it is, and
+/// the write is refused with [kErrSessionOther]. Null: whatever stands there is replaced.
+SessionFileMark writeSessionFile(String path, Map<String, dynamic> env, {SessionFileMark? over}) =>
+    // The same bytes writeStringSync wrote (UTF-8 of the JSON envelope).
+    _writeWhole(path, over: over, env.values.any((v) => v is ShearSealedBytes) ? _envelopePieces(env) : [utf8.encode(jsonEncode(env))]);
+
+// The bytes of jsonEncode(env), a content that stands outside the Dart heap in small pieces.
+Iterable<Uint8List> _envelopePieces(Map<String, dynamic> env) sync* {
+  var head = '{';
+  for (final e in env.entries) {
+    final name = '$head${jsonEncode(e.key)}:';
+    head = ',';
+    if (e.value case final ShearSealedBytes sealed) {
+      yield utf8.encode('$name"');
+      yield* sealed.base64Pieces();
+      yield utf8.encode('"');
+    } else {
+      yield utf8.encode('$name${jsonEncode(e.value)}');
+    }
+  }
+  yield utf8.encode('}');
+}
+
+// Moves the finished `tmp` to `path`. The last look at what stands there is as near to the move as it can be. Where
+// nothing stood, the move itself is refused by the system when something does; over an earlier file, another one that
+// comes in the moment between the look and the move is not seen.
+void _putOver(File tmp, String path, SessionFileMark? over) {
+  if (over == null) {
+    tmp.renameSync(path);
+    return;
+  }
+  final now = _standsAt(File(path));
+  // One that went away meanwhile is no other file: the place is empty.
+  if (now != kNoSessionFile) {
+    if (now != over) throw StateError(kErrSessionOther);
+    tmp.renameSync(path);
+    return;
+  }
+  switch (moveToEmptyPlace(tmp.path, path)) {
+    case true:
+      return;
+    case false:
+      throw StateError(kErrSessionOther);
+    case null:
+      // A disk that knows no such move (FAT, some shares, Android): the name is taken first, only if it is free.
+      // Stopped in between, an empty file is left, and an empty file is written over as any other of this wallet.
+      try {
+        File(path).createSync(exclusive: true);
+      } on PathExistsException {
+        throw StateError(kErrSessionOther);
+      }
+      tmp.renameSync(path);
+  }
+}
+
+/// Tests only: called at each look at what stands at a place, to stand for a file that another program holds.
+@visibleForTesting
+void Function()? debugSessionLookHook;
+
+// What stands at `file` now. One that is there and can not be read (a virus scanner holds it) throws what the system
+// says: that is no other wallet's file, and the save is tried again. Its time is no part of it: a program that only
+// touches the file changes nothing.
+SessionFileMark _standsAt(File file) {
+  if (!file.existsSync()) return kNoSessionFile;
+  debugSessionLookHook?.call();
+  final raf = file.openSync();
+  try {
+    final length = raf.lengthSync();
+    return (length: length, head: latin1.decode(raf.readSync(length < kSessionMarkBytes ? length : kSessionMarkBytes)));
+  } finally {
+    raf.closeSync();
+  }
+}
+
+// Writes the bytes of `pieces` to `path`, whole or not at all.
+SessionFileMark _writeWhole(String path, Iterable<Uint8List> pieces, {SessionFileMark? over}) {
   final file = File(path);
   file.parent.createSync(recursive: true);
   // The whole new session goes to a temp file of this writer's own, is
   // flushed, then replaces the old one: a kill or a full disk mid-write
   // leaves the last sealed session whole (CA-R11-1).
   final tmp = File('$path.$pid.${identityHashCode(Isolate.current)}.tmp');
+  var length = 0;
+  final head = BytesBuilder();
   try {
+    _makeOwnerOnly(tmp);
     final raf = tmp.openSync(mode: FileMode.write);
     try {
       debugSessionWriteHook?.call();
-      raf.writeFromSync(bytes);
+      for (final piece in pieces) {
+        raf.writeFromSync(piece);
+        length += piece.length;
+        final room = kSessionMarkBytes - head.length;
+        if (room > 0) head.add(piece.length > room ? piece.sublist(0, room) : piece);
+      }
       raf.flushSync();
     } finally {
       raf.closeSync();
     }
-    _chmodOwnerOnly(tmp.path);
-    tmp.renameSync(path);
+    _putOver(tmp, path, over);
   } finally {
     if (tmp.existsSync()) tmp.deleteSync();
   }
   _chmodOwnerOnly(path);
   fsyncSessionDirectory(file.parent.path);
-  final take = bytes.length < kSessionMarkBytes ? bytes.length : kSessionMarkBytes;
-  return (length: bytes.length, head: latin1.decode(bytes.sublist(0, take)));
+  return (length: length, head: latin1.decode(head.takeBytes()));
 }
 
 // ---- The outbox's files (qr/qr_outbox.dart), each sealed as the wallet file is, with its key ----
@@ -551,7 +1057,7 @@ Future<Uint8List?> _outboxOpened(Uint8List raw, ShearLockKey key) async {
 Future<String> writeOutboxFile(String path, Uint8List bytes, Map<String, String> key) async {
   final use = ShearLockKey.fromWire(key);
   if (use == null) throw StateError('session_key');
-  _writeWhole(path, await _outboxSealed(bytes, use));
+  _writeWhole(path, [await _outboxSealed(bytes, use)]);
   return qrOutboxHash(bytes);
 }
 
@@ -595,7 +1101,7 @@ Future<void> resealOutboxFolder(String folder, Map<String, String> old, Map<Stri
     if (f.path.endsWith('.tmp')) continue;
     try {
       final bytes = await _outboxOpened(f.readAsBytesSync(), was);
-      if (bytes != null) _writeWhole(f.path, await _outboxSealed(bytes, now));
+      if (bytes != null) _writeWhole(f.path, [await _outboxSealed(bytes, now)]);
     } catch (_) {
       // Left as it is.
     }
@@ -786,7 +1292,33 @@ class ShearSession {
   bool rememberedRestore = false;
 
   /// The new chain's wallet state (lib/qr/qr_wallet_sync.dart toJson), sealed in this file.
-  Map<String, dynamic>? qrState;
+  /// Kept as text, as the open wallet hands it over and as it is read from the file: a save, and opening the
+  /// wallet, only pass it on ([qrStateText]). Whoever asks for the state itself gets it decoded, from then on
+  /// the state.
+  Map<String, dynamic>? get qrState {
+    final text = _qrText;
+    if (text != null) {
+      _qrMap = text.decode();
+      _qrText = null;
+    }
+    return _qrMap;
+  }
+
+  set qrState(Map<String, dynamic>? state) {
+    _qrMap = state;
+    _qrText = null;
+  }
+
+  /// [qrState] as text.
+  QrStateText? get qrStateText => _qrText ?? (_qrMap == null ? null : QrStateText.of(_qrMap!));
+
+  set qrStateText(QrStateText? state) {
+    _qrText = state;
+    _qrMap = null;
+  }
+
+  Map<String, dynamic>? _qrMap;
+  QrStateText? _qrText;
 
   /// Nodes of the new chain the user named, as host:port.
   List<String> qrNodes = const [];
@@ -829,6 +1361,9 @@ class ShearSession {
   List<Vortice> deployedVortices = const [];
   bool sealed = false;
   Map<String, dynamic>? _envelope;
+
+  // The mark of the file [_envelope] was read from.
+  SessionFileMark? _envelopeMark;
   /// The password the file on disk is sealed with (and that opens it). A
   /// change moves it only inside the write queue, once the reseal landed
   /// (X3, WH4-P2-1).
@@ -946,6 +1481,7 @@ class ShearSession {
     if (j['kind'] == ShearLock.kind) {
       sealed = true;
       _envelope = j;
+      _envelopeMark = wire['mark'] as SessionFileMark?;
       identity = null;
       _password = null;
       _dropKey();
@@ -957,7 +1493,9 @@ class ShearSession {
   }
 
   /// A session file with content is already on disk at [store].
+  /// A locked wallet whose file is away just now is stored all the same: nothing is made or imported in its place.
   bool get hasStoredWallet {
+    if (needsUnlock) return true;
     try {
       final f = File(store.path);
       return f.existsSync() && f.lengthSync() > 0;
@@ -1026,11 +1564,17 @@ class ShearSession {
     }
     if (_envelope == null) {
       await Future<void>.delayed(Duration.zero);
-      final wire = await Isolate.run(() => _readSessionFile(store.path));
+      final Map<String, dynamic> wire;
+      try {
+        wire = await Isolate.run(() => _readSessionFile(store.path));
+      } catch (e) {
+        throw _fileFault(e);
+      }
       debugSessionLoadStamp = wire['stamp']?.toString() ?? '';
       final decoded = wire['json'];
       if (decoded is Map && decoded['kind'] == ShearLock.kind) {
         _envelope = Map<String, dynamic>.from(decoded);
+        _envelopeMark = wire['mark'] as SessionFileMark?;
         sealed = true;
         biometricsEnabled = decoded['biometricsBound'] == true;
         legacyBiometrics = decoded['biometricsEnabled'] == true;
@@ -1038,18 +1582,22 @@ class ShearSession {
     }
     final env = _envelope;
     if (env == null) {
-      throw const FormatException('password_not_set');
+      // Sealed: there is a wallet, whose file is not to be had just now.
+      throw FormatException(sealed ? kErrSessionFileAway : 'password_not_set');
     }
     // W53 (platform walk): only the envelope's MAC check failing is a wrong
     // password. Any other failure to open or to read the content is
     // kErrSessionUnreadable; nothing is written either way.
     final Map<String, dynamic> opened;
     try {
-      opened = await Isolate.run(() => openSessionEnvelope(env, password));
+      final path = store.path;
+      opened = await shearKeyOff(() => _openForUnlock(env, password, path));
       _countDerivations(opened);
     } on FormatException catch (e) {
-      if (e.message == 'wrong_password') rethrow;
+      if (e.message == 'wrong_password' || sessionFileFaultText(e.message) != null) rethrow;
       throw const FormatException(kErrSessionUnreadable);
+    } on OutOfMemoryError {
+      throw const FormatException(kErrSessionNoMemory);
     } catch (_) {
       throw const FormatException(kErrSessionUnreadable);
     }
@@ -1068,8 +1616,26 @@ class ShearSession {
     // change seals with it (owner card 25 Nov, derive once per unlock).
     _keepKey(opened['key'], password);
     sealed = true;
+    // The first save need not open the file again to learn what was just read from it, as long as it still is
+    // that file ([sealSessionSave]): with a file of an older wallet that is the most of a save.
+    final stealth = plainRaw['stealth'];
+    _lastWrite = env.containsKey('ct') ? _envelopeMark : opened['mark'] as SessionFileMark?;
+    _lastWriteAt = _resolvedSessionPath(store.path);
+    _lastWriteFor = plainRaw['address']?.toString();
+    _lastWriteStealth = stealth is Map ? {for (final e in stealth.entries) e.key.toString(): e.value.toString()} : const {};
+    _lastWriteVpnPlan = plainRaw['privacyVpnPlan'];
+    // The sealed text is not kept while the wallet is open: a later unlock reads the file.
+    _envelope = null;
+    _envelopeMark = null;
+    // The file is whole: it was opened, and its content read.
+    if (opened['parts'] == true) await _clearPartsOf(store.path, env['ct'], Map<String, String>.from(opened['key'] as Map));
     return identity!;
   }
+
+  // Off the UI isolate. `ct`: the content that was opened, when it was read before the password came.
+  static Future<void> _clearPartsOf(String path, Object? ct, Map<String, String> key) => Isolate.run(() {
+        if (ct == null || _fileHolds(path, ct)) clearSessionParts(path, key);
+      });
 
   /// The write a caller depends on (a merge record before its body leaves):
   /// returns once a write that holds this state is on disk, even when a newer
@@ -1265,6 +1831,14 @@ class ShearSession {
 
   Future<void> persist() => _persist();
 
+  /// Once no write of this session's file is waiting or out: what a wallet that is closed waits for.
+  Future<void> writesLanded() async {
+    final key = _queueKey(store.path);
+    for (var tail = _persistTails[key]; tail != null; tail = _persistTails[key]) {
+      await tail;
+    }
+  }
+
   /// CA-R12-1: a process that loads the file once and saves at its end (the
   /// CLI) calls this once it has loaded. From then on a save of this session
   /// refuses, with [kErrSessionChanged], to replace a file another process
@@ -1411,59 +1985,18 @@ class ShearSession {
     final key = _keptKey(password);
     if (password == null || key == null) return null;
     final target = _resolvedSessionPath(store.path);
-    final f = File(target);
-    if (!f.existsSync()) return null;
-    int fd = -1;
-    RandomAccessFile? winLock;
-    final String text;
-    final SessionFileMark mark;
-    try {
-      if (!Platform.isWindows) {
-        fd = _tryOpenSessionLock('$target.lock');
-        if (fd < 0) return _diskPlanSeen;
-      } else {
-        winLock = File('$target.lock').openSync(mode: FileMode.append);
-        try {
-          await winLock.lock(FileLock.exclusive);
-        } on FileSystemException {
-          return _diskPlanSeen;
-        }
-      }
-      mark = sessionFileMarkOf(f);
-      if (_diskPlanMark != null && mark == _diskPlanMark) return _diskPlanSeen;
-      text = f.readAsStringSync();
-    } catch (_) {
-      return _diskPlanSeen;
-    } finally {
-      if (fd >= 0) _unlockSessionLock(fd);
-      if (winLock != null) {
-        try {
-          await winLock.unlock();
-        } catch (_) {}
-        await winLock.close();
-      }
-    }
-    try {
-      final decoded = jsonDecode(text);
-      if (decoded is! Map || decoded['kind'] != ShearLock.kind) return null;
-      final env = Map<String, dynamic>.from(decoded);
-      if (ShearLockKey.fromWire(key)?.opens(env) != true) {
-        _diskPlanMark = mark; // not tried again until the file changes
-        return _diskPlanSeen = null; // never a derivation here
-      }
-      debugPlanOnDiskOpens++;
-      final plan = await Isolate.run(() async {
-        final opened = await openSessionEnvelope(env, password, key: key);
-        final raw = opened['plain'];
-        final pp = raw is Map ? raw['privacyVpnPlan'] : null;
-        return pp is Map ? Map<String, dynamic>.from(pp) : null;
-      });
+    if (!File(target).existsSync()) return null;
+    final seen = _diskPlanMark, forgotten = _diskPlanForgotten;
+    final read = await Isolate.run(() => _planOnDisk(target, password, key, seen));
+    // This window paid meanwhile: what was read is older than its own.
+    if (forgotten != _diskPlanForgotten) return null;
+    if (read.tried) debugPlanOnDiskOpens++;
+    final mark = read.mark;
+    if (mark != null) {
       _diskPlanMark = mark;
-      _diskPlanSeen = plan;
-      return plan;
-    } catch (_) {
-      return null;
+      _diskPlanSeen = read.plan;
     }
+    return read.kept ? _diskPlanSeen : read.plan;
   }
 
   /// Tests only: how many times [privacyVpnPlanOnDisk] opened the file's seal (off this
@@ -1471,7 +2004,9 @@ class ShearSession {
   @visibleForTesting
   static int debugPlanOnDiskOpens = 0;
 
+  int _diskPlanForgotten = 0;
   void _forgetDiskPlanSeen() {
+    _diskPlanForgotten++;
     _diskPlanMark = null;
     _diskPlanSeen = null;
   }
@@ -1559,6 +2094,7 @@ class ShearSession {
     }
     var fd = -1;
     RandomAccessFile? winLock;
+    ShearSealedBytes? outside;
     try {
       // Resolved once: the lock sits beside the file the write lands in, so
       // every spelling locks and writes one file (round 17 CA P3-1).
@@ -1615,6 +2151,7 @@ class ShearSession {
       // A newer persist waits on the queue and unions whatever this write
       // put on disk. Dropping the write would lose keys that exist only here.
       final env = Map<String, dynamic>.from(sealedEnv['env'] as Map);
+      if (env['ct'] case final ShearSealedBytes sealed) outside = sealed;
       // Written at the resolved file, so a symlinked session file keeps its
       // link and the save lands where the lock is (round 15 CA P2-1).
       final hook = debugSessionPersistWriteHook;
@@ -1623,17 +2160,9 @@ class ShearSession {
       // sealed off the isolate (a writer that takes no lock, as older builds
       // on Windows did). The guard is checked again right before the write.
       if (guard != null && !sessionFileIs(File(target), guard)) throw StateError(kErrSessionChanged);
-      final mark = await _writeOff(target, env);
+      final mark = await _writeOff(target, env, sealedEnv['saw'] as SessionFileMark);
       // Remembered only when the mark holds this write's nonce and tag.
-      final nonce = env['nonce'];
-      final mac = env['mac'];
-      final unique = nonce is String &&
-          mac is String &&
-          nonce.isNotEmpty &&
-          mac.isNotEmpty &&
-          mark.head.contains('"nonce":"$nonce"') &&
-          mark.head.contains('"mac":"$mac"');
-      _lastWrite = unique ? mark : null;
+      _lastWrite = _marksSeal(mark, env) ? mark : null;
       if (_guardMark != null) _guardMark = mark;
       _lastWriteAt = target;
       _lastWriteFor = plain['address']?.toString();
@@ -1652,10 +2181,13 @@ class ShearSession {
       if (_password == password) _keepKey(sealedEnv['key'], password);
       if (gen > _writtenGen) _writtenGen = gen;
       if (gen == _persistGen) {
-        _envelope = env;
+        // Not kept when it is outside the heap: it is freed here, and a later unlock reads the file.
+        _envelope = outside == null ? env : null;
+        _envelopeMark = null;
         debugSessionPersistStamp = sealedEnv['stamp'] as String;
       }
     } finally {
+      outside?.free();
       if (fd >= 0) _unlockSessionLock(fd);
       if (winLock != null) {
         try {
@@ -1690,7 +2222,11 @@ class ShearSession {
         // back later would make that payment again, after its own went. Nor the mark of that
         // send or lock being made: it is of this run of the wallet, not of the backup. Nor
         // anything of the outbox ([qrStateForBackup]): a restored device hands nothing in again.
-        if (qrState != null) 'qrState': qrStateForBackup(qrState!),
+        // Held as text it is read, and that is left out, where the backup is written.
+        if (_qrText case final text?)
+          'qrState': text.read(qrStateForBackup)
+        else if (_qrMap case final state?)
+          'qrState': qrStateForBackup(state),
         if (qrNodes.isNotEmpty) 'qrNodes': qrNodes,
       };
 
@@ -1708,7 +2244,11 @@ class ShearSession {
     final pickup = j['pickup'];
     fluxPickup = pickup is Map ? Map<String, dynamic>.from(pickup) : null;
     final qs = j['qrState'];
-    qrState = qs is Map ? qrStateForBackup(qs) : null;
+    if (qs is QrStateText) {
+      qrStateText = qs; // read off the UI isolate ([importEncryptedShewall]), and what is left out is
+    } else {
+      qrState = qs is Map ? qrStateForBackup(qs) : null;
+    }
     final nodes = j['qrNodes'];
     qrNodes = nodes is List ? qrNodesKept(nodes.map((e) => e.toString())) : const [];
   }
@@ -1755,7 +2295,7 @@ class ShearSession {
         'txs': rememberedTxs,
         if (rememberedReserve != null) 'reserve': rememberedReserve,
         'vortices': deployedVortices.map((v) => v.toJson()).toList(),
-        if (qrState != null) 'qrState': qrState,
+        if (_qrText ?? _qrMap case final state?) 'qrState': state,
         if (qrNodes.isNotEmpty) 'qrNodes': qrNodes,
         if (launchpadCreator.isNotEmpty) 'launchpadCreator': launchpadCreator,
         if (privacyVpnCode.isNotEmpty) 'privacyVpnCode': privacyVpnCode,
@@ -1827,7 +2367,11 @@ class ShearSession {
     fluxPickup = fp is Map ? Map<String, dynamic>.from(fp) : null;
     fluxMined = j['fluxMined'] == true;
     final qs = j['qrState'];
-    qrState = qs is Map ? Map<String, dynamic>.from(qs) : null;
+    if (qs is QrStateText) {
+      qrStateText = qs;
+    } else {
+      qrState = qs is Map ? Map<String, dynamic>.from(qs) : null;
+    }
     qrNodes = qrNodesKept(((j['qrNodes'] as List?) ?? const []).map((e) => e.toString()));
     final lc = j['launchpadCreator']?.toString() ?? '';
     launchpadCreator = RegExp(r'^[0-9a-f]{96}$').hasMatch(lc) ? lc : '';
@@ -1965,7 +2509,27 @@ Uint8List exportShewall({
   Map<String, dynamic>? reserveSnapshot,
   List<Vortice>? vortices,
   Map<String, dynamic>? flux,
-}) {
+}) =>
+    _shewallOf(identity, ledger, reserveSnapshot, vortices, flux)();
+
+/// [exportShewall], its content written off the UI isolate: with many notes that is long work.
+Future<Uint8List> exportShewallOffUi({
+  required ShearIdentity identity,
+  required ShearLedger ledger,
+  Map<String, dynamic>? reserveSnapshot,
+  List<Vortice>? vortices,
+  Map<String, dynamic>? flux,
+}) =>
+    Isolate.run(_shewallOf(identity, ledger, reserveSnapshot, vortices, flux));
+
+// The writing of a backup, which holds only what goes in it.
+Uint8List Function() _shewallOf(
+  ShearIdentity identity,
+  ShearLedger ledger,
+  Map<String, dynamic>? reserveSnapshot,
+  List<Vortice>? vortices,
+  Map<String, dynamic>? flux,
+) {
   ledger.prune();
   final dest20 = hash20FromAddress(identity.address) ?? Uint8List(20);
   final archive = ledgerUserArchive(ledger);
@@ -1975,14 +2539,17 @@ Uint8List exportShewall({
   }
   // C-1240: the Flux state and the new chain's wallet state ([ShearSession.fluxBackup]).
   if (flux != null) archive['flux'] = flux;
-  return packShewall(
-    seed32: _hexBytes(identity.seedHex),
-    dest20: dest20,
-    spendableNanos: _shewallInt(ledger.spendableOwnedNanos(identity.address, paymentCode: identity.paymentCode)),
-    pendingNanos: _shewallInt(ledger.pendingNanos(identity.address)),
-    archive: archive,
+  return _packing(
+    _hexBytes(identity.seedHex),
+    dest20,
+    _shewallInt(ledger.spendableOwnedNanos(identity.address, paymentCode: identity.paymentCode)),
+    _shewallInt(ledger.pendingNanos(identity.address)),
+    archive,
   );
 }
+
+Uint8List Function() _packing(Uint8List seed32, Uint8List dest20, int spendable, int pending, Map<String, dynamic> archive) =>
+    () => packShewall(seed32: seed32, dest20: dest20, spendableNanos: spendable, pendingNanos: pending, archive: archive);
 
 ShearIdentity importShewall(
   Uint8List packed,
@@ -2065,7 +2632,7 @@ Future<File> exportEncryptedShewall({
   Map<String, dynamic>? flux,
 }) async {
   if (password.isEmpty) throw const FormatException('empty');
-  final packed = exportShewall(
+  final packed = await exportShewallOffUi(
     identity: identity,
     ledger: ledger,
     reserveSnapshot: reserveSnapshot,
@@ -2076,6 +2643,24 @@ Future<File> exportEncryptedShewall({
   return writeShewallFile(dest, sealed);
 }
 
+// A backup read, opened and taken apart, all in one worker: its bytes, hundreds of MB for a big wallet of 11.3.2, never
+// come to the screen's thread. The new chain's wallet state in it comes as text, without what a backup does not
+// bring back ([qrStateForBackup]). `packed` is the head alone where there is an archive.
+Future<({Uint8List packed, Map<String, dynamic>? archive, String stamp})> _backupIn(String path, String password) async {
+  final opened = await openShewallBinHere(readShewallFile(File(path)), password);
+  final archive = unpackShewallArchive(opened);
+  if (archive?['flux'] case final Map<dynamic, dynamic> flux) _stateAsText(flux, qrStateForBackup);
+  return (
+    packed: archive == null ? opened : Uint8List.fromList(Uint8List.sublistView(opened, 0, shewallHeadLen)),
+    archive: archive,
+    stamp: identityHashCode(Isolate.current).toString(),
+  );
+}
+
+// Its own function, so that the worker is given these two and nothing else.
+Future<({Uint8List packed, Map<String, dynamic>? archive, String stamp})> _backupOff(String path, String password) =>
+    shearKeyOff(() => _backupIn(path, password));
+
 Future<ShearIdentity> importEncryptedShewall({
   required File src,
   required String password,
@@ -2084,13 +2669,15 @@ Future<ShearIdentity> importEncryptedShewall({
   void Function(List<Vortice>)? onVortices,
   void Function(Map<String, dynamic> flux)? onFlux,
 }) async {
-  final opened = await openShewallBin(readShewallFile(src), password);
-  final archive = unpackShewallArchive(opened);
+  final (packed: opened, :archive, :stamp) = await _backupOff(src.path, password);
+  debugShewallOpenStamp = stamp;
+  final u = unpackShewall(opened);
+  final id = createIdentity(u['seed32']!);
+  // The old chain's key work, off this thread as at an unlock; the bind below takes it.
+  await prepareIdentityBind(id);
   if (archive == null) {
     return importShewall(opened, ledger, reserve: reserve, onVortices: onVortices, onFlux: onFlux);
   }
-  final u = unpackShewall(opened);
-  final id = createIdentity(u['seed32']!);
   // The full identity binding (a payment code may not carry the spend key):
   // the archive's own stealth dests are rebuilt from these keys.
   ledger.bindIdentity(id);

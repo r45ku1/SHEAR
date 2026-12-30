@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import '../shear_units.dart';
 import 'qr_lock_book.dart';
 import 'qr_reserve.dart';
+export 'qr_reserve.dart' show kQrWithdrawClaimFirst;
 import 'qr_reserve_build.dart' show qrReserveChoices;
 import 'qr_coin_goal_line.dart';
 import 'qr_hold.dart' show qrHandInKept, qrHandInRefused, qrMayHaveLanded;
@@ -52,9 +53,6 @@ const kQrLockTermsMoved =
 const kQrClaimNoneReady = 'No lock of this wallet has a stake claim ready.';
 const kQrWithdrawLocked = 'Locks unlock when their epoch ends.';
 
-/// A withdrawal ends a lock; what it has not claimed of ended periods would be given up.
-const String kQrWithdrawClaimFirst =
-    'Make the stake claims first. A withdrawal ends a lock, and the locked return of an ended period that was not claimed is given up.';
 const kQrVoteWaiting = 'No vote is taken until the next epoch starts with its first lock.';
 const kQrVoteNone = 'No lock of this wallet can vote now.';
 

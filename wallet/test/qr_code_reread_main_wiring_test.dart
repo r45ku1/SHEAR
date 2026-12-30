@@ -329,8 +329,8 @@ void main() {
   // dial), and Shearview, which has no button, points to the page that has it.
   test('the question about the public node is the follow line before any phase is looked at, in both shells; Shearview points to the home page', () {
     final app = File('lib/main.dart').readAsStringSync(), shell = File('lib/qr_shell.dart').readAsStringSync();
-    expect(app, matches(RegExp(r"if \(c\.askPublicCheck\) return c\.publicCheckQuestion;\s+switch \(c\.phase\) \{")));
-    expect(shell, matches(RegExp(r"if \(_c\.askPublicCheck\) return _c\.publicCheckQuestion;\s+switch \(_c\.phase\) \{")));
+    expect(app, matches(RegExp(r"if \(c\.askPublicCheck\) return c\.publicCheckQuestion;\s+// Said in every state: until the owner acts, this wallet is in no file\.\s+if \(c\.saveFault == kQrSaveMetOther\) return qrSaveFaultNote\(c\)\.trim\(\);\s+switch \(c\.phase\) \{")));
+    expect(shell, matches(RegExp(r"if \(_c\.askPublicCheck\) return _c\.publicCheckQuestion;\s+// Said in every state: until the owner acts, this wallet is in no file\.\s+if \(_c\.saveFault == kQrSaveMetOther\) return qrSaveFaultNote\(_c\)\.trim\(\);\s+switch \(_c\.phase\) \{")));
     expect(app, contains("_qr!.controller.askPublicCheck ? 'The older blocks are not checked yet: see the home page.' : _qrFollowLine()"));
     expect(app, contains('const SheText(kQrAskPublicCheckButton)'));
   });

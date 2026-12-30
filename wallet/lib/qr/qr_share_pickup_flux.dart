@@ -71,6 +71,7 @@ class QrSharePickup extends ChangeNotifier {
     required this.import,
     required this.loadCursor,
     required this.saveCursor,
+    this.importPage,
     this.fetch = qrPickupFetch,
     Duration every = kQrPickupEvery,
   })  : _every = every,
@@ -86,6 +87,9 @@ class QrSharePickup extends ChangeNotifier {
   /// The saved cursor of a pool and worker tag (by [qrPickupCursorName]), or null.
   final QrPickupCursor? Function(String name) loadCursor;
   final Future<void> Function(String name, QrPickupCursor cursor) saveCursor;
+
+  /// [import] and [saveCursor] in one save of the wallet file: the app gives it.
+  final Future<void> Function(String text, String name, QrPickupCursor cursor)? importPage;
   final Future<QrMinerStatsAnswer> Function(Uri uri) fetch;
   Duration _every;
 
@@ -164,6 +168,17 @@ class QrSharePickup extends ChangeNotifier {
     final name = qrPickupCursorName(pool, tag);
     _busy = true;
     String? said;
+    final together = importPage;
+    Future<void> take(Future<void> Function() keep) async {
+      // Nothing goes into a wallet that was closed while the pool was being asked.
+      if (_closed) throw QrError('qr_pickup_not_kept');
+      try {
+        await keep();
+      } catch (_) {
+        throw QrError('qr_pickup_not_kept');
+      }
+    }
+
     try {
       final got = await qrPickupReadBox(
         fetch: fetch,
@@ -172,15 +187,8 @@ class QrSharePickup extends ChangeNotifier {
         keys: _pickup,
         claimTag: _claimTag,
         cursor: loadCursor(name),
-        import: (text) async {
-          // Nothing goes into a wallet that was closed while the pool was being asked.
-          if (_closed) throw QrError('qr_pickup_not_kept');
-          try {
-            await import(text);
-          } catch (_) {
-            throw QrError('qr_pickup_not_kept');
-          }
-        },
+        import: (text) => take(() => import(text)),
+        page: together == null ? null : (text, c) => take(() => aim == _aim ? together(text, name, c) : import(text)),
         // A look that began under another worker tag or pool keeps no cursor: the app holds one
         // cursor, and it is the one of what is asked now. Nor does a closed wallet's.
         saved: (c) async {

@@ -107,7 +107,9 @@ Never _bad() => throw QrError('qr_pickup_answer');
 /// Read the box from `cursor` to its end. `fetch` is one GET to the pool; `import` takes shares
 /// in the shares file's short form, one a line, and returns when they are saved. After each page
 /// `saved` is told the new cursor, so a read cut short goes on from the last page that was
-/// imported. Throws QrError('qr_pickup_unsupported') when the pool has no such address (404),
+/// imported. With `page` given, a page that holds shares goes to it instead, with the cursor after
+/// it: it saves the two together, and `saved` is told only of a page with none.
+/// Throws QrError('qr_pickup_unsupported') when the pool has no such address (404),
 /// QrError('qr_pickup_no_answer') when the pool does not answer with the box,
 /// and QrError('qr_pickup_answer') when its answer is not in the contract's form; nothing of
 /// that page is imported and the cursor stays.
@@ -120,11 +122,12 @@ Future<QrPickupRead> qrPickupReadBox({
   required QrPickupCursor? cursor,
   required Future<void> Function(String text) import,
   Future<void> Function(QrPickupCursor cursor)? saved,
+  Future<void> Function(String text, QrPickupCursor cursor)? page,
   Uint8List? Function(QrDeliveryKeys keys, Uint8List header) openSession = qrPickupSessionKey,
 }) async {
   final sessionKeys = <String, Uint8List?>{};
   try {
-    return await _readBox(fetch, poolAddress, workerTag, keys, claimTag, cursor, import, saved, openSession, sessionKeys);
+    return await _readBox(fetch, poolAddress, workerTag, keys, claimTag, cursor, import, saved, page, openSession, sessionKeys);
   } finally {
     // The session keys open every receipt of their sessions: none is left when the read ends,
     // however it ends.
@@ -143,6 +146,7 @@ Future<QrPickupRead> _readBox(
   QrPickupCursor? cursor,
   Future<void> Function(String text) import,
   Future<void> Function(QrPickupCursor cursor)? saved,
+  Future<void> Function(String text, QrPickupCursor cursor)? takePage,
   Uint8List? Function(QrDeliveryKeys keys, Uint8List header) openSession,
   Map<String, Uint8List?> sessionKeys,
 ) async {
@@ -235,13 +239,18 @@ Future<QrPickupRead> _readBox(
         share.wipe();
       }
     }
-    if (lines.isNotEmpty) await import(lines.toString());
+    told = QrPickupCursor(box, next);
+    final together = lines.isNotEmpty ? takePage : null;
+    if (together != null) {
+      await together(lines.toString(), told);
+    } else if (lines.isNotEmpty) {
+      await import(lines.toString());
+    }
     // Counted once the import has them.
     seen.addAll(fresh);
     shares += fresh.length;
     after = next;
-    told = QrPickupCursor(box, after);
-    await saved?.call(told);
+    if (together == null) await saved?.call(told);
     if (list.length < kQrPickupPage) break;
   }
   final at = QrPickupCursor(box!, after);

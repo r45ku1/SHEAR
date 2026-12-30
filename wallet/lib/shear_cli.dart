@@ -13,6 +13,7 @@ import 'shear_request_guard.dart';
 import 'shear_levy.dart';
 import 'shear_read_sync.dart';
 import 'shear_reserve.dart';
+import 'shear_password_key.dart' show kPasswordKeyText, passwordKeyDiffers;
 import 'shear_session.dart';
 import 'shear_vote_plan.dart';
 import 'shear_shewall.dart';
@@ -24,7 +25,7 @@ import 'miner_stats.dart';
 import 'shear_vortex.dart';
 
 /// Public wallet pin. Keep in lock-step with [kWalletVersion] in main.dart.
-const kCliVersion = '11.3';
+const kCliVersion = '11.3.3';
 
 /// GUI surface each command covers. Tests assert this map stays complete.
 const kCliGuiCoverage = <String, String>{
@@ -195,7 +196,7 @@ Future<int> guardShearCli(Future<int> Function() body, StringSink err) async {
   try {
     return await body();
   } on FormatException catch (e) {
-    err.writeln(shownFailure(e.message));
+    err.writeln(sessionFileFaultText(e.message) ?? shownFailure(e.message));
     return 2;
   } on ArgumentError catch (e) {
     err.writeln(shownFailure('${e.message}'));
@@ -204,6 +205,15 @@ Future<int> guardShearCli(Future<int> Function() body, StringSink err) async {
     // W17 (owner ruling A): the levy refusal in plain words, as the GUI.
     if (e is StateError && e.message == 'fee_short') {
       err.writeln(kErrFeeShort);
+      return 2;
+    }
+    // The two failures of a save that have a sentence of their own.
+    if (e is StateError && sessionSaveMetOther(e)) {
+      err.writeln(kSessionOtherText);
+      return 2;
+    }
+    if (passwordKeyDiffers(e)) {
+      err.writeln(kPasswordKeyText);
       return 2;
     }
     // Owner card 5 Dec 2026: a send of more than Spendable prints the one

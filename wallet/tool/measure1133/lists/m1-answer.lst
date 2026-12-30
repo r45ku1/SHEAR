@@ -1,0 +1,3 @@
+# The open wallet again, on a node that takes its time to answer a hand-in, as a real one does while it checks the proof.
+! python3 wallet/tool/measure1133/build.py wallet .m1 "$(dirname $(dirname $(readlink -f $(command -v flutter))))" && .m1/run .m1/measure.aot live .m1/w/tiny 30 claims+flux+answer2
+! l() { taskset -c $1 python3 -I wallet/tool/measure1133/slow.py $4 .m1/run .m1/measure.aot live .m1/w/$2 600 $3 >.m1/live-$1.log 2>&1 || touch .m1/live-bad; echo "$2 $3 times slower $4" >>.m1/live-$1.log; }; rm -f .m1/live-*; A=pickup+flux+claims; l 6,7 n400-c55 $A+answer8 2 & l 8,9 n400-c55 $A+answer30 2 & l 10,11 n2000-c55 $A+answer8 2 & wait; cat .m1/live-*.log; [ ! -e .m1/live-bad ]

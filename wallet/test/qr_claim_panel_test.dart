@@ -172,6 +172,37 @@ void main() {
     expect(enabled(tester), isFalse, reason: 'every share is on its way: nothing is left to claim until the chain moves');
   }, skip: skip != null);
 
+  testWidgets('while the claims are made there is a Stop button, which says what it does and then goes', (tester) async {
+    final w = open();
+    addTearDown(w.c.dispose);
+    await tester.runAsync(w.c.round);
+    final gate = Completer<void>();
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: QrClaimPanel(
+                controller: w.c,
+                book: book,
+                prove: (_) async {
+                  await gate.future;
+                  return fake;
+                }))));
+    final stop = find.byKey(const Key('qr-flux-claim-stop'));
+    expect(stop, findsNothing);
+    await tapClaim(tester);
+    expect(tester.widget<TextButton>(stop).onPressed, isNotNull);
+    await tester.tap(stop);
+    await tester.pump();
+    expect(status(tester), endsWith(kQrClaimStopping));
+    expect(tester.widget<TextButton>(stop).onPressed, isNull);
+    expect(w.node.handed, isEmpty, reason: 'control: still being proved');
+    gate.complete();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+    expect(stop, findsNothing);
+    expect(w.node.handed, hasLength(1));
+    expect(status(tester), startsWith('Claimed '));
+  }, skip: skip != null);
+
   testWidgets('the button is always shown, and off with its reason when there is nothing to claim or the wallet is not at the tip', (tester) async {
     await pump(tester, shares: false);
     expect(enabled(tester), isFalse);

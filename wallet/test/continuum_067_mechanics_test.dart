@@ -17,12 +17,12 @@ import 'support/she.dart';
 
 void main() {
   test('Continuum 11.3 build number comes from pubspec +N and is not 49', () {
-    expect(kWalletVersion, '11.3');
-    expect(kCliVersion, '11.3');
+    expect(kWalletVersion, '11.3.3');
+    expect(kCliVersion, '11.3.3');
     expect(kBookMagic, 'shear-testnet-v13');
     final pubspec = File('pubspec.yaml').readAsStringSync();
-    expect(pubspec, contains('version: 11.3.0+102'));
-    final plus = RegExp(r'version:\s*11\.3\.0\+(\d+)').firstMatch(pubspec);
+    expect(pubspec, contains('version: 11.3.3+103'));
+    final plus = RegExp(r'version:\s*11\.3\.3\+(\d+)').firstMatch(pubspec);
     expect(plus, isNotNull);
     final build = int.parse(plus!.group(1)!);
     expect(build, greaterThan(100), reason: 'above 11.2 (+100), so it installs over it');
@@ -37,7 +37,7 @@ void main() {
     expect(buildLine, contains('flutter build apk'));
     expect(buildLine, isNot(contains('--split-per-abi')));
     final gradle = File('android/app/build.gradle.kts').readAsStringSync();
-    expect(gradle, contains('versionName = "11.3"'));
+    expect(gradle, contains('versionName = "11.3.3"'));
     expect(gradle, contains('signingConfigs.getByName("release")'));
     expect(gradle, isNot(contains('signingConfig = signingConfigs.getByName("debug")')));
     expect(gradle, contains('Missing wallet/android/key.properties'));

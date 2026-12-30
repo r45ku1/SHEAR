@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shear_wallet/qr/qr_state_text.dart' show QrStateText, qrJsonWithText;
 import 'package:shear_wallet/shear_lock.dart';
 import 'package:shear_wallet/shear_session.dart';
 import 'package:shear_wallet/shear_sodium.dart';
@@ -85,6 +86,36 @@ void main() {
     final opened = await ShearLock.openKeeping(env, _pw, key: key);
     expect(ShearLock.debugLastOpenCipher, 'native');
     expect(jsonEncode(opened.plain), jsonEncode(_plain(3)));
+  });
+
+  test('sealed outside the heap it is the same envelope, and the file has the same bytes', () async {
+    final dir = Directory.systemTemp.createTempSync('shear-seal-outside-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    for (final n in [0, 3, 2000]) {
+      final state = QrStateText(['{"a":[', for (var i = 0; i < n; i++) '"${'$i'.padLeft(90, 'é')}",', '"\u{1F512}"]}']);
+      final plain = {..._plain(n), 'qrState': state, 'last': null};
+      final env = await ShearLock.sealWith(plain, key, outside: true);
+      final ct = env['ct'] as ShearSealedBytes;
+      expect(env.keys.toSet(), _envelopeKeys);
+      final text = jsonEncode(env);
+      final mark = writeSessionFile('${dir.path}/s$n.json', env);
+      ct.free();
+      final file = File('${dir.path}/s$n.json');
+      expect(file.readAsStringSync(), text, reason: 'the file is jsonEncode of the envelope');
+      expect(mark.length, file.lengthSync());
+      expect(sessionFileIs(file, mark), isTrue);
+      expect(mark.head.length, text.length < kSessionMarkBytes ? text.length : kSessionMarkBytes);
+      for (final cipher in ['native', 'dart']) {
+        expect(jsonEncode(await _open(cipher, jsonDecode(text) as Map<String, dynamic>, _pw, key: key)), jsonEncode(plain), reason: cipher);
+      }
+    }
+  });
+
+  test('without the native cipher a save asked for outside the heap is sealed as before', () async {
+    ShearLock.debugForceCipher = 'dart';
+    final env = await ShearLock.sealWith(_plain(3), key, outside: true);
+    expect(env['ct'], isA<String>());
+    expect(jsonEncode(await _open('dart', env, _pw, key: key)), jsonEncode(_plain(3)));
   });
 
   test('for one key and nonce the two ciphers give the same ciphertext and tag, byte for byte', () async {
@@ -204,4 +235,206 @@ void main() {
     expect((await _open('dart', last, _pw))['sealedHeight'], 43);
     expect((await _open('native', last, _pw))['sealedHeight'], 43);
   });
+
+  group('a file read in pieces outside the heap', () {
+    late Directory dir;
+    late File file;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('shear-pieces-');
+      file = File('${dir.path}/session.json');
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    Future<ShearSession> made(Map<String, String> stealth) async {
+      final s = ShearSession(store: file);
+      await s.loadOrCreate();
+      await s.setPassword(_pw, confirm: _pw);
+      s.rememberedStealth = stealth;
+      await s.persist();
+      return s;
+    }
+
+    // Contents of every length modulo 3, some far over one piece, with letters of several bytes across its ends.
+    for (final n in [1, 2, 3, 40000]) {
+      test('opens to what it holds: $n', () async {
+        final stealth = {'ssa1$n': 'é\u{1F512}' * n};
+        final first = await made(stealth);
+        final again = ShearSession(store: file);
+        expect(await again.loadOrCreate(), isNull);
+        expect(again.sealed, isTrue);
+        await expectLater(again.unlock('not this one'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'wrong_password')));
+        expect((await again.unlock(_pw)).seedBytes, first.identity!.seedBytes);
+        expect(again.rememberedStealth, stealth);
+      });
+    }
+
+    test('by the Dart cipher too, and in the forms no wallet writes', () async {
+      final first = await made({'ssa1': 'é' * 50000});
+      Future<void> opens(String as) async {
+        final s = ShearSession(store: file);
+        await s.loadOrCreate();
+        expect(s.sealed, isTrue, reason: as);
+        expect((await s.unlock(_pw)).seedBytes, first.identity!.seedBytes, reason: as);
+        expect(s.rememberedStealth, first.rememberedStealth, reason: as);
+      }
+
+      final env = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      file.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(env));
+      await opens('with spaces');
+      file.writeAsStringSync(jsonEncode({'ct': env['ct'], ...env}));
+      await opens('its content first');
+      file.writeAsStringSync(jsonEncode(env).replaceAll('/', r'\/'));
+      await opens('with escaped letters');
+      file.writeAsStringSync(jsonEncode({...env, 'more': 'x' * 9000}));
+      await opens('with a long field after');
+      file.writeAsStringSync(jsonEncode(env));
+      final read = await ShearLock.openKeeping(env, _pw);
+      ShearLock.debugForceCipher = 'dart';
+      expect(jsonEncode((await ShearLock.openKeeping(env, _pw)).plain), jsonEncode(read.plain));
+    });
+
+    test('a content with one byte changed, or cut short, is refused, and the file stays as it is', () async {
+      await made({'ssa1': 'e' * 50000});
+      final whole = file.readAsStringSync();
+      final at = whole.indexOf('"ct":"') + 30000;
+      for (final bad in [
+        whole.replaceRange(at, at + 1, whole[at] == 'A' ? 'B' : 'A'),
+        whole.replaceRange(at, at + 4, ''),
+        whole.replaceRange(at, at + 1, ''),
+        whole.replaceRange(at, at + 1, '*'),
+        whole.substring(0, at),
+      ]) {
+        file.writeAsStringSync(bad);
+        final s = ShearSession(store: file);
+        Object? refused;
+        try {
+          await s.loadOrCreate();
+          await s.unlock(_pw);
+        } catch (e) {
+          refused = e;
+        }
+        expect(refused, isA<FormatException>());
+        expect(s.identity, isNull);
+        expect(file.readAsStringSync(), bad);
+      }
+    });
+
+    test('half of one save and half of the next is refused whole', () async {
+      final s = await made({'ssa1': 'e' * 50000});
+      final one = file.readAsStringSync();
+      s.rememberedStealth = {'ssa1': 'f' * 50000};
+      await s.persist();
+      final two = file.readAsStringSync();
+      expect(two.length, one.length);
+      for (final mixed in [one.substring(0, 40000) + two.substring(40000), two.substring(0, 40000) + one.substring(40000)]) {
+        file.writeAsStringSync(mixed);
+        final again = ShearSession(store: file);
+        await again.loadOrCreate();
+        await expectLater(again.unlock(_pw), throwsA(isA<FormatException>()));
+        expect(again.identity, isNull);
+        expect(again.rememberedStealth, isEmpty);
+        expect(file.readAsStringSync(), mixed);
+      }
+    });
+
+    // `away`: how the file is not to be had; what it gives back puts it there again.
+    final gone = <String, void Function() Function(File)>{
+      'gone': (f) {
+        final kept = f.renameSync('${f.path}.kept');
+        return () => kept.renameSync(f.path);
+      },
+      'gone with its folder': (f) {
+        final kept = f.parent.renameSync('${f.parent.path}-away');
+        return () => kept.renameSync(f.parent.path);
+      },
+      'not to be opened': (f) {
+        final kept = f.renameSync('${f.path}.kept');
+        Directory(f.path).createSync();
+        return () {
+          Directory(f.path).deleteSync();
+          kept.renameSync(f.path);
+        };
+      },
+      'empty': (f) {
+        final was = f.readAsBytesSync();
+        f.writeAsBytesSync(const []);
+        return () => f.writeAsBytesSync(was);
+      },
+    };
+    for (final MapEntry(key: how, value: away) in gone.entries) {
+      for (final lockedAgain in [false, true]) {
+        test('a wallet file that is $how at the unlock is said to be away, and nothing takes its place${lockedAgain ? ', after a lock too' : ''}', () async {
+          final first = await made({'ssa1': 'e'});
+          final was = file.readAsBytesSync();
+          final s = ShearSession(store: file);
+          await s.loadOrCreate();
+          if (lockedAgain) {
+            await s.unlock(_pw);
+            s.identity = null;
+          }
+          final back = away(file);
+          Set<String> there() => {for (final e in dir.parent.listSync().where((e) => e.path.startsWith(dir.path))) e.path, if (dir.existsSync()) for (final e in dir.listSync()) e.path};
+          final before = there();
+          for (final pw in [_pw, 'not this one']) {
+            await expectLater(s.unlock(pw), throwsA(isA<FormatException>().having((e) => e.message, 'message', kErrSessionFileAway)));
+          }
+          expect(s.needsUnlock, isTrue, reason: 'still the lock screen');
+          expect(s.needsPasswordSet, isFalse, reason: 'never the screen of a new wallet');
+          expect(s.hasStoredWallet, isTrue, reason: 'an import is refused');
+          await expectLater(s.setPassword('another-one-1', confirm: 'another-one-1'), throwsA(isA<StateError>()));
+          expect(there(), before, reason: 'nothing was written');
+          back();
+          expect((await s.unlock(_pw)).seedBytes, first.identity!.seedBytes);
+          expect(file.readAsBytesSync(), was);
+        });
+      }
+    }
+
+    test('the lock screen says so, and never takes it for a wrong password', () {
+      final src = File('lib/main.dart').readAsStringSync();
+      final at = src.indexOf('id = await session.unlock(pw);');
+      final body = src.substring(at, src.indexOf('await _enterWallet(pw);', at));
+      expect(body, contains('if (sessionFileFaultText(msg) case final said?)'));
+      expect(sessionFileFaultText(kErrSessionFileAway), kSessionFileAwayText);
+      expect(kSessionFileAwayText, contains('cannot be found or read'));
+    });
+  });
+
+  test('the key and the clear text outside the heap are wiped before their memory is given back, a failed seal too', () async {
+    final plain = {..._plain(50), 'state': QrStateText(['{"a":"', 'b' * 5000, '"}'])};
+    final seen = <(List<int>, List<int>)>[];
+    ShearSodiumAesGcm.debugLetGo = (key, clear) => seen.add((key, clear));
+    addTearDown(() {
+      ShearSodiumAesGcm.debugLetGo = null;
+      ShearSodiumAesGcm.debugSealFault = null;
+    });
+    bool zero(List<int> b) => b.every((x) => x == 0);
+
+    final env = await ShearLock.sealWith(plain, key, outside: true);
+    expect(seen, hasLength(1));
+    expect(zero(seen.single.$1), isTrue);
+    expect(latin1.decode(seen.single.$2).contains('b' * 20), isFalse, reason: 'sealed where it stood');
+    seen.clear();
+    final opened = await ShearLock.openKeeping(env, _pw, key: key);
+    expect(jsonEncode(opened.plain), qrJson(plain));
+    expect(seen, hasLength(1));
+    expect(seen.single.$2.length, greaterThan(5000));
+    expect(zero(seen.single.$1) && zero(seen.single.$2), isTrue);
+    (env['ct'] as ShearSealedBytes).free();
+
+    seen.clear();
+    var reached = 0;
+    ShearSodiumAesGcm.debugSealFault = () {
+      reached++;
+      throw StateError('cut off');
+    };
+    final other = await ShearLock.sealWith(plain, key, outside: true);
+    expect(reached, 1);
+    expect(other['ct'], isA<String>(), reason: 'the save goes on, sealed as before');
+    expect(jsonEncode((await ShearLock.openKeeping(other, _pw, key: key)).plain), qrJson(plain));
+    expect(seen.first.$2.length, greaterThan(5000));
+    expect(zero(seen.first.$1) && zero(seen.first.$2), isTrue);
+  });
 }
+
+String qrJson(Map<String, dynamic> plain) => qrJsonWithText(plain);

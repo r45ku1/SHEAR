@@ -1,0 +1,4 @@
+# Seven made-up wallets. Not a measurement: the small ones are made two at a time.
+! m() { .m1/run .m1/measure.aot make .m1/w/$1 $2 $3 $4 >.m1/w-$1.log 2>&1 || touch .m1/w-bad; }; mkdir -p .m1/w; rm -f .m1/w-bad; (m n10-c55 10 55000 1000 & m n400-c55 400 55000 1000 & wait); (m n10-c200 10 200000 1000 & m n400-c55-s5000 400 55000 5000 & wait); m n400-c200 400 200000 1000; cat .m1/w-*.log; [ ! -e .m1/w-bad ]
+! .m1/run .m1/measure.aot make .m1/w/n2000-c55 2000 55000 1000
+! .m1/run .m1/measure.aot make .m1/w/n2000-c200 2000 200000 1000

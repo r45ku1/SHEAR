@@ -104,3 +104,11 @@ bool qrVoteSecondFirst({required Uint8List sk, required Uint8List nk, required U
 /// The blinding this wallet gives a lock commitment of its own (lock.js lockBlind): fixed by its
 /// nullifier key and the commitment's rho, so it finds its locks again from its seed alone.
 Uint8List qrLockBlind(Uint8List nk, Uint8List rho) => Uint8List.fromList(qrH('lockBlind', [qrNeed48(nk, 'nk'), qrNeed48(rho, 'rho')]).sublist(0, 32));
+
+/// A withdrawal ends a lock; what it has not claimed of ended periods would be given up.
+const String kQrWithdrawNotSent =
+    'Your withdrawal was not sent. A period has ended since, and withdrawing now would give up its locked return. Claim the return first, then withdraw again.';
+
+/// Said at the press, or right before the hand-in.
+const String kQrWithdrawClaimFirst =
+    'Make the stake claims first. A withdrawal ends a lock, and the locked return of an ended period that was not claimed is given up.';

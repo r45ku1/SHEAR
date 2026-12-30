@@ -261,6 +261,27 @@ void main() {
     expect(c.saveFault, isNull);
   }, skip: skip);
 
+  test('another wallet file in the place of this one: said plainly, and gone once a save lands', () async {
+    const a = QrNodeAddress('seed-a', 30604);
+    final node = _Node(main, 60);
+    Object? refuse;
+    final c = withSave(node, a, (state) async {
+      if (refuse case final e?) throw e;
+    });
+    for (final e in [StateError('session_other_file'), StateError('session_merge_refused'), const FormatException('wrong_password')]) {
+      refuse = e;
+      await c.round();
+      expect(c.saveFault, kQrSaveMetOther, reason: '$e');
+      expect(qrSaveFaultNote(c), contains('NOT saved'));
+      expect(qrSaveFaultNote(c), contains('make a backup'));
+      expect(qrSpendableFigure(c), figureAt(60), reason: 'the wallet stays open with its sum');
+    }
+    refuse = null;
+    await c.round();
+    expect(c.saveFault, isNull);
+    expect(qrSaveFaultNote(c), isEmpty);
+  }, skip: skip);
+
   test('a save that fails is the wallet file\'s fault: the node is kept, the wallet stays at the tip, the next round saves', () async {
     const a = QrNodeAddress('seed-a', 30604);
     final node = _Node(main, 60);
@@ -313,6 +334,187 @@ void main() {
     expect(phases.contains(QrWalletPhase.syncing), isFalse);
     expect(c.node, a);
     expect(c.saveFault, 'wallet_file');
+  }, skip: skip);
+
+  // 11.3.3, J9: a big wallet's save takes longer than a round. Published 11.3.2 then began another at every
+  // round, for as long as the wallet was open, with nothing new to save.
+  test('a save that takes longer than the rounds, with nothing new: exactly one save', () async {
+    const a = QrNodeAddress('seed-a', 30604);
+    var saves = 0;
+    final c = withSave(_Node(main, 60), a, (state) async {
+      saves += 1;
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+    });
+    addTearDown(c.dispose);
+    c.start(every: const Duration(milliseconds: 200));
+    await Future<void>.delayed(const Duration(seconds: 6));
+    expect(c.phase, QrWalletPhase.atTip);
+    expect(saves, 1);
+    expect(c.saveFault, isNull);
+  }, skip: skip);
+
+  test('blocks that come while a save is out: one more save when it has landed, with all of them', () async {
+    const a = QrNodeAddress('seed-a', 30604);
+    final node = _Node(main, 60);
+    final heights = <int>[];
+    final gate = Completer<void>();
+    var out = 0, most = 0;
+    late QrWalletController c;
+    c = withSave(node, a, (state) async {
+      heights.add(QrWalletSync.resume(jsonDecode(jsonEncode(state)) as Map<String, dynamic>, keys: keys, genesis: genesis, hash: _sha, nowMs: () => now).ledger.height);
+      out += 1;
+      most = out > most ? out : most;
+      if (heights.length == 1) await gate.future;
+      out -= 1;
+    });
+    addTearDown(c.dispose);
+    c.start(every: const Duration(milliseconds: 100));
+    while (heights.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    for (final tip in [61, 62, 63]) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      node.tip = tip;
+    }
+    while (c.sync.ledger.height < 63) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    // The wallet read on while the save is out, and asked for the next.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(heights, [60]);
+    gate.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 3000));
+    expect(heights, [60, 63]);
+    expect(most, 1, reason: 'never two saves at once');
+  }, skip: skip);
+
+  test('a save that never answers holds the one after it up for no longer than a save is waited for, and once', () async {
+    const a = QrNodeAddress('seed-a', 30604);
+    final node = _Node(main, 60);
+    final heights = <int>[];
+    final c = withSave(node, a, (state) {
+      heights.add(((state['ledger'] as Map)['height']) as int);
+      return Completer<void>().future;
+    });
+    addTearDown(c.dispose);
+    await c.round();
+    node.tip = 61;
+    final second = c.round();
+    await Future<void>.delayed(QrWalletController.saveWait ~/ 2);
+    expect(c.sync.ledger.height, 61, reason: 'control: the block is read');
+    expect(heights, [60], reason: 'it waits for the first');
+    await second;
+    expect(heights, [60, 61], reason: 'begun when its wait was over');
+    for (var i = 0; i < 3; i++) {
+      await c.round();
+    }
+    expect(heights, [60, 61], reason: 'and not again with nothing new');
+  }, skip: skip);
+
+  test('a state still being written as text when a newer one was handed over is not handed over after it', () async {
+    QrWalletController.debugSaveTurn = Duration.zero;
+    addTearDown(() => QrWalletController.debugSaveTurn = const Duration(milliseconds: 4));
+    final node = _Node(main, 60);
+    final sync = fresh();
+    final slow = Completer<void>();
+    final given = <int>[];
+    var writing = 0, placed = 0;
+    final places = <int>[];
+    final c = QrWalletController(
+      sync: sync,
+      nodes: () => [const QrNodeAddress('seed-a', 30604)],
+      connect: (_) async => node,
+      save: (_) async {},
+      saveText: (text) async {
+        given.add((text.decode()['ledger'] as Map)['height'] as int);
+        places.add(placed);
+      },
+    );
+    addTearDown(c.dispose);
+    // The first save stands still in its first turn; the reads and the later saves go on.
+    sync.breath = () {
+      if (sync.ledger.height == 60 && writing++ == 0) return slow.future;
+      return Future<void>.value();
+    };
+    await c.round();
+    expect(c.sync.ledger.height, 60);
+    // Something that belongs to the state which waits for the first one.
+    unawaited(c.importMinedShares('', withSave: () => placed = 1));
+    expect(writing, greaterThan(0), reason: 'control: the first save stands still');
+    expect(given, isEmpty);
+    node.tip = 61;
+    for (var i = 0; i < 4 && given.isEmpty; i++) {
+      await c.round();
+    }
+    expect(given, [61], reason: 'the newer state is saved without waiting for it');
+    slow.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(given, [61], reason: 'and the older one never replaces it');
+    expect(places, [1], reason: 'what goes with a state is there with the first that holds it');
+    expect(c.saveFault, isNull);
+  }, skip: skip);
+
+  test('a wallet that is closed can wait until no save is out and none waits', () async {
+    const a = QrNodeAddress('seed-a', 30604);
+    final node = _Node(main, 60);
+    final gates = <Completer<void>>[];
+    final c = withSave(node, a, (_) => (gates..add(Completer<void>())).last.future);
+    addTearDown(c.dispose);
+    await c.savesLanded();
+    unawaited(c.saveState());
+    unawaited(c.saveState());
+    var landed = false;
+    final waiting = c.savesLanded().then((_) => landed = true);
+    gates.single.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(gates, hasLength(2), reason: 'control: the one that waited is out');
+    expect(landed, isFalse);
+    gates.last.complete();
+    await waiting;
+  }, skip: skip);
+
+  test('a save that lands late and failed is made again', () async {
+    const a = QrNodeAddress('seed-a', 30604);
+    var saves = 0;
+    final c = withSave(_Node(main, 60), a, (state) async {
+      saves += 1;
+      if (saves > 1) return;
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      throw const FileSystemException('no space left');
+    });
+    addTearDown(c.dispose);
+    c.start(every: const Duration(milliseconds: 200));
+    await Future<void>.delayed(const Duration(seconds: 5));
+    expect(saves, 2);
+    expect(c.saveFault, isNull);
+  }, skip: skip);
+
+  test('closed while one save is out and another waits for it: the waiting one is given to the file', () async {
+    const a = QrNodeAddress('seed-a', 30604);
+    final node = _Node(main, 60);
+    final heights = <int>[];
+    final gate = Completer<void>();
+    final c = withSave(node, a, (state) async {
+      heights.add(QrWalletSync.resume(jsonDecode(jsonEncode(state)) as Map<String, dynamic>, keys: keys, genesis: genesis, hash: _sha, nowMs: () => now).ledger.height);
+      await gate.future;
+    });
+    final first = c.round();
+    while (heights.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await first;
+    node.tip = 61;
+    final second = c.round();
+    while (c.sync.ledger.height < 61) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    c.dispose();
+    expect(heights, [60, 61]);
+    gate.complete();
+    await second;
+    await expectLater(c.saveState(), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_wallet_file')));
+    expect(heights, [60, 61]);
   }, skip: skip);
 
   test('a long first follow saves the wallet on the way, and a wallet stopped before the tip opens where it had got to', () async {

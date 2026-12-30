@@ -141,7 +141,16 @@ Uint8List qrU32le(int v, [String what = 'u32']) {
 }
 
 /// Lower-case hex of bytes (the wallet file's form).
-String qrHexOf(Uint8List b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+String qrHexOf(Uint8List b) {
+  final out = Uint8List(2 * b.length);
+  for (var i = 0; i < b.length; i++) {
+    out[2 * i] = _digits.codeUnitAt(b[i] >> 4);
+    out[2 * i + 1] = _digits.codeUnitAt(b[i] & 15);
+  }
+  return String.fromCharCodes(out);
+}
+
+const String _digits = '0123456789abcdef';
 
 /// Bytes from the wallet file's hex, exactly `length` of them (any length when null); anything
 /// else is refused as qr_state_shape.

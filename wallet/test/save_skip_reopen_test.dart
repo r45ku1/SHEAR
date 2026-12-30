@@ -57,6 +57,23 @@ void main() {
     expect((await _onDisk(path))['sealedHeight'], 106);
   });
 
+  test('nor does its first save open again the file it was opened from, unless another wallet wrote it meanwhile', () async {
+    final s = await _unlocked(path);
+    s.rememberedStealth = {'ssa1mine0': 'e0'};
+    await s.persist();
+    final again = await _unlocked(path);
+    again.rememberedSealedHeight = 7;
+    expect(await _opensOf(again.persist), 0, reason: 'the first save read and opened the whole file it was opened from');
+    expect((await _onDisk(path))['stealth'], {'ssa1mine0': 'e0'});
+    expect((await _onDisk(path))['sealedHeight'], 7);
+
+    final late = await _unlocked(path), other = await _unlocked(path);
+    other.rememberedStealth = {...other.rememberedStealth, 'ssa1other': 'eo'};
+    await other.persist();
+    expect(await _opensOf(late.persist), 1, reason: 'the file is not the one it was opened from');
+    expect((await _onDisk(path))['stealth'], {'ssa1mine0': 'e0', 'ssa1other': 'eo'});
+  });
+
   test('a file another process wrote is opened, its stealth dests are joined, and they stay in every later save',
       () async {
     final s = await _unlocked(path);

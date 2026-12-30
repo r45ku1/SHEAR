@@ -1,0 +1,5 @@
+# The measuring tool, and the published phone app's code once more with its names. In a fresh tree, after wallet's native library was put in .m1/lib.
+! cd wallet && flutter pub get --offline --enforce-lockfile
+! python3 wallet/tool/measure1133/build.py wallet .m1 "$(dirname $(dirname $(readlink -f $(command -v flutter))))" && ls -la .m1 .m1/lib
+! .m1/run .m1/measure.aot make .m1/w/tiny 20 7000 60 && .m1/run .m1/measure.aot run .m1/w/tiny
+! cd wallet && flutter assemble --no-version-check --output=../.m1/names -dTargetPlatform=android-arm64 -dBuildMode=release -dTargetFile=lib/main.dart -dTreeShakeIcons=true -dTrackWidgetCreation=false android_aot_bundle_release_android-arm64 && find .. -name app.so -path '*arm64*' | xargs ls -la

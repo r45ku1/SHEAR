@@ -1,10 +1,10 @@
 # The @...@ values are filled in by wallet/pack/zip_linux.py when it packs.
 pkgname=shear-wallet
-pkgver=11.3
+pkgver=11.3.3
 # The release this wallet came in (kWalletRelease in wallet/lib/main.dart): its tag holds the zip.
-_release=11.3.2
-pkgrel=2
-pkgdesc='Shear wallet 11.3'
+_release=11.3.3
+pkgrel=1
+pkgdesc='Shear wallet 11.3.3'
 url='https://shear.digital'
 arch=('x86_64')
 license=('MIT')

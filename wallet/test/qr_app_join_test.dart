@@ -1,8 +1,10 @@
 // The shipped build after login on the new chain (ShearWalletApp newChain): a phone runs no node,
 // so with no node named it asks for one and keeps nothing that is not host:port; with one named
 // it asks that node only, and while the node does not answer it shows no Spendable figure.
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +91,28 @@ void main() {
     await tester.tap(find.byKey(const Key('qr-node-add')));
     await settle(tester);
     expect(session.qrNodes, ['devnode.example:30604']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('a window that is closed waits for the save that is out', (tester) async {
+    final session = await sessionOf(tester);
+    await open(tester, session, []);
+    await settle(tester, 3);
+    final go = Completer<void>();
+    debugSessionPersistWriteHook = () => go.future;
+    addTearDown(() => debugSessionPersistWriteHook = null);
+    ui.AppExitResponse? said;
+    await tester.runAsync(() async {
+      unawaited(session.persist());
+      unawaited(tester.binding.handleRequestAppExit().then((r) => said = r));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    expect(said, isNull, reason: 'the save is still out');
+    go.complete();
+    await settle(tester);
+    expect(said, ui.AppExitResponse.exit);
+    expect(ShearSession.debugPersistIdle(session.store), isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
   });

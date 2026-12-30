@@ -299,6 +299,23 @@ void main() {
     expect((await b.privacyVpnPlanOnDisk())?['spent'], '70');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('figures still being read when this window forgets what it read are not shown', () async {
+    final path = '${_dir('vpn-plan-late-').path}/session.json';
+    final a = ShearSession(store: File(path));
+    await a.loadOrCreate();
+    await a.setPassword('test-pass-1');
+    addTearDown(a.releasePrivacyVpn);
+    final b = ShearSession(store: File(path));
+    await b.loadOrCreate();
+    await b.unlock('test-pass-1');
+    expect(await a.claimPrivacyVpn(), isTrue);
+    await a.savePrivacyVpnPlan({'secret': 'ab' * 32, 'spent': '40'});
+    final late = b.privacyVpnPlanOnDisk(); // read off this isolate: no answer before the next turn
+    b.releasePrivacyVpn(); // as after a time of paying
+    expect(await late, isNull);
+    expect((await b.privacyVpnPlanOnDisk())?['spent'], '40', reason: 'asked anew, it is read anew');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('a file that has not changed is not opened again; a save is opened once', () async {
     final path = '${_dir('vpn-plan-mark-').path}/session.json';
     final a = ShearSession(store: File(path));

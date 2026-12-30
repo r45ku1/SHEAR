@@ -1,6 +1,8 @@
+import 'dart:async' show FutureOr;
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -12,6 +14,7 @@ import 'shear_eip712.dart';
 import 'shear_identity.dart';
 import 'shear_mine_base.dart' show miningDest20ForWatch;
 import 'shear_note.dart';
+import 'shear_session.dart' show isSealedWalletFile;
 import 'shear_x25519.dart';
 
 /// Shown before a view key is revealed. It is read-only and it is not a log line
@@ -576,6 +579,24 @@ void _publishNew(String from, String to) {
   throw const FormatException('view_key_link');
 }
 
+/// Puts the file `from` at `to` only when nothing is there, in one step of the system's own: true when it is there
+/// now, false when something stands at `to` (it is not touched), null when this place knows no such step.
+bool? moveToEmptyPlace(String from, String to) {
+  bool taken() => FileSystemEntity.typeSync(to, followLinks: false) != FileSystemEntityType.notFound;
+  if (Platform.isWindows) return _moveExclusive(from, to) ? true : (taken() ? false : null);
+  final err = _linkErrno(from, to);
+  if (err == 0) {
+    File(from).deleteSync();
+    return true;
+  }
+  if (err == 17 || taken()) return false;
+  try {
+    return debugViewKeyAllowRenameFallback && _renameNoReplace(from, to) ? true : null;
+  } on FormatException {
+    return false; // view_key_exists: something stands there
+  }
+}
+
 bool _moveExclusive(String from, String to) {
   final move = ffi.DynamicLibrary.open('kernel32.dll').lookupFunction<
       _MoveC,
@@ -892,11 +913,28 @@ String? protectedOwnerOnlyDaclError(String icaclsSave, {bool folder = false}) {
 /// Kind only. A watch file from another network is still not a spend wallet.
 bool isViewOnlyStoreFile(String path) {
   try {
-    final j = jsonDecode(File(path).readAsStringSync());
+    final f = File(path);
+    // Asked on the screen's thread at the start and at every unlock: a sealed wallet, which may be hundreds of MB,
+    // is told by the fields at its two ends.
+    if (isSealedWalletFile(f)) return false;
+    final j = jsonDecode(f.readAsStringSync());
     return j is Map && j['kind'] == kViewOnlyStoreKind;
   } catch (_) {
     return false;
   }
+}
+
+/// [isViewOnlyStoreFile] for the screen's thread. A small file and a sealed wallet are answered at once; a big file
+/// that its two ends do not tell (cut short, or its fields in another order) is read whole beside the window.
+FutureOr<bool> viewOnlyStoreForWindow(String path) {
+  try {
+    final f = File(path);
+    if (!f.existsSync() || isSealedWalletFile(f)) return false;
+    if (f.lengthSync() > 1 << 16) return Isolate.run(() => isViewOnlyStoreFile(path));
+  } catch (_) {
+    // As the question itself: what cannot be read is no watch-only file.
+  }
+  return isViewOnlyStoreFile(path);
 }
 
 Set<String> _watchDest20(ViewOnlyWallet w) {

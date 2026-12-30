@@ -87,7 +87,8 @@ class QrAutoClaim {
 
   /// Claim now if the claim rule has a set due. Called at every change of the wallet.
   void look() {
-    if (!_on || _busy || _closed) return;
+    // Stop was pressed: nothing is claimed by itself until Claim is, or the wallet is opened again.
+    if (!_on || _busy || _closed || controller.claimsHeld) return;
     // Null while the wallet is not at the tip: nothing is claimed on a figure that is not known.
     final left = controller.claimableLeft;
     if (left == null || left <= levy) return;

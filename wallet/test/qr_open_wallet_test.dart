@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shear_wallet/qr/qr_keys.dart';
 import 'package:shear_wallet/qr/qr_networks.dart';
 import 'package:shear_wallet/qr/qr_open_wallet.dart';
+import 'package:shear_wallet/qr/qr_state_text.dart';
 import 'package:shear_wallet/qr/qr_wallet_client.dart';
 import 'package:shear_wallet/qr/qr_wallet_controller.dart';
 import 'package:shear_wallet/qr/qr_wallet_sync.dart';
@@ -61,6 +62,58 @@ void main() {
     expect(net.genesis.id, _b(g['id']));
     expect(net.genesis.bits, g['bits']);
   });
+
+  test('opened off the UI isolate it is the same wallet, follows with the hash and clock given here, and is saved as text', () async {
+    final net = QrNetwork.regtest(genesisTimeMs: timeMs);
+    // Not one of the wallet's own machine: that one's work is taken on trust, and nothing would be hashed.
+    final node = QrNodeAddress('node.test', net.walletPort);
+    var hashed = 0, asked = 0;
+    QrStateText? kept;
+    Future<QrOpenWallet> open(QrStateText? saved, {required bool off, int? tip, QrNetwork? on}) => (off ? qrOpenWalletOffUi : qrOpenWalletInPlace)(
+          seed: seed,
+          network: on ?? net,
+          saved: saved,
+          nodes: () => [node],
+          save: (_) async => fail('the state is handed over as text'),
+          saveText: (s) async => kept = s,
+          connect: (_) async => _Node(tip == null ? blocks : blocks.sublist(0, tip)),
+          hash: (h) {
+            hashed++;
+            return _sha(h);
+          },
+          nowMs: () {
+            asked++;
+            return now;
+          },
+        );
+
+    final half = await open(null, off: true, tip: 50);
+    expect(half.startedAgain, isNull);
+    await half.controller.round();
+    expect(half.controller.sync.ledger.height, 50);
+    expect(hashed, greaterThan(0));
+    expect(asked, greaterThan(0));
+    final vote = {'lock': 'ab' * 48, 'choice': 'down', 'tags': [1], 'ballot': 1, 'fee': '1000'};
+    final file = QrStateText.of(kept!.decode()..['votes'] = [vote]);
+    for (final off in [true, false]) {
+      final w = await open(file, off: off);
+      expect(w.startedAgain, isNull);
+      expect(jsonEncode(w.controller.sync.toJson()), jsonEncode(half.controller.sync.toJson()), reason: 'off: $off');
+      expect(w.controller.votesQueued, 1, reason: 'what stands beside the chain read comes with it');
+      kept = null;
+      await w.controller.saveState();
+      expect(kept!.decode()['votes'], hasLength(1), reason: 'and goes into the file again');
+      await w.controller.round();
+      expect(w.controller.spendable.toString(), (view['spendable'] as List).last);
+      expect((kept!.decode()['ledger'] as Map)['height'], blocks.length);
+      final other = await open(file, off: off, on: QrNetwork.regtest(genesisTimeMs: timeMs + BigInt.from(1000)));
+      expect(other.startedAgain, 'qr_state_chain');
+      expect(other.controller.votesQueued, 1, reason: 'as the published wallets have it: the chain decides at the cast');
+      final bent = file.decode();
+      ((((bent['ledger'] as Map)['notes'] as List).first) as Map)['value'] = '1';
+      expect((await open(QrStateText.of(bent), off: off)).startedAgain, 'qr_state_note', reason: 'a wrong note is refused, off: $off');
+    }
+  }, skip: skip);
 
   test('a state of this chain opens where it stopped; one of another start time starts again and says why', () async {
     final net = QrNetwork.regtest(genesisTimeMs: timeMs);

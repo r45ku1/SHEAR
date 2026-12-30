@@ -76,30 +76,30 @@ describe('wallet pack dispatch inputs', () => {
   });
 
   it('wallet_pin.sh reads pubspec, and refuses a pin, build number or PKGBUILD that differs', () => {
-    const tree = pinTree('0.72.0+97', '0.72');
+    const tree = pinTree('0.72.1+97', '0.72.1');
     const ok = resolve(tree);
     assert.equal(ok.status, 0, ok.stderr + ok.stdout);
-    assert.equal(ok.stdout, 'WALLET_PIN=0.72\nWALLET_BUILD=97\nWALLET_NAME=0.72.0\n');
-    assert.equal(resolve(tree, '0.72', '97').status, 0);
-    for (const [args, why] of [[['0.71'], /pin 0\.71 is not pubspec's 0\.72/], [['', '48'], /build_number 48 is not pubspec's \+97/]]) {
+    assert.equal(ok.stdout, 'WALLET_PIN=0.72.1\nWALLET_BUILD=97\nWALLET_NAME=0.72.1\n');
+    assert.equal(resolve(tree, '0.72.1', '97').status, 0);
+    for (const [args, why] of [[['0.72'], /pin 0\.72 is not pubspec's 0\.72\.1/], [['', '48'], /build_number 48 is not pubspec's \+97/]]) {
       const bad = resolve(tree, ...args);
       assert.equal(bad.status, 1, why.source);
       assert.match(bad.stdout, why);
     }
-    const stale = resolve(pinTree('0.72.0+97', '0.71'));
+    const stale = resolve(pinTree('0.72.1+97', '0.72.0'));
     assert.equal(stale.status, 1);
-    assert.match(stale.stdout, /PKGBUILD pkgver 0\.71 is not pubspec's 0\.72/);
+    assert.match(stale.stdout, /PKGBUILD pkgver 0\.72\.0 is not pubspec's 0\.72\.1/);
     const shapeless = resolve(pinTree('0.72+97', '0.72'));
     assert.equal(shapeless.status, 1);
-    assert.match(shapeless.stdout, /no x\.y\.0\+N version/);
+    assert.match(shapeless.stdout, /no x\.y\.z\+N version/);
   });
 
   it('the tree resolves to its own pubspec', () => {
-    const want = /^version: (\d+)\.(\d+)\.0\+(\d+)$/m.exec(read('wallet/pubspec.yaml'));
-    assert.ok(want, 'pubspec x.y.0+N');
+    const want = /^version: (\d+\.\d+\.\d+)\+(\d+)$/m.exec(read('wallet/pubspec.yaml'));
+    assert.ok(want, 'pubspec x.y.z+N');
     const got = resolve(script);
     assert.equal(got.status, 0, got.stdout + got.stderr);
-    assert.equal(got.stdout, `WALLET_PIN=${want[1]}.${want[2]}\nWALLET_BUILD=${want[3]}\nWALLET_NAME=${want[1]}.${want[2]}.0\n`);
+    assert.equal(got.stdout, `WALLET_PIN=${want[1]}\nWALLET_BUILD=${want[2]}\nWALLET_NAME=${want[1]}\n`);
   });
 
   it('no pack script hard-codes a build name or number', () => {

@@ -535,8 +535,12 @@ void main() {
     expect(loaded.ballotView.height, 2);
     expect(loaded.ballotView.counts, [1, 0, 1]);
     expect(loaded.ballotView.read, isTrue);
-    // A short state with no copy of its votes to take them from is not read.
-    final bare = QrLockBook(_net)..restore(QrLockBookSnapshot.fromJson(short, keys));
+    // A short state holds none of the locks: a book that has not read that block refuses it.
+    expect(() => QrLockBook(_net).restore(QrLockBookSnapshot.fromJson(short, keys)), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_ledger_snapshot')));
+    // One of an older file has its locks, and with no copy of its votes to take them from is not read.
+    final oldShort = jsonDecode(jsonEncode(earlyWhole.lightBallots().toJson())) as Map<String, dynamic>;
+    expect(oldShort.containsKey('locks'), isTrue);
+    final bare = QrLockBook(_net)..restore(QrLockBookSnapshot.fromJson(oldShort, keys));
     expect(bare.ballotView.read, isFalse);
     expect(bare.ballotView.counts, isNull);
     // A file from before the counts were kept still loads, with this ballot not read.

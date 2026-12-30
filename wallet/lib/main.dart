@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'shear_light_sync.dart';
 import 'shear_lock.dart';
 import 'shear_macos_install.dart';
 import 'shear_theme_prefs.dart';
+import 'shear_password_key.dart' show passwordKeyDiffers;
 import 'shear_session.dart';
 import 'shear_send_sign.dart';
 import 'shear_shewall.dart';
@@ -54,6 +56,7 @@ import 'qr/qr_privacy_vpn_pay.dart';
 import 'qr/qr_privacy_vpn_panel.dart';
 import 'qr/qr_vortices.dart';
 import 'qr/qr_send_panel.dart';
+import 'qr/qr_state_text.dart';
 import 'qr/qr_pay_code.dart';
 import 'qr/qr_claim_tag_copy.dart';
 import 'qr/qr_pay_code_copy.dart';
@@ -105,19 +108,21 @@ import 'miner_stats_tab.dart';
 import 'pool_setting.dart';
 import 'shear_password_field.dart';
 
-const kWalletVersion = '11.3';
+/// The version this wallet shows everywhere, its packs and their file names carry: the full one, so a user can
+/// tell it from an earlier wallet of the same line.
+const kWalletVersion = '11.3.3';
 
 /// The build number of wallet/pubspec.yaml (test/wallet_release_line_test.dart holds the two together).
-const kWalletBuild = 102;
+const kWalletBuild = 103;
 
-/// The release this wallet came in. Its packs have the file names of every release of the pin, so the
-/// Arch package takes its zip from this release's tag (wallet/pack/archlinux/PKGBUILD, held by tests).
-const kWalletRelease = '11.3.2';
+/// The release this wallet came in: the Arch package takes its zip from this release's tag
+/// (wallet/pack/archlinux/PKGBUILD, held by tests).
+const kWalletRelease = '11.3.3';
 
 /// What Closure shows: the name of that release, and the build.
 const kWalletReleaseLine = 'Shear $kWalletRelease (build $kWalletBuild)';
 
-/// The name of this wallet release. The short pin stays [kWalletVersion].
+/// The name of this wallet release. Its version is [kWalletVersion].
 const kWalletReleaseName = "Shear";
 
 /// In place of the Spendable figure until a read from the selected source succeeds.
@@ -158,6 +163,12 @@ String consolidateFailText(Object e, SendProgress? p) {
 
 /// U7: a consolidate that merged nothing because a note it picked is held by
 /// another spend (a send, a vote, a withdraw or a lock in flight).
+/// What the page of the nodes says when the wallet could not be opened on the chain.
+const String kQrNotOpenedText = 'This wallet could not be opened. Try again.';
+
+/// What Flux says when shares picked by hand were taken in and the save after it failed.
+const String kQrSharesUnsavedText = 'The shares were read, but the wallet could not be saved. Keep it open: it tries again by itself.';
+
 const kConsolidateHeldCopy = 'A note is held by another spend in progress. Try again when it ends.';
 
 /// The Spendable figure. A read that failed or has not finished is never a
@@ -520,6 +531,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
   String? _flyGenesis;
   bool _openedPersistOnce = false;
   String? _lockError;
+
+  /// A password is being checked or set: the lock screen says so, and nothing else starts from it.
+  bool _lockBusy = false;
   bool _bioReady = false;
   bool _bioStored = false;
   int tab = 0;
@@ -896,6 +910,20 @@ class ShearWalletAppState extends State<ShearWalletApp>
     super.dispose();
   }
 
+  /// How long a window that is closed waits for a save that is out. A longer one is given up: the wallet file
+  /// is then the last whole one, and the next opening clears what the save left ([clearSessionParts]).
+  static const Duration closeWait = Duration(seconds: 15);
+
+  @override
+  Future<ui.AppExitResponse> didRequestAppExit() async {
+    try {
+      await Future.wait([?_qr?.controller.savesLanded()]).then((_) => session.writesLanded()).timeout(closeWait);
+    } catch (_) {
+      // Closed all the same.
+    }
+    return ui.AppExitResponse.exit;
+  }
+
   // Hidden or paused since the app was last at the front (lifecycleStep).
   bool _wasAway = false;
 
@@ -944,8 +972,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
   }
 
   Future<void> _boot() async {
-    if (isViewOnlyStoreFile(session.store.path)) {
+    if (await viewOnlyStoreForWindow(session.store.path)) {
       _lockError = kViewOnlyGuiRefusal;
+      if (mounted) setState(() {});
       return;
     }
     id = await session.loadOrCreate();
@@ -1188,9 +1217,27 @@ class ShearWalletAppState extends State<ShearWalletApp>
     FocusManager.instance.primaryFocus?.unfocus();
   }
 
-  Future<void> _setPassword(String pw, String confirm) async {
+  Future<void> _lockWork(Future<void> Function() work) async {
+    if (_lockBusy) return;
+    setState(() {
+      _lockBusy = true;
+      _lockError = null;
+    });
+    try {
+      await work();
+    } finally {
+      _lockBusy = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _setPassword(String pw, String confirm) => _lockWork(() => _setPasswordNow(pw, confirm));
+
+  Future<void> _setPasswordNow(String pw, String confirm) async {
     _dropLockFocus();
-    if (isViewOnlyStoreFile(session.store.path)) {
+    final watchOnly = await viewOnlyStoreForWindow(session.store.path);
+    if (!mounted) return;
+    if (watchOnly) {
       setState(() => _lockError = kViewOnlyGuiRefusal);
       return;
     }
@@ -1210,7 +1257,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
     } catch (e) {
       // The session set no password (the file was not saved): this stays
       // the Set password screen.
-      setState(() => _lockError = 'Could not save the wallet file. No password was set. Try again.');
+      setState(() => _lockError = sessionSaveMetOther(e)
+          ? '$kSessionOtherText No password was set. Close the program and open it again to unlock the wallet that is there.'
+          : 'Could not save the wallet file. No password was set. Try again.');
       return;
     }
     await _enterWallet(pw);
@@ -1224,14 +1273,18 @@ class ShearWalletAppState extends State<ShearWalletApp>
         onPressed: onTap,
       );
 
-  Future<void> _unlock(String pw) async {
+  Future<void> _unlock(String pw) => _lockWork(() => _unlockWith(pw));
+
+  Future<void> _unlockWith(String pw) async {
     _dropLockFocus();
-    if (isViewOnlyStoreFile(session.store.path)) {
+    final watchOnly = await viewOnlyStoreForWindow(session.store.path);
+    if (!mounted) return;
+    if (watchOnly) {
       setState(() => _lockError = kViewOnlyGuiRefusal);
       return;
     }
     if (session.needsPasswordSet) {
-      await _setPassword(pw, confirmCtrl.text);
+      await _setPasswordNow(pw, confirmCtrl.text);
       return;
     }
     if (pw.isEmpty) {
@@ -1254,13 +1307,31 @@ class ShearWalletAppState extends State<ShearWalletApp>
         setState(() => _lockError = kSessionUnreadableText);
         return;
       }
-      setState(() => _lockError = msg == 'wrong_password' ? 'Wrong password.' : shownFailure(e));
+      if (sessionFileFaultText(msg) case final said?) {
+        setState(() => _lockError = said);
+        return;
+      }
+      setState(() => _lockError = sessionRefusedBesidePart(e) ? kSessionPasswordOrDamagedText : (msg == 'wrong_password' ? 'Wrong password.' : shownFailure(e)));
       return;
     }
     await _enterWallet(pw);
   }
 
-  Future<void> _importShewall() async {
+  // Whether what the lock screen is busy with ([_lockWork]) is an import.
+  bool _importing = false;
+
+  // One at a time, and nothing else of the lock screen meanwhile: two imports at once would leave open one wallet and
+  // on disk the other.
+  Future<void> _importShewall() => _lockWork(() async {
+        setState(() => _importing = true);
+        try {
+          await _importShewallNow();
+        } finally {
+          _importing = false;
+        }
+      });
+
+  Future<void> _importShewallNow() async {
     final pw = unlockCtrl.text;
     if (pw.isEmpty) {
       setState(
@@ -1285,6 +1356,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       setState(() => _lockError = e.message);
       return;
     }
+    var metOther = false;
     try {
       final src = widget.importSrc?.call() ?? await pickShewallImportFile();
       if (src == null) {
@@ -1330,7 +1402,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
       if (flux != null) session.applyFluxBackup(flux!);
       try {
         await session.setPassword(pw);
-      } catch (_) {
+      } catch (e) {
+        metOther = sessionSaveMetOther(e);
         // The import did not go through: what was taken from the backup is put down again.
         if (flux != null) session.applyFluxBackup(const {'v': 1});
         session.deployedVortices = const [];
@@ -1339,7 +1412,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       await _enterWallet(pw);
     } catch (_) {
       setState(
-        () => _lockError = 'Import failed. Check the file and password.',
+        () => _lockError = metOther ? '$kSessionOtherText Your backup file is as it was.' : 'Import failed. Check the file and password.',
       );
     }
   }
@@ -1436,7 +1509,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
     void fail(String msg) {
       if (mounted) setState(() => _pwChangeError = msg);
     }
-    if (ledger.viewOnly || isViewOnlyStoreFile(session.store.path)) {
+    if (ledger.viewOnly || await viewOnlyStoreForWindow(session.store.path)) {
       fail(kViewOnlyGuiRefusal);
       return;
     }
@@ -1531,7 +1604,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
     }
     try {
       _rememberLedger();
-      final packed = exportShewall(
+      final packed = await exportShewallOffUi(
         identity: ident,
         ledger: ledger,
         reserveSnapshot: session.rememberedReserve,
@@ -1546,7 +1619,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
       );
       snack('Wrote encrypted $shewallName to $path');
     } catch (e) {
-      snack('Export failed: ${shownFailure(e)}');
+      snack(passwordKeyDiffers(e) ? 'The backup was not made: this device could not work out the password key safely. Nothing was written. Try again.' : 'Export failed: ${shownFailure(e)}');
     }
   }
 
@@ -1588,7 +1661,12 @@ class ShearWalletAppState extends State<ShearWalletApp>
     // A watch session left this ledger view-only. Unlock is the explicit
     // switch back to the sealed spend wallet, not a Flow rebuild.
     ledger.prepareFullWalletUnlock();
-    ledger.bindIdentity(id!);
+    final entering = id!;
+    if (widget.newChain && widget.qrHash == null) {
+      await prepareIdentityBind(entering);
+      if (!mounted || !identical(id, entering)) return;
+    }
+    ledger.bindIdentity(entering);
     ledger.bindVaultDest(restFrame: id!.address, viewKey: id!.viewKey);
     ledger.restoreDests(session.rememberedDests);
     ledger.restoreStealthDests(session.rememberedStealth);
@@ -2476,6 +2554,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
   }
   bool _qrJoining = false;
   String? _qrJoinNote;
+
+  // Whether a node was found, and the wallet is being opened on its chain.
+  bool _qrOpening = false;
   final TextEditingController _qrNodeCtrl = TextEditingController();
   String? _qrChoice;
   bool _qrUserPicked = false;
@@ -2516,8 +2597,20 @@ class ShearWalletAppState extends State<ShearWalletApp>
     if (_qrJoining || _qr != null || ident == null) return;
     setState(() {
       _qrJoining = true;
+      _qrOpening = false;
       _qrJoinNote = null;
     });
+    try {
+      await _qrJoinAs(ident);
+    } catch (_) {
+      // Once the wallet is open nothing here is a failed opening.
+      if (_qr != null) rethrow;
+      _qrJoining = false;
+      if (mounted) setState(() => _qrJoinNote = kQrNotOpenedText);
+    }
+  }
+
+  Future<void> _qrJoinAs(ShearIdentity ident) async {
     final probe = _qrProbe;
     final nodes = _qrNodeList(probe);
     final net = nodes.isEmpty ? null : await qrJoinNetwork(nodes, (a) => _qrConnect(probe, a));
@@ -2529,16 +2622,22 @@ class ShearWalletAppState extends State<ShearWalletApp>
       });
       return;
     }
-    final w = qrOpenWallet(
+    Future<void> keep(QrStateText state) async {
+      session.qrStateText = state;
+      await session.persist();
+    }
+
+    setState(() => _qrOpening = true);
+    // Everything a saved wallet is checked for is done off the UI isolate; with a test's stand-in for the hash,
+    // in place.
+    final w = await (widget.qrHash == null ? qrOpenWalletOffUi : qrOpenWalletInPlace)(
       seed: ident.seedBytes,
       network: net,
-      saved: session.qrState,
+      saved: session.qrStateText,
       nodes: () => _qrNodeList(net),
       connect: (a) => _qrConnect(net, a),
-      save: (state) async {
-        session.qrState = jsonDecode(jsonEncode(state)) as Map<String, dynamic>;
-        await session.persist();
-      },
+      save: (state) => keep(QrStateText.of(state)),
+      saveText: keep,
       restored: session.rememberedRestore,
       hash: widget.qrHash ?? shearV3Native,
       // The app's own hash runs off the UI isolate; a test's stand-in is called in place.
@@ -2555,6 +2654,12 @@ class ShearWalletAppState extends State<ShearWalletApp>
       outbox: session.qrOutbox,
       payable: _privacyVpnStillPays,
     );
+    // Closed, or another wallet, while this one was opened.
+    if (!mounted || !identical(id, ident)) {
+      w.controller.dispose();
+      _qrJoining = false;
+      return;
+    }
     // A wallet that had to read its chain again keeps the shares its file held where they can
     // be read ([qrStartLedger]); the box at the pool is still read again from its start, so
     // one that could not be read comes back (a share is taken once, by its commitment).
@@ -2607,6 +2712,9 @@ class ShearWalletAppState extends State<ShearWalletApp>
       _qrPickup = QrSharePickup(
         keys: w.keys,
         import: w.controller.importMinedShares,
+        // The shares and the place after them in one save: the place is the session's from the moment the state
+        // with those shares is, and never before.
+        importPage: (text, name, cursor) => w.controller.importMinedShares(text, withSave: () => session.fluxPickup = {'name': name, ...cursor.toJson()}),
         loadCursor: (name) => session.fluxPickup?['name'] == name ? QrPickupCursor.fromJson(session.fluxPickup) : null,
         saveCursor: (name, cursor) async {
           session.fluxPickup = {'name': name, ...cursor.toJson()};
@@ -2699,7 +2807,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final w = _qr;
     if (w != null) return _shell(context);
     if (_qrJoinNote == null && !_qrJoining) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_qrJoin()));
-    if (_qrJoining || _qrJoinNote == null) return const ShearCoinLoader(key: Key('qr-joining'), progress: null, title: 'Looking for a node...');
+    if (_qrJoining || _qrJoinNote == null) return ShearCoinLoader(key: const Key('qr-joining'), progress: null, title: _qrOpening ? 'Opening your wallet...' : 'Looking for a node...');
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -3109,18 +3217,22 @@ class ShearWalletAppState extends State<ShearWalletApp>
                   ],
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: () {
-                      if (first) {
-                        _setPassword(unlockCtrl.text, confirmCtrl.text);
-                      } else {
-                        _unlock(unlockCtrl.text);
-                      }
-                    },
-                    child: SheText(first ? 'Set password' : 'Unlock'),
+                    onPressed: _lockBusy
+                        ? null
+                        : () {
+                            if (first) {
+                              _setPassword(unlockCtrl.text, confirmCtrl.text);
+                            } else {
+                              _unlock(unlockCtrl.text);
+                            }
+                          },
+                    child: SheText(_lockBusy && !_importing
+                        ? (first ? 'Setting the password...' : 'Checking...')
+                        : (first ? 'Set password' : 'Unlock')),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: _importShewall,
+                    onPressed: _lockBusy ? null : _importShewall,
                     child: const SheText('Import shewall.bin'),
                   ),
                   if (!first &&
@@ -3129,7 +3241,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
                     const SizedBox(height: 8),
                     OutlinedButton(
                       key: const Key('unlock-biometrics'),
-                      onPressed: _unlockBiometric,
+                      onPressed: _lockBusy ? null : _unlockBiometric,
                       child: const SheText('Unlock with biometrics'),
                     ),
                   ],
@@ -3582,6 +3694,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final height = c.sync.ledger.height;
     // Asked in every state, also before the first dial of a wallet opened again.
     if (c.askPublicCheck) return c.publicCheckQuestion;
+    // Said in every state: until the owner acts, this wallet is in no file.
+    if (c.saveFault == kQrSaveMetOther) return qrSaveFaultNote(c).trim();
     switch (c.phase) {
       case QrWalletPhase.atTip:
         return 'Checked to block $height, the tip of ${c.node?.ownMachine == true ? 'the node on this machine' : 'the node followed'}.${qrSaveFaultNote(c)}';
@@ -3698,8 +3812,15 @@ class ShearWalletAppState extends State<ShearWalletApp>
       if (text == null) {
         _qrSharesNote = 'The mined shares file could not be read';
       } else {
-        await w.controller.importMinedShares(text);
-        _qrSharesNote = 'Mined shares imported';
+        try {
+          await w.controller.importMinedShares(text);
+          _qrSharesNote = 'Mined shares imported';
+        } on QrError {
+          rethrow;
+        } catch (_) {
+          // They were read and are the wallet's; what failed is the save.
+          _qrSharesNote = kQrSharesUnsavedText;
+        }
       }
     } on QrError {
       _qrSharesNote = 'That file is not this wallet\'s mined shares';
@@ -3825,7 +3946,7 @@ class ShearWalletAppState extends State<ShearWalletApp>
         ),
         const SheText(kQrClaimNotKnown, key: Key('qr-flux-claim-status')),
       ] else
-        QrClaimPanel(controller: w.controller, book: w.network.book, prove: widget.qrProve ?? qrProve, phone: _hostAndroid),
+        QrClaimPanel(controller: w.controller, book: w.network.book, prove: widget.qrProve ?? qrProve, phone: _hostAndroid, own: session.fluxMined && session.fluxPoolAck),
       const SizedBox(height: 4),
       SheText(kQrClaimRemark, key: const Key('flux-claim-remark'), style: TextStyle(color: shearMutedOf(context), fontSize: 12)),
       _minedSwitch('qr-flux-mined'),
@@ -8062,7 +8183,8 @@ class ShearWalletAppState extends State<ShearWalletApp>
     final raw = ctrl.text.trim();
     ctrl.dispose();
     if (ok != true || !mounted) return;
-    if (session.hasStoredWallet && !isViewOnlyStoreFile(session.store.path)) {
+    if (session.hasStoredWallet && !await viewOnlyStoreForWindow(session.store.path)) {
+      if (!mounted || !context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: SheText('A full wallet is already stored here.'),

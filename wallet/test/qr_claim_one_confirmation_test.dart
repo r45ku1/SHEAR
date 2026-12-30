@@ -152,6 +152,87 @@ void main() {
     expect(() => ledger.claimAnchorPaths([ledger.claimTree.size]), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_tree_index')));
   });
 
+  // J5 of the 11.3.3 report: the claim list made text of every credit of the chain at every change.
+  test('the claim list looks closely at the credits that can be its own alone, and takes only its own', () {
+    final ledger = _wallet(24);
+    final cms = _shares(ledger, 2);
+    // Another miner's credit that begins as one of the wallet's does, and differs in its last byte.
+    final alike = Uint8List.fromList(cms[1])..[qrDigestLen - 1] ^= 1;
+    _add(ledger, [
+      for (var i = 0; i < 200; i++) {'amount': 7, 'commitment': _other(i)},
+      {'amount': 101, 'commitment': cms[0]},
+      {'amount': 9, 'commitment': alike},
+      {'amount': 102, 'commitment': cms[1]},
+    ]);
+    ledger.claimableShares;
+    final before = QrWalletLedger.debugClaimTexts;
+    _add(ledger);
+    expect([for (final s in ledger.claimableShares) (s.position, '${s.amount}')], [(200, '101'), (202, '102')]);
+    expect(QrWalletLedger.debugClaimTexts - before, 3, reason: 'its own two and the one that begins as one of them');
+  });
+
+  // J4 of the 11.3.3 report: every claim made the whole claim tree again, from the first credit of the chain.
+  test('the paths of a claim are those of the whole tree at every size, and cost their own part of it alone', () {
+    final ledger = _wallet(25);
+    final leaves = <Uint8List>[];
+    var made = 0;
+    void block(int n) {
+      final credits = [for (var i = 0; i < n; i++) <String, Object>{'amount': 7 + made + i, 'commitment': _other(made + i)..[2] = (made + i) >> 8}];
+      made += n;
+      _add(ledger, credits);
+      leaves.addAll([for (final c in credits) qrClaimLeaf(c['commitment'] as Uint8List, BigInt.from(c['amount'] as int))]);
+    }
+
+    void same() {
+      final size = leaves.length;
+      final want = {0, size ~/ 3, size ~/ 2, size - 2, size - 1, if (size > 64) ...[63, 64]};
+      final under = ledger.claimAnchorPaths(want)!;
+      expect(qrHexOf(under.root), qrHexOf(qrTreeRootAt(leaves, size)));
+      for (final p in want) {
+        expect(under.paths[p]!.map(qrHexOf), qrTreePathAt(leaves, p, size).map(qrHexOf), reason: 'the path of $p of $size');
+      }
+    }
+
+    for (final n in [5, 58, 1, 1, 63, 64, 200, 7, 121]) {
+      block(n);
+      same();
+    }
+    // Back over a finished run, and other credits in its place.
+    final at = ledger.snapshot(light: true), then = leaves.length;
+    final whole = ledger.snapshot();
+    block(150);
+    same();
+    ledger.restore(at);
+    leaves.length = then;
+    same();
+    made += 5000;
+    block(190);
+    same();
+    ledger.restore(whole);
+    leaves.length = then;
+    same();
+
+    // A kept node that is not the chain's: no path is given that the chain would refuse.
+    final runs = ledger.debugClaimRuns, held = runs.size;
+    expect(held, greaterThan(128));
+    runs.cut(held - QrTreeRuns.leaves);
+    runs.add([for (var i = 0; i < QrTreeRuns.leaves; i++) _other(900000 + i)]);
+    expect(() => ledger.claimAnchorPaths([0]), throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_claim_tree')));
+    runs.cut(held - QrTreeRuns.leaves);
+    same();
+
+    while (leaves.length < 3000) {
+      block(100);
+    }
+    var before = debugQrTreeNodes;
+    ledger.claimAnchorPaths([1500]);
+    expect(debugQrTreeNodes - before, lessThan(64 + 3 * 40), reason: 'one share; the tree has ${leaves.length} leaves');
+    before = debugQrTreeNodes;
+    ledger.claimAnchorPaths([for (var i = 0; i < 26; i++) i * 110]);
+    expect(debugQrTreeNodes - before, lessThan(26 * (64 + 3 * 40)), reason: 'the tree has ${leaves.length} leaves');
+    expect(debugQrTreeNodes, greaterThan(before), reason: 'control: nodes are counted');
+  });
+
   test('the manual claim right after the crediting block: three fresh shares, under the root that block left', () {
     final ledger = _wallet(23);
     final cms = _shares(ledger, 3);

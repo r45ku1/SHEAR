@@ -13,6 +13,7 @@
 // with a reason; what was read before stays.
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'qr_block.dart';
@@ -20,6 +21,7 @@ import 'qr_header_check.dart';
 import 'qr_keys.dart';
 import 'qr_private_codes.dart';
 import 'qr_reserve.dart';
+import 'qr_state_text.dart';
 import 'qr_suite.dart';
 import 'qr_wallet_client.dart';
 import 'qr_wallet_ledger.dart';
@@ -52,6 +54,10 @@ class _Held {
 
   /// The work of the chain from genesis up to here.
   final BigInt work;
+
+  // As [QrWalletSync.toJson] has it.
+  String textAt(int h) =>
+      '{"h":$h,"id":"${qrHexOf(point.id)}","bits":${point.bits},"timeMs":"${point.timeMs}","header":${header == null ? 'null' : '"${qrHexOf(header!)}"'},"work":"$work"}';
 }
 
 // The header check asks for a hash the follow has not waited for yet ([QrWalletSync.hashOff]).
@@ -68,6 +74,15 @@ class QrWalletSync {
   }
 
   QrWalletSync._resumed(this.ledger, this.genesis, this.hash, this.nowMs, this.reorgMaxDepth, this.checkpoint);
+
+  /// The same wallet with this hash and this clock: one opened off the UI isolate gets the app's here. The one
+  /// it is made from is not used any more.
+  QrWalletSync withHost({required Uint8List? Function(Uint8List header) hash, required BigInt Function() nowMs}) =>
+      QrWalletSync._resumed(ledger, genesis, hash, nowMs, reorgMaxDepth, checkpoint)
+        .._held.addAll(_held)
+        .._snaps.addAll(_snaps)
+        .._left = _left
+        ..publicAsk = publicAsk;
 
   /// A wallet as the wallet file holds it ([toJson]), for the wallet of `keys` on the chain of
   /// `genesis`. Refused: another chain, or one whose block at the checkpoint height is not
@@ -145,17 +160,22 @@ class QrWalletSync {
         if (h == null || '$h' != e.key || h > ledger.height || h % qrWalletRange != 0) throw QrError('qr_state_shape');
         final snap = QrLedgerSnapshot.fromJson(e.value, keys);
         if (snap.height != h) throw QrError('qr_state_shape');
-        // It holds the genesis note as the ledger does: no block delivers that note again.
-        final zero = snap.notesAtGenesis;
-        if (zero.any((n) => genesisNote == null || !_same(n.cm, genesisNote))) throw QrError('qr_state_note');
-        if (zero.isEmpty != atGenesis.isEmpty) throw QrError('qr_state_shape');
+        // It holds the genesis note as the ledger does: no block delivers that note again. A state
+        // without its notes has the ledger's own.
+        if (snap.holdsNotes) {
+          final zero = snap.notesAtGenesis;
+          if (zero.any((n) => genesisNote == null || !_same(n.cm, genesisNote))) throw QrError('qr_state_note');
+          if (zero.isEmpty != atGenesis.isEmpty) throw QrError('qr_state_shape');
+        }
         // A state to go back to is an earlier block of the chain the ledger holds, kept light
         // (a file that still has one whole is read, and written light from then on).
         final kept = ledger.lightenOwn(snap);
         if (!ledger.holds(kept)) throw QrError('qr_state_shape');
+        ledger.proveTrees(kept);
         sync._snaps[h] = kept;
       }
       sync._left = left;
+      ledger.keepClaimRuns();
       sync.publicAsk = ask == 1 || ask == 2 || ask == 3 ? ask as int : 0;
       return sync;
     } on QrError catch (e) {
@@ -194,6 +214,26 @@ class QrWalletSync {
         ],
         'snaps': {for (final e in _snaps.entries) '${e.key}': e.value.toJson()},
       };
+
+  /// [toJson] with the fields of `more` after it, as pieces of text. The state is taken now, whatever the
+  /// wallet reads while the pieces are made.
+  Iterable<String> text([Map<String, Object?> more = const {}]) {
+    final now = ledger.toWrite(), held = _held.entries.toList(), snaps = _snaps.entries.toList();
+    return qrTextObject([
+      ('v', '1'),
+      ('chain', '"${qrHexOf(genesis.id)}"'),
+      ('genesisTimeMs', '"${genesis.timeMs}"'),
+      ('codes', '"${qrHexOf(ledger.codes.encode())}"'),
+      if (ledger.triedJson case final tried?) ('tried', jsonEncode(tried)),
+      if (shortOfLeft) ('left', jsonEncode({'h': _left!.height, 'work': _left!.work.toString()})),
+      if (publicAsk != 0) ('publicAsk', '$publicAsk'),
+      ('ledger', now.text(ledger.creditTexts)),
+      ('held', qrTextList(held.map((e) => e.value.textAt(e.key)))),
+      ('snaps', qrTextObject(snaps.map((e) => ('${e.key}', e.value.text())))),
+      // Written now: a list in them may be the wallet's own.
+      for (final e in more.entries) (e.key, jsonEncode(e.value)),
+    ]);
+  }
 
   final QrWalletLedger ledger;
   final QrChainPoint genesis;
@@ -569,9 +609,11 @@ class QrWalletSync {
     // Keep the newest saved state below the reach too, so any fork in reach has one.
     final floor = _snaps.lastKeyBefore(reach + 1);
     if (floor != null) _snaps.removeWhere((k, _) => k < floor);
-    // A note spent deeper than any move can reach needs no path.
+    // A note spent before every state kept needs no path. The oldest kept is up to two ranges
+    // deeper than a move can reach, and a note spent after it is unspent there, with its path
+    // taken from this ledger's own.
     for (final n in ledger.notes) {
-      if (n.spentAt != null && h - n.spentAt! > reorgMaxDepth && ledger.tree.marked.contains(n.position)) ledger.tree.unmark(n.position);
+      if (n.spentAt != null && h - n.spentAt! > reorgMaxDepth + 2 * qrWalletRange && ledger.tree.marked.contains(n.position)) ledger.tree.unmark(n.position);
     }
   }
 }

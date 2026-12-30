@@ -4,11 +4,8 @@ set -euo pipefail
 WALLET="${SHEAR_WALLET:-/opt/shear-v3/wallet}"
 FLUTTER_ROOT="${FLUTTER_ROOT:-/opt/flutter}"
 VER_FULL="$(sed -n "s/^const kWalletVersion = '\\(.*\\)';/\\1/p" "$WALLET/lib/main.dart" | head -1 | tr -d '\r')"
-# Public zip and Arch pkgver are major.minor. Display may be major.minor.patch.
-case "$VER_FULL" in
-  *.*.*) VER="${VER_FULL%.*}" ;;
-  *) VER="$VER_FULL" ;;
-esac
+# The zips and the Arch pkgver carry the full version.
+VER="$VER_FULL"
 PUBSPEC_PLUS="$(sed -n 's/^version: .*+\([0-9][0-9]*\).*/\1/p' "$WALLET/pubspec.yaml" | head -1 | tr -d '\r')"
 if [ -z "${PUBSPEC_PLUS}" ]; then
   echo "LINUX_BUILD_NUMBER_MISSING pubspec +N" >&2
@@ -23,7 +20,7 @@ if [ "$BUILD_NUMBER" = "49" ]; then
   echo "LINUX_BUILD_NUMBER_REFUSED 49" >&2
   exit 1
 fi
-# Flutter file version is x.y.z+N. Public zip pin stays two-part $VER.
+# Flutter file version is x.y.z+N, the same full version.
 FLUTTER_NAME="$VER_FULL"
 export PATH="$FLUTTER_ROOT/bin:$PATH"
 export HOME="${HOME:-/root}"
@@ -113,8 +110,8 @@ for name in outs:
         sys.exit(f"wallet zip must not include miner: {name}")
     if "archlinux" in name:
         pkg = zipfile.ZipFile(name).read("PKGBUILD").decode()
-        if f"pkgver={ver}" not in pkg or f"pkgver={ver}.0" in pkg:
-            sys.exit(f"arch PKGBUILD not two-part {ver}")
+        if f"pkgver={ver}\n" not in pkg:
+            sys.exit(f"arch PKGBUILD is not {ver}")
     for dead in ("node/src/", "node_modules/", "runtime/node"):
         if any(n.startswith(dead) for n in names):
             sys.exit(f"wallet zip must not ship a node: {dead} in {name}")

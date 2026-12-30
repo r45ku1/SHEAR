@@ -1,0 +1,7 @@
+# Three runs of each wallet, one process after another.
+! for i in 1 2 3; do for w in n10-c55 n400-c55; do .m1/run .m1/measure.aot run .m1/w/$w || exit 1; done; done
+! for i in 1 2 3; do for w in n10-c200 n400-c200; do .m1/run .m1/measure.aot run .m1/w/$w || exit 1; done; done
+! for i in 1 2 3; do .m1/run .m1/measure.aot run .m1/w/n400-c55-s5000 || exit 1; done
+! for i in 1 2 3; do .m1/run .m1/measure.aot run .m1/w/n2000-c55 || exit 1; done
+! for i in 1 2 3; do .m1/run .m1/measure.aot run .m1/w/n2000-c200 || exit 1; done
+! rm -f .m1/w/n400-c55/killed.jsonl; for i in 1 2 3; do .m1/run .m1/measure.aot kill .m1/w/n400-c55 && .m1/run .m1/measure.aot after .m1/w/n400-c55 || exit 1; done; cat .m1/w/n400-c55/killed.jsonl

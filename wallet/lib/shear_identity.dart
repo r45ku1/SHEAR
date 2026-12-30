@@ -69,7 +69,11 @@ class ShearIdentity {
   /// Ristretto255 derivation in Dart from fields that never change, and the
   /// Continuum's Receive ID line asked for it at every build, on the UI
   /// isolate. A derivation that throws is not kept: the next read tries again.
-  late final String paymentCodeFull = _derivePaymentCodeFull();
+  String get paymentCodeFull => _paymentCodeFull ??= _derivePaymentCodeFull();
+  String? _paymentCodeFull;
+
+  /// Its own [paymentCodeFull], derived for it on another isolate.
+  void keepPaymentCodeFull(String code) => _paymentCodeFull ??= code;
 
   String _derivePaymentCodeFull() {
     debugPaymentCodeFullDerives += 1;

@@ -229,6 +229,8 @@ class _QrShellState extends State<QrShell> {
   String _followLine(int height) {
     // Asked in every state, also before the first dial of a wallet opened again.
     if (_c.askPublicCheck) return _c.publicCheckQuestion;
+    // Said in every state: until the owner acts, this wallet is in no file.
+    if (_c.saveFault == kQrSaveMetOther) return qrSaveFaultNote(_c).trim();
     switch (_c.phase) {
       case QrWalletPhase.atTip:
         return 'Checked to block $height, the tip of ${_c.node?.ownMachine == true ? 'the node on this machine' : 'the node followed'}.${qrSaveFaultNote(_c)}';

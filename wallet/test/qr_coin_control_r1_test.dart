@@ -525,6 +525,85 @@ void main() {
     w.c.dispose();
   });
 
+  // J6 of the 11.3.3 report: the third proof of a run failed, and with it ended 36 claims that were still to come.
+  test('claim all: a proof that can not be built ends its own claim alone; its shares stay claimable', () async {
+    final w = miner(130);
+    await w.c.round();
+    final seen = <(int, int)>[];
+    final made = await w.c.claimAll(fee: testLevy, book: testBook, prove: testProveBut({2}), onEach: (done, all) => seen.add((done, all)));
+    expect(made, hasLength(4));
+    expect(seen, [for (var i = 0; i < 5; i++) (i, 5)]);
+    expect(w.node.handed, hasLength(4));
+    expect({for (final m in made) for (final s in m.claimed) s.position}, hasLength(104), reason: 'no share twice');
+    expect(w.c.claimFault, 'qr_prover_exit', reason: 'it is said');
+    expect(w.c.claimNext, hasLength(26), reason: 'those of the claim that was not proved');
+    final again = await w.c.claimAll(fee: testLevy, book: testBook, prove: testProve);
+    expect(again, hasLength(1));
+    expect(w.c.claimFault, isNull);
+    w.node.mine();
+    await w.c.round();
+    expect(w.c.claimable, BigInt.zero);
+    w.c.dispose();
+  });
+
+  test('claim all: the first proof can not be built: the others go; with a prover that never works it ends after three', () async {
+    final w = miner(130);
+    await w.c.round();
+    expect(await w.c.claimAll(fee: testLevy, book: testBook, prove: testProveBut({0})), hasLength(4));
+    w.c.dispose();
+    final x = miner(130);
+    await x.c.round();
+    var tries = 0;
+    await expectLater(
+        x.c.claimAll(
+            fee: testLevy,
+            book: testBook,
+            prove: (_) async {
+              tries += 1;
+              throw QrError('qr_prover_exit');
+            }),
+        throwsA(isA<QrError>().having((e) => e.reason, 'reason', 'qr_prover_exit')));
+    expect(tries, kQrClaimProofFaults);
+    expect(x.node.asked, isEmpty);
+    expect(x.c.claimNext, hasLength(26));
+    x.c.dispose();
+  });
+
+  test('claim all: Stop lets the claim in progress end as any other, and begins no more', () async {
+    final w = miner(130);
+    await w.c.round();
+    w.c.stopClaims();
+    expect(w.c.claimsStopping, isFalse, reason: 'control: no run to stop');
+    final gates = <Completer<void>>[];
+    final claiming = w.c.claimAll(
+        fee: testLevy,
+        book: testBook,
+        prove: (_) async {
+          await (gates..add(Completer<void>())).last.future;
+          return Uint8List(0);
+        });
+    Future<void> proving(int n) async {
+      while (gates.length < n) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    await proving(1);
+    gates[0].complete();
+    await proving(2);
+    w.c.stopClaims();
+    expect(w.c.claimsStopping, isTrue);
+    gates[1].complete();
+    expect(await claiming, hasLength(2));
+    expect(w.c.claimsStopping, isFalse);
+    expect(w.c.claimFault, isNull, reason: 'stopped by the user is no fault');
+    expect(gates, hasLength(2));
+    expect(w.node.handed, hasLength(2), reason: 'the one in progress was handed in');
+    expect(w.c.handedTxs.every((t) => t.state != QrHandedState.building), isTrue);
+    expect(await w.c.claimAll(fee: testLevy, book: testBook, prove: testProve), hasLength(3), reason: 'the rest, when asked again');
+    w.c.dispose();
+  });
+
   // ---- the home card table (WH P3, FUX P3-2, P3-10, WH P3-5) ----
 
   // A send to the wallet itself in block `at` (at % 8 == 3), at the tip `at` + 8: nine
